@@ -382,6 +382,17 @@ export const RegionScoreSchema = z.object({
           periodicityUnchecked: z.enum(["fft-window-too-large", "fft-masked-window"]).optional(),
         })
         .optional(),
+      // 細ストローク緩和段の証明印 (designdiff#243)。厳格段とは別の拘束
+      // (共通軸・足跡比・新規強インク率) で検分したことを区別できるよう、
+      // 使った数値を診断として残す。
+      thinStroke: z
+        .object({
+          footprintRatio: z.number().min(1),
+          newStrongRatio: z.number().min(0).max(1),
+          shotOffsetDx: z.number().int(),
+          shotOffsetDy: z.number().int(),
+        })
+        .optional(),
     })
     .optional(),
   textureResampling: z
@@ -401,6 +412,8 @@ export const WeightedAggregateSchema = z.object({
   totalWeight: z.number().nonnegative(),
 });
 
+export const ScaleAxisStatusSchema = z.enum(["detected", "none", "unmeasured"]);
+
 export const AlignmentSchema = z.object({
   translation: z.object({
     x: z.number(),
@@ -414,9 +427,29 @@ export const AlignmentSchema = z.object({
     x: z.number(),
     y: z.number(),
   }),
+  scaleOffset: z
+    .object({
+      x: z.number(),
+      y: z.number(),
+    })
+    .optional(),
+  scaleStatus: z
+    .object({
+      x: ScaleAxisStatusSchema,
+      y: ScaleAxisStatusSchema,
+    })
+    .optional(),
   rotation: z.number(),
   confidence: z.number().min(0).max(1),
   residual: z.number().nonnegative(),
+  regionResiduals: z
+    .array(
+      z.object({
+        regionId: z.string(),
+        residual: z.number().min(0).max(1),
+      }),
+    )
+    .optional(),
 });
 
 export const DiffVerdictSchema = z.enum(["pass", "fail", "inconclusive"]);
