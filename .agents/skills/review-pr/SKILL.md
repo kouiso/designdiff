@@ -434,7 +434,7 @@ Phase order: 0.5 → 1 → 1.5 → 2 → 3 → 4 → 5 → 6.
 - **Phase 0.5**: Scope confirmation (related-PR detection + Issue status filter)
 - **Phase 1**: Gather PR context + Coverage Report
 - **Phase 1.5**: External resource fetch gate (self-fetch first, kouiso copy-paste fallback)
-- **Phase 2**: Multi-perspective subagent review + Coverage Matrix gate + Codex adversarial cross-review (2d, Claude subagent fallback)
+- **Phase 2**: Multi-perspective subagent review + Coverage Matrix gate + Codex adversarial cross-review (2d, Claude subagent fallback。公開リポジトリは任意)
 - **Phase 3**: Classification + filtering + summary (3a / 3b / 3b.5 / 3c-existing-draft / 3d / 3e)
 - **Phase 4**: Per-finding build + posting (4a comments / 4b LGTM Approve)
 - **Phase 5**: Self-review (post-post verification)
@@ -1072,11 +1072,11 @@ Gate requirements:
 
 **Role separation**: Coverage Matrix proves "every file × dimension was checked". Phase 3a does "each finding's catalog classification". They are NOT redundant.
 
-#### 2d — Codex adversarial cross-review (Claude subagent fallback) (mandatory — ALL scales, including Trivial)
+#### 2d — Codex adversarial cross-review (Claude subagent fallback) (mandatory — ALL scales, including Trivial。ただし公開リポジトリは任意)
 
-公開リポジトリでは、この 2d は任意。代わりに Devin Review の指摘を相互確認の入力に使う（kouiso 2026-11-30「公開リポジトリはDevinReviewをガンガン使ってください」）。
+公開リポジトリでは、この 2d は任意。この節の「mandatory」「NEVER silently skip 2d」「Never Devin」「Cross-review 行がなければ違反」は、非公開リポジトリにだけ適用する。公開リポジトリで 2d を省く時は、代わりに Devin Review の指摘を相互確認の入力に使い、Phase 3d の要約に `Cross-review skipped: public repo (Devin Review input)` を書く。この行があれば、Cross-review 行なしで Approve に進める（Phase 3e の W は 0 として数える）。Devin Review は入力であって、2d を走らせる engine ではない（kouiso 2026-11-30「公開リポジトリはDevinReviewをガンガン使ってください」）。
 
-After the unified Coverage Matrix exists (2c for Small/Medium/Large; the parent's directly-produced matrix for Trivial), cross-examine the candidate findings with Codex (a second, independent engine) BEFORE Phase 3 triage; if Codex is unavailable, a fresh read-only Claude subagent that has not seen this review runs the same rounds. Purpose: (1) refute Claude-side false positives, (2) surface misses that Claude's systematic blind spots hide. Never Devin or Grok (kouiso 2026-11-10: 「devinは点検であんまりやくにたたないから君たちのチームで動いたほうがいいよ」「1でありつつclaudeかcodex」). This is the review-workflow application of `~/.claude/rules/external-delegation.md`; Codex counts toward the one-session-per-project cap.
+After the unified Coverage Matrix exists (2c for Small/Medium/Large; the parent's directly-produced matrix for Trivial), cross-examine the candidate findings with Codex (a second, independent engine) BEFORE Phase 3 triage; if Codex is unavailable, a fresh read-only Claude subagent that has not seen this review runs the same rounds. Purpose: (1) refute Claude-side false positives, (2) surface misses that Claude's systematic blind spots hide. Never Devin or Grok as the cross-review engine（公開リポジトリの Devin Review の指摘を入力として読むのは別。上の段落を参照）(kouiso 2026-11-10: 「devinは点検であんまりやくにたたないから君たちのチームで動いたほうがいいよ」「1でありつつclaudeかcodex」). This is the review-workflow application of `~/.claude/rules/external-delegation.md`; Codex counts toward the one-session-per-project cap.
 
 Procedure:
 
@@ -1121,7 +1121,7 @@ Procedure:
 
 Fallback: Codex unavailable (binary absent / auth failure / 429 / cap reached / 600s-bound expiry ×2 on the same round — after the first expiry, retry that round once before declaring unavailable) → run the same rounds on a fresh read-only Claude subagent (model set explicitly) and name it in the summary line. Both unavailable → proceed with the parent's review only, but state the fallback explicitly in the Phase 3d summary, retaining any verdicts/NEW findings already validated from completed rounds. Findings still contested at the moment of fallback count toward `unresolved W` — step 9's Approve block applies to them exactly as if R3 had ended contested. NEVER silently skip 2d.
 
-**Detection heuristic (necessary, not sufficient)**: Phase 3d summary contains neither a `Cross-review @<sha>` line nor a `Cross-review unavailable:` line = violation. (The line does not prove the review was genuine — the parsed verdict blocks are the real evidence; keep them in session context.)
+**Detection heuristic (necessary, not sufficient)**: Phase 3d summary contains none of a `Cross-review @<sha>` line, a `Cross-review unavailable:` line, or (公開リポジトリのみ) a `Cross-review skipped:` line = violation. (The line does not prove the review was genuine — the parsed verdict blocks are the real evidence; keep them in session context.)
 
 #### 2e — Round-2 miss audit (mandatory when kouiso already reviewed this PR)
 
@@ -1312,7 +1312,7 @@ Cross-review @<headRefOid-short> (<codex|claude-subagent>): R<n> / agree X / ref
   - レビュアー異議あり: <finding-id> <1行>   (W ≥ 1 の場合のみ、W 行)
 ```
 
-(Codex と Claude subagent の両方が使えん時は `Cross-review` 行の代わりに `Cross-review unavailable: <evidence>` を出す — 2d 参照。)
+(Codex と Claude subagent の両方が使えん時は `Cross-review` 行の代わりに `Cross-review unavailable: <evidence>` を出す。公開リポジトリで 2d を省く時は `Cross-review skipped: public repo (Devin Review input)` を出す — 2d 参照。)
 
 #### Phase 3e — Gate ② (posting / Approve decision)
 
@@ -1729,7 +1729,7 @@ Detection: a PR is named by number without repo + title/feature on first mention
 
 `sheet-preflight.py` は形が揃っとるかしか見ん。**中身が伝わるかは別の目に見せる。**
 build-v の帳票が出来たら、送る前に独立したレビュアーへ渡す。Reviewer-A は新しく呼んだ
-読み取り専用の Claude subagent、Reviewer-B は Codex（skill `codex-delegation`）。Devin と Grok は使わん（kouiso 2026-11-10）。
+読み取り専用の Claude subagent、Reviewer-B は Codex（skill `codex-delegation`）。Devin と Grok は使わん（kouiso 2026-11-10）。これは build-v の帳票のレビュアーの話で、公開リポジトリの Devin Review の指摘を入力として読む運用（2d 冒頭）とは別。
 片方が落ちとる時は生きとる方で2本走らせ、「同一ベンダー2本＝独立性は担保できず」と明記する。
 
 レビュアーに渡すプロンプト（英語・帳票のHTMLを全文貼る）:
