@@ -26,11 +26,11 @@
 | `prompt/instruction/*.md` | 23 | SoT (詳細ルール。必要なときだけ読む) | 手書き | `core` `persona` `data-driven-execution` の 3 ファイル |
 | `prompt/skill/*.md` | 8 | SoT (SKILL.md 形式ではない旧式の Skill 文書) | 手書き | なし |
 | `prompt/agent/*.md` `prompt/context/*.md` `prompt/command/*.md` | 18 / 3 / 1 | SoT (Claude 向けの元データ) | 手書き | なし |
-| `.agents/skills/<name>/` | 2 ディレクトリ | SoT (共通 Skill) | 手書き | なし |
-| `.claude/skills/<name>/` (`git-workflow` `verification-mandate`) | 2 ディレクトリ | GEN | `script/sync-ai-rules.sh` が `.agents/skills/` からコピー | なし |
+| `.agents/skills/<name>/` | 3 ディレクトリ | SoT (共通 Skill) | 手書き | なし |
+| `.claude/skills/<name>/` (`git-workflow` `verification-mandate` `review-pr`) | 3 ディレクトリ | GEN | `script/sync-ai-rules.sh` が `.agents/skills/` からコピー | なし |
 | `.claude/skills/<その他>/` | 108 ディレクトリ (うち 91 が `origin: ECC` の外部由来) | AI固有 (Claude) | 手書き・外部由来 | なし |
 | `.claude/rules/` `.claude/agents/` `.claude/contexts/` | 7 / 19 / 3 | AI固有 (Claude)。`prompt/` へのシンボリックリンク (`agents` の 1 件は実ファイル) | symlink | `rules/core.md` `rules/persona.md` のリンク先が暗号化 |
-| `.claude/commands/` | 76 | AI固有 (Claude) | 手書き | `top5.md` が暗号化 |
+| `.claude/commands/` | 74 | AI固有 (Claude) | 手書き | `top5.md` が暗号化 |
 | `.claude/settings.json` `.claude/hooks/` `.mcp.json` | - | AI固有。配布しない | 手書き | なし |
 | `.github/copilot-instructions.md` | 1 | GEN | `script/sync-ai-rules.sh` が `AGENTS.md` から生成 | なし |
 | `.gemini/styleguide.md` | 1 | GEN (Gemini Code Assist の PR レビュー用) | 同上 | なし |
