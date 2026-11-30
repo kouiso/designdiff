@@ -30,7 +30,7 @@
 | `.claude/skills/<name>/` (`git-workflow` `verification-mandate` `review-pr`) | 3 ディレクトリ | GEN | `script/sync-ai-rules.sh` が `.agents/skills/` からコピー | なし |
 | `.claude/skills/<その他>/` | 108 ディレクトリ (うち 91 が `origin: ECC` の外部由来) | AI固有 (Claude) | 手書き・外部由来 | なし |
 | `.claude/rules/` `.claude/agents/` `.claude/contexts/` | 7 / 19 / 3 | AI固有 (Claude)。`prompt/` へのシンボリックリンク (`agents` の 1 件は実ファイル) | symlink | `rules/core.md` `rules/persona.md` のリンク先が暗号化 |
-| `.claude/commands/` | 72 | AI固有 (Claude) | 手書き | `top5.md` が暗号化 |
+| `.claude/commands/` | 74 | AI固有 (Claude) | 手書き | `top5.md` が暗号化 |
 | `.claude/settings.json` `.claude/hooks/` `.mcp.json` | - | AI固有。配布しない | 手書き | なし |
 | `.github/copilot-instructions.md` | 1 | GEN | `script/sync-ai-rules.sh` が `AGENTS.md` から生成 | なし |
 | `.gemini/styleguide.md` | 1 | GEN (Gemini Code Assist の PR レビュー用) | 同上 | なし |
