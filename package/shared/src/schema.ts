@@ -305,6 +305,7 @@ export const RegionScoreSchema = z.object({
     .object({
       clusterCount: z.number().int().positive(),
       explainedCount: z.number().int().nonnegative(),
+      unscoredCount: z.number().int().positive().optional(),
       residualColor: z.number().nonnegative().optional(),
       unexplainedPerceptibleDiff: z.boolean().optional(),
     })
@@ -442,6 +443,13 @@ export const AlignmentSchema = z.object({
   rotation: z.number(),
   confidence: z.number().min(0).max(1),
   residual: z.number().nonnegative(),
+  captureShift: z
+    .object({
+      dy: z.number().int(),
+      endY: z.number().int().nonnegative(),
+      supportBandCount: z.number().int().positive(),
+    })
+    .optional(),
   regionResiduals: z
     .array(
       z.object({

@@ -2655,6 +2655,7 @@ describe("細線の局所変位 (designdiff#243)", () => {
     expect(section?.diffClusterCoverage).toEqual({
       clusterCount: 201,
       explainedCount: 200,
+      unscoredCount: 1,
     });
     expect(
       report.issues.some(

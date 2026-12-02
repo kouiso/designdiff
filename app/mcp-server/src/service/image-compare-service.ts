@@ -20,6 +20,8 @@ import {
   clusterDiffPixels,
   clusterDiffPixelsGridDetailed,
   comparePixels,
+  correctCaptureShiftPixels,
+  detectCaptureShift,
   generateMatchSuggestion,
   matchDiffRegionsToNodes,
   resolveAlignment,
@@ -382,6 +384,28 @@ export const mergeIgnoreMasks = (base: Uint8Array | undefined, extra: Uint8Array
     merged[index] = base[index] === 1 || extra[index] === 1 ? 1 : 0;
   }
   return merged;
+};
+
+const countMaskPixels = (mask: Uint8Array): number => {
+  let count = 0;
+  for (const value of mask) {
+    if (value === 1) count += 1;
+  }
+  return count;
+};
+
+const zeroMaskedPixels = (
+  designPixels: Uint8ClampedArray,
+  screenshotPixels: Uint8ClampedArray,
+  mask: Uint8Array | undefined,
+): void => {
+  if (!mask) return;
+  for (let index = 0; index < mask.length; index += 1) {
+    if (mask[index] !== 1) continue;
+    const offset = index * 4;
+    designPixels.fill(0, offset, offset + 4);
+    screenshotPixels.fill(0, offset, offset + 4);
+  }
 };
 
 interface ScreenshotBottomPaddingInput {
@@ -1532,9 +1556,27 @@ export async function compareImages(
 
   const width = finalScreenshotWidth;
   const height = compareCanvasHeight;
-  const screenshotPixels = Uint8ClampedArray.from(screenshotRaw);
+  let screenshotPixels = Uint8ClampedArray.from(screenshotRaw);
   const originalDesignPixels = Uint8ClampedArray.from(designRaw);
-  const ignoreMask = buildIgnoreMask(width, height, ignoreRegions);
+  // 区間ずれは全体位置合わせより先に元画素で検出する。平行移動を採用した後では
+  // ずれの符号が消え、固定要素との境界も反転して見えなくなるため。
+  const captureShift =
+    options.rasterizationTolerance === true
+      ? detectCaptureShift(originalDesignPixels, screenshotPixels, width, height)
+      : undefined;
+  const captureShiftCorrection = captureShift
+    ? correctCaptureShiftPixels(screenshotPixels, width, height, captureShift)
+    : undefined;
+  if (captureShiftCorrection) {
+    screenshotPixels = captureShiftCorrection.pixels;
+  }
+  const userIgnoreMask = buildIgnoreMask(width, height, ignoreRegions);
+  const ignoreMask = captureShiftCorrection
+    ? (() => {
+        const mask = mergeIgnoreMasks(userIgnoreMask.mask, captureShiftCorrection.vacuumMask);
+        return { mask, maskedPixelCount: countMaskPixels(mask) };
+      })()
+    : userIgnoreMask;
   // 足した行は撮影側に画素が無いので、位置合わせの根拠に混ぜると透明な帯へ
   // design を寄せる偽の平行移動を拾う。両方に画素がある範囲だけで推定する。
   const alignmentIgnoreMask = maskRowsFrom(ignoreMask.mask, width, height, finalScreenshotHeight);
@@ -1597,6 +1639,11 @@ export async function compareImages(
     ignoreRegions,
     ignoreMask,
   );
+  // 補正で生じた先頭の真空帯は撮影に情報が無い。ユーザー指定の ignore と同じく
+  // 両側を一致画素へ揃え、差分クラスタや全体色ずれの根拠に混ぜない。
+  if (captureShiftCorrection) {
+    zeroMaskedPixels(pixelmatchDesignPixels, screenshotPixels, captureShiftCorrection.vacuumMask);
+  }
   const { maskedPixelCount } = ignoreMaskResult;
   // paddingMask がある (= design / screenshot 寸法不一致で contain resize した) 場合、
   // reportDesignPixels は pixelmatchDesignPixels と別実体のため、buildDiffReport
@@ -1611,6 +1658,9 @@ export async function compareImages(
       ignoreRegions,
       ignoreMask,
     );
+    if (captureShiftCorrection) {
+      zeroMaskedPixels(reportDesignPixels, screenshotPixels, captureShiftCorrection.vacuumMask);
+    }
   }
 
   // Run pixelmatch
@@ -1787,6 +1837,10 @@ export async function compareImages(
     verifiedSystemUiTopInset,
     resolvedAlignment: {
       ...resolvedAlignment,
+      alignment: {
+        ...resolvedAlignment.alignment,
+        ...(captureShift ? { captureShift } : {}),
+      },
       // 一次比較で位置補正済みなので、report側は同じ画素を再移動せず採点する。
       alignedDesignPixels: reportDesignPixels,
     },

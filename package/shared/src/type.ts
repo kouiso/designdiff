@@ -248,6 +248,8 @@ export interface RegionScore {
   diffClusterCoverage?: {
     clusterCount: number;
     explainedCount: number;
+    // 採点上限で regionScores に載らなかったクラスタ数。この分は証明できない。
+    unscoredCount?: number;
     // クラスタ bbox を除いたセクション画素の平均 ΔE2000。ノード木の無い比較の
     // フレーム残差と同じ物差し。全クラスタが説明済みのときだけ測る。
     residualColor?: number;
@@ -486,6 +488,13 @@ export interface Alignment {
   rotation: number;
   confidence: number;
   residual: number;
+  // 全体位置合わせとは別に検出した、scrollable 区間だけの撮影ずれ。
+  // 補正は採点前の撮影画素へ適用済みで、translation には残らない。
+  captureShift?: {
+    dy: number;
+    endY: number;
+    supportBandCount: number;
+  };
   // regionScores の各行と同じ regionId で、採点に使った (位置合わせ適用後の)
   // 画素の不一致の割合を residual と同じ単位で持つ。平行移動を適用した回は、
   // 設計を動かして空いた縁の帯 (平行移動で説明済みの差) を数えない。

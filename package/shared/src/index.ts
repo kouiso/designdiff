@@ -145,6 +145,12 @@ export {
 } from "./signal/text-reflow.js";
 export { computeHausdorff } from "./signal/hausdorff.js";
 export {
+  correctCaptureShiftPixels,
+  detectCaptureShift,
+  type CaptureShiftCorrection,
+  type CaptureShiftEvidence,
+} from "./signal/capture-shift.js";
+export {
   buildAntiAliasedMask,
   type AntiAliasedMaskOptions,
 } from "./signal/anti-aliased-mask.js";

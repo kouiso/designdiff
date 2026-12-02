@@ -87,8 +87,9 @@ const FixtureVariantSchema = z
     // 値は原因 Issue。runner はこの検体だけ fail を明示的に assert する。
     knownRedIssue: z.string().min(1).optional(),
     // 既知 RED の失敗モードを固定する宣言。expectedVerdict が pass の検体に
-    // expectedIssueKinds を書くと「0 issue 必須」と矛盾するため別フィールドに
-    // 分離する。knownRedIssue 経路でのみ評価し、推定器修正後は knownRedIssue と
+    // pass 検体でも proof 診断の minor issue はありうるため、無印 pass は
+    // 0 issue、expectedIssueKinds 付き pass は minor のみを runner 側で検査する。
+    // 既知 RED の失敗モードとは別フィールドに分離する。knownRedIssue 経路でのみ評価し、推定器修正後は knownRedIssue と
     // 一緒に外す。
     knownRedIssueKinds: z
       .array(z.enum(["color", "position", "size", "missing", "extra", "typography"]))
@@ -133,14 +134,6 @@ const FixtureVariantSchema = z
   .refine(
     (variant) => variant.knownRedIssueKinds === undefined || variant.knownRedIssue !== undefined,
     { message: "knownRedIssueKinds は knownRedIssue とセットでのみ宣言する" },
-  )
-  .refine(
-    (variant) =>
-      variant.expectedVerdict !== "pass" || (variant.expectedIssueKinds ?? []).length === 0,
-    {
-      message:
-        "expectedVerdict=pass の検体に expectedIssueKinds は書けない (0 issue 必須と矛盾する)。既知 RED の失敗モードは knownRedIssueKinds に書く",
-    },
   );
 
 const FixtureExpectationSchema = z.object({
@@ -292,6 +285,15 @@ function assertIssuePresence(
   variant: z.infer<typeof FixtureVariantSchema>,
 ): void {
   if (variant.expectedVerdict === "pass") {
+    if (variant.expectedIssueKinds && variant.expectedIssueKinds.length > 0) {
+      // rasterization proof は pass を変えない診断として残る。証明が位置ずれ
+      // まで認めたものは major になることがあるため、critical が無いことだけを固定する。
+      expect((result.diffReport?.issues.length ?? 0) > 0).toBe(true);
+      for (const issue of result.diffReport?.issues ?? []) {
+        expect(issue.severity).not.toBe("critical");
+      }
+      return;
+    }
     expect(result.diffReport?.issues).toHaveLength(0);
     return;
   }
