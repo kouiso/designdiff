@@ -1,0 +1,35 @@
+{
+  "pairId": "pair-25-font-weight-substitution",
+  "figmaFrame": "design-regular.png",
+  "variants": [
+    {
+      "name": "correct",
+      "image": "impl-correct.png",
+      "expectedVerdict": "pass",
+      "expectedKinds": [],
+      "rasterizationTolerance": true,
+      "independentPixelDiffRatio": {
+        "against": "figma",
+        "min": 0,
+        "max": 0
+      },
+      "notes": "Regular の正本と同一画像。同一トークンの rasterization 差なしの対照。"
+    },
+    {
+      "name": "bold",
+      "image": "impl-bold.png",
+      "expectedVerdict": "fail",
+      "expectedKinds": [],
+      "expectedIssueKinds": [
+        "color"
+      ],
+      "rasterizationTolerance": true,
+      "independentPixelDiffRatio": {
+        "against": "figma",
+        "min": 0.003,
+        "max": 0.005
+      },
+      "notes": "Inter 14px の Regular 正本に対し Bold へ置き換えた検体。designdiff#451: ink delta 34.9%・shape 0 の窓でも weight 差は same-token rasterization として扱わない。"
+    }
+  ]
+}

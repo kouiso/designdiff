@@ -211,6 +211,60 @@ describe("classifySameTokenRasterization", () => {
     expect(evidence?.inkCoverageDelta).toBeGreaterThan(0.25);
   });
 
+  it("緩和インク上限内でも中心線が拡幅した weight 置換は扱わない", () => {
+    // Regular↔Bold 相当: 低alpha足跡の質量幅は1.5倍、高alpha核は1列から
+    // 3列へ広がる。インク量差は緩和上限0.35内なので、上限だけでは
+    // この置換を弾けない (designdiff#451)。
+    const weightStroke = (edgeValue: number): Uint8ClampedArray => {
+      const pixels = canvas(9, [255, 255, 255]);
+      for (let y = 2; y < 7; y++) {
+        paint(pixels, 9, 4, y, [0, 0, 0]);
+        paint(pixels, 9, 3, y, [edgeValue, edgeValue, edgeValue]);
+        paint(pixels, 9, 5, y, [edgeValue, edgeValue, edgeValue]);
+      }
+      return pixels;
+    };
+    expect(
+      classifySameTokenRasterization(
+        weightStroke(128),
+        weightStroke(0),
+        WIDTH,
+        HEIGHT,
+        { x: 1, y: 1, w: 7, h: 7 },
+        0,
+        undefined,
+        true,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("高インク被覆差だけでは weight 置換と断定せず従来どおり証明する", () => {
+    // 入口のインク量差は0.30を越えるが、足跡幅と中心線幅の組合せは
+    // Regular→Bold の帯に入らない。インク量だけで受け入れ済みの
+    // 同-weight差を戻さない対照。
+    const weightStroke = (edgeValue: number): Uint8ClampedArray => {
+      const pixels = canvas(9, [255, 255, 255]);
+      for (let y = 2; y < 7; y++) {
+        paint(pixels, 9, 4, y, [0, 0, 0]);
+        paint(pixels, 9, 3, y, [edgeValue, edgeValue, edgeValue]);
+        paint(pixels, 9, 5, y, [edgeValue, edgeValue, edgeValue]);
+      }
+      return pixels;
+    };
+    const evidence = classifySameTokenRasterization(
+      weightStroke(180),
+      weightStroke(90),
+      WIDTH,
+      HEIGHT,
+      { x: 1, y: 1, w: 7, h: 7 },
+      0,
+      undefined,
+      true,
+    );
+    expect(evidence).toMatchObject({ classification: "same-token-rasterization" });
+    expect(evidence?.inkCoverageDelta).toBeGreaterThan(0.3);
+  });
+
   it("トポロジ一致が弱い窓ではインク量差 0.25 超を扱わない", () => {
     const design = bigPixels([10, 14, 19]);
     const screenshot = bigPixels([10, 14, 19]);

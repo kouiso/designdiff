@@ -899,6 +899,236 @@ export const countChangedPixels = (
   return changed;
 };
 
+// ── font-weight 置換の検分 (designdiff#451) ─────────────────────────────
+// インク量差だけでは Regular↔Bold (~35%) と同-weight ラスタライザ差 (~30%) が
+// 近接し、上限を締めると受け入れ済み画面へ戻る。そこでインク量差を入口にしつつ、
+// 低alpha足跡の幅比と高alpha中心線の幅差を併せて見る。被覆が濃くなるだけの
+// ラスタライザ差は中心線の幾何幅を動かさないが、weight 置換は stroke 自体を広げる。
+// 幅比は Regular→Bold の実測帯だけに絞る。1.6倍を大きく越える窓は文字weight
+// というより線幅・別要素・大きなレンダラ差の見方が強く、局所窓では分けられない。
+const FONT_WEIGHT_FOOTPRINT_ALPHA = 0.1;
+const FONT_WEIGHT_CORE_ALPHA = 0.6;
+const FONT_WEIGHT_MIN_INK_COVERAGE_DELTA = 0.3;
+const FONT_WEIGHT_MIN_OUTER_WIDTH_RATIO = 1.47;
+const FONT_WEIGHT_MAX_OUTER_WIDTH_RATIO = 1.6;
+const FONT_WEIGHT_MIN_CORE_RIDGE_WIDTH_DIFF = 0.04;
+
+interface StrokeWeightProfile {
+  footprintWidth: number;
+  coreRidgeWidth: number;
+}
+
+// 2-pass の chamfer 距離でよいのは、両画像へ同じ近似を適用して差だけを見るため。
+// 厳密距離との誤差は同方向へ乗り、weight 置換が作る中心線幅差の符号は保たれる。
+const chamferDistanceToBackground = (
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): Float64Array => {
+  const distance = new Float64Array(width * height).fill(Number.POSITIVE_INFINITY);
+  for (let i = 0; i < width * height; i++) {
+    if (mask[i] === 0) distance[i] = 0;
+  }
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const index = y * width + x;
+      if (mask[index] === 0) continue;
+      let value = distance[index];
+      if (x > 0) value = Math.min(value, distance[index - 1] + 1);
+      if (y > 0) value = Math.min(value, distance[index - width] + 1);
+      if (x > 0 && y > 0) value = Math.min(value, distance[index - width - 1] + Math.SQRT2);
+      if (x + 1 < width && y > 0) {
+        value = Math.min(value, distance[index - width + 1] + Math.SQRT2);
+      }
+      distance[index] = value;
+    }
+  }
+  for (let y = height - 1; y >= 0; y--) {
+    for (let x = width - 1; x >= 0; x--) {
+      const index = y * width + x;
+      if (mask[index] === 0) continue;
+      let value = distance[index];
+      if (x + 1 < width) value = Math.min(value, distance[index + 1] + 1);
+      if (y + 1 < height) value = Math.min(value, distance[index + width] + 1);
+      if (x + 1 < width && y + 1 < height) {
+        value = Math.min(value, distance[index + width + 1] + Math.SQRT2);
+      }
+      if (x > 0 && y + 1 < height) {
+        value = Math.min(value, distance[index + width - 1] + Math.SQRT2);
+      }
+      distance[index] = value;
+    }
+  }
+  return distance;
+};
+
+// 高原状の中心線では隣接値が等しい。厳密な極大だけを拾うと太い stroke の
+// 中心が全部抜けるため、「より大きい隣接が無い」画素を中心線として数える。
+const meanRidgeWidth = (mask: Uint8Array, width: number, height: number): number | undefined => {
+  const distance = chamferDistanceToBackground(mask, width, height);
+  let ridgeDistanceSum = 0;
+  let ridgeCount = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const index = y * width + x;
+      if (mask[index] === 0) continue;
+      const value = distance[index];
+      let ridge = true;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+          const neighborIndex = ny * width + nx;
+          if (mask[neighborIndex] !== 0 && distance[neighborIndex] > value) ridge = false;
+        }
+      }
+      if (ridge) {
+        ridgeDistanceSum += value;
+        ridgeCount++;
+      }
+    }
+  }
+  return ridgeCount > 0 ? ridgeDistanceSum / ridgeCount : undefined;
+};
+
+// stroke 幅は alpha そのものではなく、低alpha足跡の質量/周長と高alpha核の
+// 中心線幅から推る。alpha を 0..1 に留めるのは、軸外れや背景推定の揺らぎで
+// 負・過剰な被覆が幅推定へ逆流するのを止めるため。
+const measureStrokeWeightProfile = (
+  pixels: Uint8ClampedArray,
+  width: number,
+  window: RasterWindow,
+  background: readonly number[],
+  foreground: readonly number[],
+  ignoreMask?: Uint8Array,
+  pixelOffset?: PixelOffset,
+): StrokeWeightProfile | undefined => {
+  const windowWidth = window.right - window.left;
+  const windowHeight = window.bottom - window.top;
+  const footprintMask = new Uint8Array(windowWidth * windowHeight);
+  const coreMask = new Uint8Array(windowWidth * windowHeight);
+  let inkMass = 0;
+  let footprintCount = 0;
+  for (let y = 0; y < windowHeight; y++) {
+    for (let x = 0; x < windowWidth; x++) {
+      const windowX = window.left + x;
+      const windowY = window.top + y;
+      const pixelIndex = windowY * width + windowX;
+      if (ignoreMask?.[pixelIndex]) continue;
+      const sourceIndex = shiftedIndex(pixels, width, windowX, windowY, pixelOffset);
+      if (sourceIndex < 0) continue;
+      const alpha = Math.min(
+        1,
+        Math.max(
+          0,
+          blendAlphaAndResidual(colorAt(pixels, sourceIndex), background, foreground).alpha,
+        ),
+      );
+      const localIndex = y * windowWidth + x;
+      inkMass += alpha;
+      if (alpha >= FONT_WEIGHT_FOOTPRINT_ALPHA) {
+        footprintMask[localIndex] = 1;
+        footprintCount++;
+      }
+      if (alpha >= FONT_WEIGHT_CORE_ALPHA) coreMask[localIndex] = 1;
+    }
+  }
+  if (footprintCount < 4) return undefined;
+  let perimeter = 0;
+  for (let y = 0; y < windowHeight; y++) {
+    for (let x = 0; x < windowWidth; x++) {
+      const index = y * windowWidth + x;
+      if (footprintMask[index] === 0) continue;
+      if (
+        x === 0 ||
+        x === windowWidth - 1 ||
+        y === 0 ||
+        y === windowHeight - 1 ||
+        footprintMask[index - 1] === 0 ||
+        footprintMask[index + 1] === 0 ||
+        footprintMask[index - windowWidth] === 0 ||
+        footprintMask[index + windowWidth] === 0
+      ) {
+        perimeter++;
+      }
+    }
+  }
+  const coreRidgeWidth = meanRidgeWidth(coreMask, windowWidth, windowHeight);
+  if (perimeter === 0 || coreRidgeWidth === undefined) return undefined;
+  return {
+    footprintWidth: (2 * inkMass) / perimeter,
+    coreRidgeWidth,
+  };
+};
+
+// strict / thin-stroke の証明が成立しそうな窓だけへ適用する。証明と独立に
+// 全窓で発火させると、テキストでない線幅差まで same-token 判定を止めてしまう。
+const detectFontWeightSubstitutionAtHalo = (
+  designPixels: Uint8ClampedArray,
+  screenshotPixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  bbox: DiffBoundingBox,
+  halo: number,
+  inkDelta: number,
+  ignoreMask?: Uint8Array,
+  shotOffset?: PixelOffset,
+): boolean => {
+  if (!Number.isFinite(inkDelta) || inkDelta < FONT_WEIGHT_MIN_INK_COVERAGE_DELTA) return false;
+  const window = resolveRasterWindow(width, height, bbox, halo);
+  if (!window) return false;
+  const background = resolveMatchingBackground(
+    designPixels,
+    screenshotPixels,
+    width,
+    window,
+    ignoreMask,
+    shotOffset,
+  );
+  if (!background) return false;
+  const designForeground = foregroundExtreme(designPixels, width, window, background, ignoreMask);
+  const screenshotForeground = foregroundExtreme(
+    screenshotPixels,
+    width,
+    window,
+    background,
+    ignoreMask,
+    shotOffset,
+  );
+  if (!designForeground || !screenshotForeground) return false;
+  const designProfile = measureStrokeWeightProfile(
+    designPixels,
+    width,
+    window,
+    background,
+    designForeground,
+    ignoreMask,
+  );
+  const screenshotProfile = measureStrokeWeightProfile(
+    screenshotPixels,
+    width,
+    window,
+    background,
+    screenshotForeground,
+    ignoreMask,
+    shotOffset,
+  );
+  if (!designProfile || !screenshotProfile) return false;
+  const outerWidthRatio =
+    Math.max(designProfile.footprintWidth, screenshotProfile.footprintWidth) /
+    Math.max(1e-9, Math.min(designProfile.footprintWidth, screenshotProfile.footprintWidth));
+  const coreRidgeWidthDiff = Math.abs(
+    designProfile.coreRidgeWidth - screenshotProfile.coreRidgeWidth,
+  );
+  return (
+    outerWidthRatio >= FONT_WEIGHT_MIN_OUTER_WIDTH_RATIO &&
+    outerWidthRatio <= FONT_WEIGHT_MAX_OUTER_WIDTH_RATIO &&
+    coreRidgeWidthDiff >= FONT_WEIGHT_MIN_CORE_RIDGE_WIDTH_DIFF
+  );
+};
+
 /**
  * 同一トークン・同一トポロジのラスタライザ差分だけを証明する狭い分類。
  *
@@ -1232,6 +1462,92 @@ const classifyThinStrokeRasterizationAtHalo = (
 // 要素全体が ±数px ずれるだけなら形状は同一とみなす。
 const SAME_TOKEN_TOPOLOGY_SHIFT_PX = 3;
 
+const resolveEffectiveSameTokenShape = (
+  designPixels: Uint8ClampedArray,
+  screenshotPixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  bbox: DiffBoundingBox,
+  topologyShape: number,
+  ignoreMask?: Uint8Array,
+): number | undefined => {
+  if (topologyShape <= MAX_TOPOLOGY_SHAPE) return topologyShape;
+  // 生のトポロジが門を割るときは、平行移動を除いた形状差で再判定する。
+  // 評価窓は最大 halo。小窓だと移動したストロークの輪郭点が窓縁で切れて
+  // 形状差が実体より大きく出るため、最も文脈を含む窓で一度だけ試す。
+  const tolerantWindow = resolveRasterWindow(
+    width,
+    height,
+    bbox,
+    SAME_TOKEN_HALO_CANDIDATES[SAME_TOKEN_HALO_CANDIDATES.length - 1],
+  );
+  if (tolerantWindow === undefined) return undefined;
+  return computeShiftTolerantHausdorff(
+    designPixels,
+    screenshotPixels,
+    width,
+    height,
+    {
+      x: tolerantWindow.left,
+      y: tolerantWindow.top,
+      w: tolerantWindow.right - tolerantWindow.left,
+      h: tolerantWindow.bottom - tolerantWindow.top,
+    },
+    ignoreMask,
+    SAME_TOKEN_TOPOLOGY_SHIFT_PX,
+  );
+};
+
+// same-token 証明と同じ候補窓を同じ順でだけ検分する。広い窓まで無条件に
+// 走査すると、実際には採用されない周辺画素の幅差で正規のラスタライザ差まで
+// 置換扱いになる。builder は edge-straddle 救済を止めるためにこの結果を使う。
+export const detectFontWeightSubstitution = (
+  designPixels: Uint8ClampedArray,
+  screenshotPixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  bbox: DiffBoundingBox,
+  topologyShape: number,
+  ignoreMask?: Uint8Array,
+): boolean => {
+  const effectiveShape = resolveEffectiveSameTokenShape(
+    designPixels,
+    screenshotPixels,
+    width,
+    height,
+    bbox,
+    topologyShape,
+    ignoreMask,
+  );
+  if (effectiveShape === undefined) return false;
+  if (effectiveShape <= MAX_TOPOLOGY_SHAPE) {
+    for (const halo of SAME_TOKEN_HALO_CANDIDATES) {
+      const evidence = classifySameTokenRasterizationAtHalo(
+        designPixels,
+        screenshotPixels,
+        width,
+        height,
+        bbox,
+        halo,
+        effectiveShape,
+        ignoreMask,
+      );
+      if (!evidence) continue;
+      return detectFontWeightSubstitutionAtHalo(
+        designPixels,
+        screenshotPixels,
+        width,
+        height,
+        bbox,
+        halo,
+        evidence.inkCoverageDelta,
+        ignoreMask,
+      );
+    }
+  }
+  return false;
+};
+
 export const classifySameTokenRasterization = (
   designPixels: Uint8ClampedArray,
   screenshotPixels: Uint8ClampedArray,
@@ -1285,7 +1601,26 @@ export const classifySameTokenRasterization = (
         effectiveShape,
         ignoreMask,
       );
-      if (evidence) return evidence;
+      if (evidence) {
+        // weight 置換は strict 段の緩和インク上限にちょうど乗る。証明を
+        // 取り消すだけでなく即座に終えるのは、後段の細ストローク緩和が
+        // 同じ差分を足跡比で拾い直して救済してしまうのを防ぐため。
+        if (
+          detectFontWeightSubstitutionAtHalo(
+            designPixels,
+            screenshotPixels,
+            width,
+            height,
+            bbox,
+            halo,
+            evidence.inkCoverageDelta,
+            ignoreMask,
+          )
+        ) {
+          return undefined;
+        }
+        return evidence;
+      }
     }
   }
   // 厳格段が通らなかった窓について、細ストローク緩和段を試す。
