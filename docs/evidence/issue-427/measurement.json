@@ -1,9 +1,9 @@
 {
-  "definitionSha256": "760c5439e7f5df7598c90a7a35c8430014589a04345e8cbd2e5a2cf940c7d9e9",
+  "definitionSha256": "bc17975ab937eb3e39553f6009872abeadcedf4e3cb95e5453f587f271a025ba",
   "inputs": [
     {
       "pairId": "pair-07-hm-gate1-9810-3312",
-      "expectedSha256": "1017311382b08eb677e3d92a5fe343c49621dbd5994611e97d420368fa599f8d"
+      "expectedSha256": "479b6b213183109f5d5af9453eeeda02456bc4e4648e7519425b9aa5f11aa302"
     },
     {
       "pairId": "pair-08-hm-gate1-9721-6204",
@@ -11,7 +11,7 @@
     },
     {
       "pairId": "pair-09-hm-gate1-9776-6791",
-      "expectedSha256": "341ee9383245dd63c4fd99943f3a2bc4eb0e816086e601ca7cd1c076a12bc49b"
+      "expectedSha256": "c1a6431eea5d24befde523a244e8461ee560495ae2a017a2ca403c6e9157b93d"
     },
     {
       "pairId": "pair-10-hm-gate1-9776-6698",
@@ -47,7 +47,7 @@
     },
     {
       "pairId": "pair-18-hm-gate1-9892-10228",
-      "expectedSha256": "d2e01c3979508e393e726b62bd75527e9e614045a0cdcbb06597fa4f41ba6cd8"
+      "expectedSha256": "e632868bfaaf0b08c857f7853f69c2c9d8e75a42adcf67f150c1a13745c92565"
     },
     {
       "pairId": "pair-19-hm-gate1-9863-5441",

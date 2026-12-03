@@ -16,7 +16,7 @@
     "verification/script/probe-gate1-overlap.test.mjs": "c4004b0aafac9c28f2aaaa8ddf0c4b7fdccab7eddb94e734e9661c04f558fffa",
     "verification/script/audit-gate1-pillow.py": "04400246e272db8e2323694ee9726e0fd8f22161d6a17153c3bba0ba5365a1fa",
     "verification/script/audit-gate1-pillow.test.py": "faf2b06b6870553cf324cdbef77e9530071d87e16c957933d5b16a8ba3813599",
-    "verification/fixture/gate1-independent-oracle.json": "760c5439e7f5df7598c90a7a35c8430014589a04345e8cbd2e5a2cf940c7d9e9",
+    "verification/fixture/gate1-independent-oracle.json": "bc17975ab937eb3e39553f6009872abeadcedf4e3cb95e5453f587f271a025ba",
     "package.json": "cd52edc69ed5244dc9fb3485cdf61fd2a3225644e67cb851587ac15f34b07513"
   },
   "toolchainSha256": {
