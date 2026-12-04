@@ -49,6 +49,7 @@ function writeExtraFile(raw, dir) {
 
 function runCli(script, args, text, extraFile) {
   const env = { ...process.env };
+  delete env.PUBLIC_TEXT_EXTRA;
   delete env.PUBLIC_TEXT_EXTRA_FILE;
   delete env.TEXT_CHECKS_CONFIG;
   if (extraFile) env.PUBLIC_TEXT_EXTRA_FILE = extraFile;
