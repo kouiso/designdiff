@@ -1,6 +1,6 @@
 ---
 name: review-pr
-description: PR をレビューする時に使う。判定は AI がそのまま PR に投稿する（下書きにせず、承認も待たない）。投稿する内容はレビュー本文のコードブロックでも返す。
+description: PR をレビューする時に使う。判定は AI がそのまま PR に投稿する（承認を待たず、確定した review として出す）。投稿する内容はレビュー本文のコードブロックでも返す。
 argument-hint: "<PR番号またはURL>"
 ---
 
@@ -11,7 +11,7 @@ argument-hint: "<PR番号またはURL>"
 ## 投稿
 
 引数は PR の番号か URL だけ。判定は AI がそのまま PR に投稿する（磯貝さん 2026-12-05「今はもう全部AI任せなのでAIがやる」）。
-下書き（pending review）にせず、人の承認も待たない。
+確定した review としてすぐ出し、人の承認も待たない。
 
 - 投稿は Phase 4 で、確定した review（`event` は `COMMENT` / `REQUEST_CHANGES` / `APPROVE`）として出す。
 - 投稿する名義は、そのリポジトリの決まりに従う。名義を skill の側で決めず、特定の個人の資格情報を指定もしない。
@@ -348,7 +348,7 @@ Phase order: 0.5 → 1 → 1.5 → 2 → 3 → 4 → 5.
 - **Phase 1**: Gather PR context + Coverage Report
 - **Phase 1.5**: External resource fetch gate (self-fetch first, kouiso copy-paste fallback)
 - **Phase 2**: Multi-perspective subagent review + Coverage Matrix gate + Codex adversarial cross-review (2d, Claude subagent fallback)
-- **Phase 3**: Classification + filtering + summary (3a / 3b / 3b.5 / 3c-existing-draft / 3d / 3e)
+- **Phase 3**: Classification + filtering + summary (3a / 3b / 3b.5 / 3c-past-comments / 3d / 3e)
 - **Phase 4**: Per-finding build + posting (4a comments / 4b LGTM Approve)
 - **Phase 5**: Self-review (post-post verification)
 
@@ -456,13 +456,13 @@ Then execute the remaining steps of the pre-read (Steps 1-6 below):
    gh pr view <PR_NUMBER> --repo <OWNER/REPO> --json title,body,headRefName,baseRefName,headRefOid,changedFiles,additions,deletions,author,closingIssuesReferences,isDraft,reviewDecision
    ```
 2. Full diff: `gh pr diff <PR_NUMBER> --repo <OWNER/REPO>`
-3. All existing review comments (human + bot + PR author self-comments + kouiso's past drafts):
+3. All existing review comments (human + bot + PR author self-comments + kouiso's past posted comments):
    ```bash
    gh api repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/comments
    ```
-4. Existing pending review (if kouiso has past drafts on this PR):
+4. Past reviews that kouiso already posted on this PR (submitted reviews only; a pending review is never created):
    ```bash
-   gh api graphql -f query='{ repository(...) { pullRequest(...) { reviews(states:PENDING, last:5) { nodes { id author { login } comments(first:50) { nodes { id path line startLine body } } } } } }'
+   gh api repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/reviews
    ```
 5. CodeRabbit and other bot reviews
 6. Linked Issue body + comments, parent epic body + comments
@@ -1012,7 +1012,7 @@ say in the first line that the previous round missed them. Do not present a drip
 
 Phase 3 produces a triaged finding list, not posted comments. Posting happens in Phase 4.
 
-Sub-phase order: **3a → 3b → 3b.5 → 3c (existing-draft handling) → 3d (summary) → 3e (gate ②)**.
+Sub-phase order: **3a → 3b → 3b.5 → 3c (past posted comment handling) → 3d (summary) → 3e (gate ②)**.
 
 #### Phase 3a — Catalog match + 3-axis AND filter
 
@@ -1113,21 +1113,21 @@ Compare each finding against all existing review comments fetched in Phase 1.
 | CodeRabbit / other bot, thread resolved | Treat as new finding (resolved = the conversation is closed; raise fresh thread if still relevant) |
 | Human reviewer (not kouiso) | Drop the finding. Record `重複により drop: <reviewer> #thread <topic>` in summary |
 | PR author's self-comment (reasoning explanation) | If parent needs to challenge → re-tag as `[Q]`. Otherwise drop |
-| Kouiso's own past comment | Hand off to Phase 3c (existing-draft handling) — do NOT drop here |
+| Kouiso's own past comment | Hand off to Phase 3c (handling of past posted comments) — do NOT drop here |
 | Weak symbol match | Keep finding, annotate `重複候補あり: <reviewer> #thread` in summary; the AI decides in Phase 4 |
 
 **Multi-file finding**: if one finding logically applies to multiple files, prefer keeping it as a single conceptual finding but post N threads (one per file, one line range each, cross-referencing the others by URL). Do NOT post a thread on file A that mentions file B's lines — GitHub line resolution requires the comment be on the actual line.
 
-#### Phase 3c — Existing-draft black-box handling (memory: 既存 draft への first-pass 原則)
+#### Phase 3c — Past posted comment handling (memory: 既存コメントへの first-pass 原則)
 
-Match kouiso's existing pending draft comments against current findings:
+Match kouiso's past posted review comments (already submitted on this PR) against current findings:
 
 | State | Action |
 | --- | --- |
-| Existing draft matches current finding text and line range | **Leave as-is** (残置) |
-| Existing draft matches current finding but text needs update | `updatePullRequestReviewComment` to rewrite body |
-| Existing draft no longer applies (finding dropped, or line drifted off) | `deletePullRequestReviewComment` to remove |
-| Existing draft on a line that no longer exists in the diff | Delete |
+| Past posted comment matches current finding text and line range | **Leave as-is** (残置) |
+| Past posted comment matches current finding but text needs update | `updatePullRequestReviewComment` to rewrite body |
+| Past posted comment no longer applies (finding dropped, or line drifted off) | `deletePullRequestReviewComment` to remove |
+| Past posted comment on a line that no longer exists in the diff | Delete |
 
 This phase plans autonomously. Execution happens lazily:
 
@@ -1140,14 +1140,14 @@ The Phase 3d summary lists planned 書換 / 削除 by thread id + 1-line topic. 
 Phase 3d summary line:
 
 ```
-既存 draft 処理予定: N 件残置 / X 件書換 / Y 件削除
+既存コメント処理予定: N 件残置 / X 件書換 / Y 件削除
   - 書換: <thread-id> "<topic 1 行>"
   - 削除: <thread-id> "<topic 1 行>"
 ```
 
 **Prohibited**:
-- Posting a meta-comment ("line range drifted") on top of an existing draft
-- Creating a new thread on the same line while the existing draft is still there
+- Posting a meta-comment ("line range drifted") on top of a past posted comment
+- Creating a new thread on the same line while the past posted comment is still there
 
 #### Phase 3d — Severity summary
 
@@ -1170,7 +1170,7 @@ Summary table:
 | [IMO] | N | ... |
 | [NITS] | N | ... |
 
-既存 draft 処理: N 件残置 / X 件書換 / Y 件削除
+既存コメント処理: N 件残置 / X 件書換 / Y 件削除
 重複により drop / reply-reserved: N 件
 重複候補あり (Phase 4 で判断): N 件
 Cross-review @<headRefOid-short> (<codex|claude-subagent>): R<n> / agree X / refuted-dropped Y / cross-new Z / unresolved W
@@ -1190,7 +1190,7 @@ Mechanical branch on counts (no AI judgment):
 | `[MUST] = 0` AND `[SHOULD] = 0` AND cross-review unresolved W = 0 | Phase 4b (Approve). SUGGEST 以下が残っていれば、同じ review の `comments[]` に載せる。UI が未確認なら下の規則で Approve しない |
 | `[MUST] = 0` AND `[SHOULD] = 0` AND cross-review unresolved W ≥ 1 | Approve しない。残った指摘は Phase 4a（`event: COMMENT`）で投稿し、未解決の異議はレビュー本文に書く（2d step 9） |
 
-公開リポジトリでは、Approve の選択肢の説明に、head を問わない Devin Review と CodeRabbit の未解決スレッド数と、今の head（`headRefOid`）で Devin Review が完了しているかを書く。W = 0 は「2d の異議が無い」という意味だけで、「bot の指摘が解決済み」という意味ではない。未解決が1件以上なら「未解決 N 件。解決するまでマージしない」と添える。今の head で Devin Review が未実施・実行中・確認不能なら、未解決の件数を問わず「今の head の Devin Review が完了するまでマージしない」と添える。
+公開リポジトリでは、Approve の review 本文に、head を問わない Devin Review と CodeRabbit の未解決スレッド数と、今の head（`headRefOid`）で Devin Review が完了しているかを書く。W = 0 は「2d の異議が無い」という意味だけで、「bot の指摘が解決済み」という意味ではない。未解決が1件以上なら「未解決 N 件。解決するまでマージしない」と添える。今の head で Devin Review が未実施・実行中・確認不能なら、未解決の件数を問わず「今の head の Devin Review が完了するまでマージしない」と添える。
 
 **UI unseen = Approve しない。** WHEN the diff touches anything rendered (component, style,
 copy, layout) AND the changed screen has not been looked at on a device / dev env at this head
@@ -1212,7 +1212,7 @@ Branch based on Phase 3e gate ②.
 
 Execution order within Phase 4a:
 
-1. **First**: existing-draft housekeeping (from Phase 3c plan) — `updatePullRequestReviewComment` for 書換, `deletePullRequestReviewComment` for 削除. Do this BEFORE posting new comments so the GraphQL thread state is clean.
+1. **First**: past-comment housekeeping (from Phase 3c plan) — `updatePullRequestReviewComment` for 書換, `deletePullRequestReviewComment` for 削除. Do this BEFORE posting new comments so the GraphQL thread state is clean.
 2. **Then**: pre-post SHA drift check (Step 0 below)
 3. **Then**: per-comment build → post, in catalog order: MUST → SHOULD → SUGGEST → Q → IMO → NITS, plus reply-reserved entries to bot threads.
 
@@ -1593,7 +1593,7 @@ After all comments / Approve body are posted:
    ones that no longer land on an existing line and re-post them, and report in one line
    `head が <old>→<new> に動いたので <N> 件を貼り直した`. Stop and report only when the new diff no
    longer contains the file at all.
-2. **Existing-draft reconciliation**: confirm Phase 3c handling (残置 / 書換 / 削除) was executed correctly via GraphQL re-fetch
+2. **Past-comment reconciliation**: confirm Phase 3c handling (残置 / 書換 / 削除) was executed correctly via GraphQL re-fetch
 
 Fix any issues immediately (update or delete+recreate).
 
@@ -1607,7 +1607,7 @@ Fix any issues immediately (update or delete+recreate).
 
 Posting uses `gh api`:
 
-- Checking for existing pending reviews with GraphQL `reviews(states: PENDING)`
+- Listing past submitted reviews: `GET /repos/<O>/<R>/pulls/<N>/reviews`
 - Posting a review with inline comments: `POST /repos/<O>/<R>/pulls/<N>/reviews` (`event`, `comments[]`)
 - Replying to existing threads with REST `/pulls/<N>/comments/<COMMENT_ID>/replies`
 - Updating comments with `updatePullRequestReviewComment`
