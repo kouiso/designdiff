@@ -446,6 +446,7 @@ export const AlignmentSchema = z.object({
   captureShift: z
     .object({
       dy: z.number().int(),
+      startY: z.number().int().nonnegative(),
       endY: z.number().int().nonnegative(),
       supportBandCount: z.number().int().positive(),
     })

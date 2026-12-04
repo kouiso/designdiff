@@ -1763,19 +1763,17 @@ export function buildDiffReport(options: BuildDiffReportOptions): DiffReport {
   const verifiedSystemUiTopInset = options.verifiedSystemUiTopInset;
   // preset 値だけを孤立候補にすると、実際は 1px 違う回でも最善値に見えてしまう。
   // 両隣も測り、preset と完全一致した回だけを後段で system UI 補正と認める。
-  const {
-    alignment,
-    alignedDesignPixels,
-    applied: alignmentApplied,
-  } = options.resolvedAlignment ??
-  resolveAlignment(
-    designPixels,
-    screenshotPixels,
-    width,
-    height,
-    options.ignoreMask,
-    buildVerifiedInsetCandidates(verifiedSystemUiTopInset),
-  );
+  const effectiveResolvedAlignment =
+    options.resolvedAlignment ??
+    resolveAlignment(
+      designPixels,
+      screenshotPixels,
+      width,
+      height,
+      options.ignoreMask,
+      buildVerifiedInsetCandidates(verifiedSystemUiTopInset),
+    );
+  const { alignment, alignedDesignPixels, applied: alignmentApplied } = effectiveResolvedAlignment;
   const { x: dx, y: dy } = alignment.translation;
 
   // diffRegions は補正後 (alignedDesignPixels 基準) の pixelmatch 座標系。
@@ -1819,6 +1817,9 @@ export function buildDiffReport(options: BuildDiffReportOptions): DiffReport {
     ...options,
     designPixels: alignedDesignPixels,
     screenshotPixels,
+    // buildDiffReport 内部で推定した平行移動でも、未適用の大移動を
+    // edge-straddle 抑制の判定へ見せる。外部指定があるときは同じ値をそのまま渡す。
+    resolvedAlignment: effectiveResolvedAlignment,
     diffRegions: options.diffRegions
       ?.map((bbox) => clipToAlignedCanvas(bbox))
       .filter((bbox): bbox is DiffBoundingBox & { diffPixelCount?: number } => bbox !== null),

@@ -1639,7 +1639,7 @@ export async function compareImages(
     ignoreRegions,
     ignoreMask,
   );
-  // 補正で生じた先頭の真空帯は撮影に情報が無い。ユーザー指定の ignore と同じく
+  // 補正で生じた真空帯は撮影に情報が無い。ユーザー指定の ignore と同じく
   // 両側を一致画素へ揃え、差分クラスタや全体色ずれの根拠に混ぜない。
   if (captureShiftCorrection) {
     zeroMaskedPixels(pixelmatchDesignPixels, screenshotPixels, captureShiftCorrection.vacuumMask);

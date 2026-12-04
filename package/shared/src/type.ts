@@ -492,6 +492,7 @@ export interface Alignment {
   // 補正は採点前の撮影画素へ適用済みで、translation には残らない。
   captureShift?: {
     dy: number;
+    startY: number;
     endY: number;
     supportBandCount: number;
   };

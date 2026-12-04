@@ -39,9 +39,71 @@ describe("capture shift correction", () => {
 
     expect(detectCaptureShift(design, screenshot, width, height)).toEqual({
       dy: -shift,
+      startY: 0,
       endY: boundary,
       supportBandCount: 2,
     });
+  });
+
+  it("estimates the fixed-section boundary inside the first non-supporting band", () => {
+    const width = 48;
+    const height = 600;
+    const shift = 24;
+    const boundary = 350;
+    const design = new Uint8ClampedArray(width * height * 4);
+    const screenshot = new Uint8ClampedArray(width * height * 4);
+    fillNoiseRows(design, width, height);
+    for (let y = 0; y < height; y += 1) {
+      const sourceY = y < boundary ? y + shift : y;
+      if (sourceY >= height) continue;
+      screenshot.set(
+        design.subarray(sourceY * width * 4, (sourceY + 1) * width * 4),
+        y * width * 4,
+      );
+    }
+
+    expect(detectCaptureShift(design, screenshot, width, height)).toMatchObject({
+      dy: -shift,
+      startY: 0,
+      endY: boundary,
+    });
+  });
+
+  it("keeps a fixed header outside the shifted section", () => {
+    const width = 48;
+    const height = 600;
+    const shift = 24;
+    const startY = 208;
+    const endY = 350;
+    const design = new Uint8ClampedArray(width * height * 4);
+    const screenshot = new Uint8ClampedArray(width * height * 4);
+    fillNoiseRows(design, width, height);
+    for (let y = 0; y < height; y += 1) {
+      const shifted = y >= startY && y < endY;
+      const sourceY = shifted ? y + shift : y;
+      if (sourceY >= height) continue;
+      screenshot.set(
+        design.subarray(sourceY * width * 4, (sourceY + 1) * width * 4),
+        y * width * 4,
+      );
+    }
+
+    const detected = detectCaptureShift(design, screenshot, width, height);
+    expect(detected).toMatchObject({ dy: -shift, startY, endY });
+    if (!detected) throw new Error("capture shift was not detected");
+    const corrected = correctCaptureShiftPixels(screenshot, width, height, detected);
+    if (!corrected) throw new Error("capture shift correction was not produced");
+
+    const rowOffset = (y: number) => y * width * 4;
+    // 固定ヘッダは元の画素のまま残し、真空帯はずれた区間の先頭に限定する。
+    expect(corrected.vacuumPixelCount).toBe(width * shift);
+    expect(corrected.vacuumMask[startY * width]).toBe(1);
+    expect(corrected.vacuumMask[(startY + shift - 1) * width]).toBe(1);
+    expect(corrected.vacuumMask[(startY - 1) * width]).toBe(0);
+    expect(corrected.vacuumMask[(startY + shift) * width]).toBe(0);
+    expect([...corrected.pixels.subarray(rowOffset(0), rowOffset(startY))]).toEqual([
+      ...screenshot.subarray(rowOffset(0), rowOffset(startY)),
+    ]);
   });
 
   it("shifts only the captured section and marks the missing top rows as vacuum", () => {
@@ -60,6 +122,7 @@ describe("capture shift correction", () => {
 
     const corrected = correctCaptureShiftPixels(pixels, width, height, {
       dy: -2,
+      startY: 0,
       endY: 5,
       supportBandCount: 2,
     });

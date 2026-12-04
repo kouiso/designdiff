@@ -5,6 +5,7 @@
 // 下側の帯が 0 に戻るときだけ、撮影由来の区間ずれとして分類器へ渡す。
 export interface CaptureShiftEvidence {
   dy: number;
+  startY: number;
   endY: number;
   supportBandCount: number;
 }
@@ -64,16 +65,19 @@ const rowProfileCost = (
 ): number =>
   Math.abs(designInk - screenshotInk) * 8 + Math.abs(designLuminance - screenshotLuminance) / 255;
 
-const estimateTransitionY = (
+interface RowTransitionCosts {
+  shiftedCost: Float64Array;
+  unshiftedCost: Float64Array;
+  shiftedValid: Uint8Array;
+}
+
+const buildRowTransitionCosts = (
   designPixels: Uint8ClampedArray,
   screenshotPixels: Uint8ClampedArray,
   width: number,
   height: number,
   dy: number,
-  coarseEndY: number,
-): number => {
-  const shift = -dy;
-  if (!Number.isInteger(shift) || shift <= 0 || shift >= height) return coarseEndY;
+): RowTransitionCosts => {
   const designInk = rowInkProfile(designPixels, width, height);
   const screenshotInk = rowInkProfile(screenshotPixels, width, height);
   const designLuminance = rowMeanLuminanceProfile(designPixels, width, height);
@@ -99,44 +103,58 @@ const estimateTransitionY = (
       screenshotLuminance[y],
     );
   }
+  return { shiftedCost, unshiftedCost, shiftedValid };
+};
 
-  // 帯検出の endY は最終帯の下端で粗い。断面はその帯の途中にもありうるため、
-  // 直前の1帯から粗い下端までだけを探索する。空白行が多い画面では費用差が
-  // 小さく、断面の候補が平坦に並ぶ。
-  const searchStart = Math.max(shift + 1, coarseEndY - BAND_STEP);
-  const searchEnd = Math.min(height - 1, coarseEndY);
-  if (searchEnd <= searchStart) return coarseEndY;
+// kind=end は「boundary より上がずれ、下が固定」、kind=start は
+// 「boundary より上が固定、下がずれ」の費用を測る。反対側の断面は
+// 候補に共通の定数として効くため、片側ずつ独立に最小点を取れる。
+const estimateTransitionY = (
+  costs: RowTransitionCosts,
+  height: number,
+  dy: number,
+  coarseY: number,
+  searchStart: number,
+  searchEnd: number,
+  kind: "start" | "end",
+): number => {
+  const shift = -dy;
+  if (!Number.isInteger(shift) || shift <= 0 || shift >= height) return coarseY;
+  const start = Math.max(0, Math.min(height - 1, Math.round(searchStart)));
+  const end = Math.max(0, Math.min(height - 1, Math.round(searchEnd)));
+  if (end <= start) return coarseY;
   let bestCost = Number.POSITIVE_INFINITY;
-  const costs = new Map<number, number>();
-  for (let boundary = searchStart; boundary <= searchEnd; boundary += 1) {
+  const boundaryCosts = new Map<number, number>();
+  for (let boundary = start; boundary <= end; boundary += 1) {
     let cost = 0;
     let evaluated = 0;
-    for (let y = shift; y < height; y += 1) {
-      if (y < boundary) {
-        if (shiftedValid[y] !== 1) continue;
-        cost += shiftedCost[y];
+    for (let y = 0; y < height; y += 1) {
+      const useShifted = kind === "end" ? y < boundary : y >= boundary;
+      if (useShifted) {
+        // 始点推定では boundary 直後の shift 行が真空帯になり、逆方向へ
+        // 辿れる画素が無い。誤って固定ヘッダ側と突き合わせると、始点を
+        // shift ぶんだけ下へ引き寄せるため、費用の母数から外す。
+        if (kind === "start" && y < boundary + shift) continue;
+        if (costs.shiftedValid[y] !== 1) continue;
+        cost += costs.shiftedCost[y];
       } else {
-        cost += unshiftedCost[y];
+        cost += costs.unshiftedCost[y];
       }
       evaluated += 1;
     }
     if (evaluated === 0) continue;
     const normalized = cost / evaluated;
-    costs.set(boundary, normalized);
+    boundaryCosts.set(boundary, normalized);
     if (normalized < bestCost) bestCost = normalized;
   }
-  if (!Number.isFinite(bestCost)) return coarseEndY;
+  if (!Number.isFinite(bestCost)) return coarseY;
   // 空白行では平坦な費用差が出るが、固定要素の直前で止まる最小点だけは
   // 明確に悪化する。同点扱いで下端へ寄せると固定要素自体をずらすため、
   // ここでは厳密な最小点を使う。
-  let selected = searchStart;
-  for (let boundary = searchStart; boundary <= searchEnd; boundary += 1) {
-    if (costs.get(boundary) === bestCost) {
-      selected = boundary;
-      break;
-    }
+  for (let boundary = start; boundary <= end; boundary += 1) {
+    if (boundaryCosts.get(boundary) === bestCost) return boundary;
   }
-  return selected;
+  return coarseY;
 };
 
 const measureBandShifts = (
@@ -154,10 +172,15 @@ const measureBandShifts = (
     const candidates: { shift: number; error: number }[] = [];
     for (let shift = -SEARCH_SHIFT; shift <= SEARCH_SHIFT; shift += 1) {
       let sum = 0;
+      let evaluated = 0;
       for (let y = start; y < end; y += 1) {
-        sum += Math.abs(design[y] - screenshot[y + shift]);
+        const sourceY = y + shift;
+        if (sourceY < 0 || sourceY >= height) continue;
+        sum += Math.abs(design[y] - screenshot[sourceY]);
+        evaluated += 1;
       }
-      candidates.push({ shift, error: sum / (end - start) });
+      if (evaluated === 0) continue;
+      candidates.push({ shift, error: sum / evaluated });
     }
     candidates.sort(
       (left, right) => left.error - right.error || Math.abs(left.shift) - Math.abs(right.shift),
@@ -212,17 +235,48 @@ export const detectCaptureShift = (
       .slice(index + support.length)
       .some((candidate) => Math.abs(candidate.shift) <= SMALL_STABLE_SHIFT);
     if (!returnsToSmall) continue;
+    const coarseStartY = band.start;
     const coarseEndY = support[support.length - 1].end;
+    const costs = buildRowTransitionCosts(
+      designPixels,
+      screenshotPixels,
+      width,
+      height,
+      band.shift,
+    );
+    // 帯検出の下端は最終支持帯の下端で粗く、実断面は最初の非支持帯の
+    // 途中にも入る。逆に下端まで狭めると、その帯の中にある固定要素の
+    // 直前を選べない。非支持帯も1帯ぶん探索へ含める。
+    const endSearchEnd = after?.end ?? coarseEndY;
+    const endY = estimateTransitionY(
+      costs,
+      height,
+      band.shift,
+      coarseEndY,
+      coarseEndY - BAND_STEP,
+      endSearchEnd,
+      "end",
+    );
+    // 支持帯の開始も粗い。固定ヘッダの途中でずれ始めた場合は前の帯へ、
+    // 支持帯内で始まった場合は次の帯までを見て、補正が固定ヘッダを
+    // ずらさないように始点も保持する。
+    const estimatedStartY = estimateTransitionY(
+      costs,
+      height,
+      band.shift,
+      coarseStartY,
+      coarseStartY - BAND_STEP,
+      Math.min(coarseStartY + BAND_STEP, endY),
+      "start",
+    );
+    // 数行の誤差で先頭を固定扱いすると、真空帯の外に残った数行が致命的な
+    // 色差として戻る。固定ヘッダとして意味を持つ高さに届かない始点は、
+    // 先頭からのずれとして丸める。
+    const startY = estimatedStartY <= SMALL_STABLE_SHIFT ? 0 : estimatedStartY;
     return {
       dy: band.shift,
-      endY: estimateTransitionY(
-        designPixels,
-        screenshotPixels,
-        width,
-        height,
-        band.shift,
-        coarseEndY,
-      ),
+      startY,
+      endY,
       supportBandCount: support.length,
     };
   }
@@ -242,14 +296,15 @@ export const correctCaptureShiftPixels = (
   captureShift: CaptureShiftEvidence,
 ): CaptureShiftCorrection | undefined => {
   const shift = -captureShift.dy;
-  const endY = Math.max(shift, Math.min(height, Math.round(captureShift.endY)));
+  const startY = Math.max(0, Math.min(height, Math.round(captureShift.startY)));
+  const endY = Math.max(startY, Math.min(height, Math.round(captureShift.endY)));
   if (!Number.isInteger(shift) || shift <= 0 || shift >= height) return undefined;
   if (screenshotPixels.length !== width * height * 4) return undefined;
   const corrected = new Uint8ClampedArray(screenshotPixels.length);
   const vacuumMask = new Uint8Array(width * height);
   let vacuumPixelCount = 0;
   for (let y = 0; y < height; y += 1) {
-    const sourceY = y < shift ? -1 : y < endY ? y - shift : y;
+    const sourceY = y < startY || y >= endY ? y : y - shift < startY ? -1 : y - shift;
     for (let x = 0; x < width; x += 1) {
       const targetPixel = y * width + x;
       const targetOffset = targetPixel * 4;
