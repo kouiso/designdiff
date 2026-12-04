@@ -309,6 +309,13 @@ export interface RegionScore {
       // 扱わせない。glyph-edge-raster.ts の ContentOffset と同じ選択肢を保つ。
       periodicityUnchecked?: "fft-window-too-large" | "fft-masked-window";
     };
+    // 細ストローク緩和段の証明印。厳格段と区別できるよう、実測値を残す。
+    thinStroke?: {
+      footprintRatio: number;
+      newStrongRatio: number;
+      shotOffsetDx: number;
+      shotOffsetDy: number;
+    };
   };
   // weight 置換を検出した印。救済証明ではなく、逆に AA/折返し証明を
   // 止める根拠として残す。
