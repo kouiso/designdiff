@@ -1545,6 +1545,37 @@ export const detectFontWeightSubstitution = (
       );
     }
   }
+  // strict 段のインク上限で先に弾かれる weight 置換は、細ストローク緩和段の
+  // 足跡条件に入る。公開 detector も builder と同じく、その証明経路で使う
+  // shotOffset 込みで検分しないと edge-straddle 救済を止め損なう。
+  if (effectiveShape <= THIN_STROKE_TOPOLOGY_SHAPE) {
+    for (const shotOffset of THIN_STROKE_OFFSETS) {
+      for (const halo of SAME_TOKEN_HALO_CANDIDATES) {
+        const evidence = classifyThinStrokeRasterizationAtHalo(
+          designPixels,
+          screenshotPixels,
+          width,
+          height,
+          bbox,
+          halo,
+          shotOffset,
+          ignoreMask,
+        );
+        if (!evidence) continue;
+        return detectFontWeightSubstitutionAtHalo(
+          designPixels,
+          screenshotPixels,
+          width,
+          height,
+          bbox,
+          halo,
+          evidence.inkCoverageDelta,
+          ignoreMask,
+          shotOffset,
+        );
+      }
+    }
+  }
   return false;
 };
 
@@ -1640,7 +1671,25 @@ export const classifySameTokenRasterization = (
           shotOffset,
           ignoreMask,
         );
-        if (evidence) return evidence;
+        if (!evidence) continue;
+        // strict 段のインク上限で先に弾かれる置換でも、細ストロークの
+        // 足跡比だけなら証明が立つ。中心線幅まで検分して置換なら救済しない。
+        if (
+          detectFontWeightSubstitutionAtHalo(
+            designPixels,
+            screenshotPixels,
+            width,
+            height,
+            bbox,
+            halo,
+            evidence.inkCoverageDelta,
+            ignoreMask,
+            shotOffset,
+          )
+        ) {
+          return undefined;
+        }
+        return evidence;
       }
     }
   }

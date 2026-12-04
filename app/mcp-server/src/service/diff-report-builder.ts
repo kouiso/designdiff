@@ -1217,6 +1217,7 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
           ignoreMask,
         ),
         sameTokenRasterization: sameToken,
+        fontWeightSubstitution: fontWeightSubstitution || undefined,
         textureResampling,
         // 平坦背景でも写真領域全体でもない局所縁 (グリフ縁・角丸縁) の
         // 差分は両証明の前提に乗らないため、縁ストラドル証明を最後に試す。
@@ -1357,6 +1358,7 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
           ignoreMask,
         ),
         sameTokenRasterization: sameToken,
+        fontWeightSubstitution: fontWeightSubstitution || undefined,
         textureResampling,
         edgeStraddle:
           sameToken === undefined && textureResampling === undefined && !fontWeightSubstitution
@@ -1616,7 +1618,10 @@ const applyTextReflowClassification = (
   ignoreMask?: Uint8Array,
 ): void => {
   const candidates = regions
-    .filter((region) => region.sameTokenRasterization === undefined)
+    .filter(
+      (region) =>
+        region.sameTokenRasterization === undefined && region.fontWeightSubstitution !== true,
+    )
     .sort((a, b) => a.bbox.y - b.bbox.y || a.bbox.x - b.bbox.x);
   const groups: RegionScore[][] = [];
   let groupBottom = -1;

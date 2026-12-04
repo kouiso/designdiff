@@ -387,6 +387,51 @@ describe("classifySameTokenRasterization 細ストローク緩和段 (designdiff
     expect(evidence?.thinStroke).toBeDefined();
   });
 
+  it("strict段のインク上限を越えたweight置換は細ストローク緩和段でも証明しない", () => {
+    // Regular→Bold 相当はインク量差が0.35を越えてstrict段の証明自体が立たない。
+    // その場合でも細ストロークの足跡条件だけで救済へ回ると、線幅が1.5倍級に
+    // 増えた置換をpassへ繋げる (designdiff#451)。
+    const weightStroke = (edgeValue: number): Uint8ClampedArray => {
+      const pixels = canvas(9, [255, 255, 255]);
+      for (let y = 2; y < 7; y++) {
+        paint(pixels, 9, 4, y, [0, 0, 0]);
+        paint(pixels, 9, 3, y, [edgeValue, edgeValue, edgeValue]);
+        paint(pixels, 9, 5, y, [edgeValue, edgeValue, edgeValue]);
+      }
+      return pixels;
+    };
+    expect(
+      classifySameTokenRasterization(
+        weightStroke(140),
+        weightStroke(0),
+        WIDTH,
+        HEIGHT,
+        { x: 1, y: 1, w: 7, h: 7 },
+        0,
+        undefined,
+        true,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("細ストロークの同-weight被覆差はweight検証追加後も証明する", () => {
+    // 低alpha足跡の幅が同じ被覆差は weight 置換ではない。中心線検分を
+    // 緩和段へ足しても、受け入れ済みのラスタライザ差を戻さない対照。
+    const design = thinStems([10, 14, 19], 180);
+    const screenshot = thinStems([10, 14, 19], 90);
+    const evidence = classifySameTokenRasterization(
+      design,
+      screenshot,
+      THIN,
+      THIN,
+      THIN_BBOX,
+      0.3,
+      undefined,
+      true,
+    );
+    expect(evidence?.thinStroke).toBeDefined();
+  });
+
   it("±1pxを超えるドリフトは緩和段でも証明しない", () => {
     // 2px移動は offset 探索範囲 (±1) に入らず、どの窓でも新規強インク率が
     // 閾値を超えるため弾かれる。意図した位置ずれの検出漏れを防ぐ対照。

@@ -310,6 +310,9 @@ export interface RegionScore {
       periodicityUnchecked?: "fft-window-too-large" | "fft-masked-window";
     };
   };
+  // weight 置換を検出した印。救済証明ではなく、逆に AA/折返し証明を
+  // 止める根拠として残す。
+  fontWeightSubstitution?: boolean;
   // 写真系テクスチャ領域のリサンプル差。両側が写真様・±3px平行移動で
   // 縁トポロジ一致・構造一致したときだけ付く (designdiff#239)。
   // 同一コンテンツを別スケーラで描いた差分は画素ごとに大きくずれるが
