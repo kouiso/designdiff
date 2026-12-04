@@ -624,6 +624,14 @@ describe("golden fixture runner", () => {
     FIXTURE_TEST_TIMEOUT_MS * 3,
   );
 
+  it(
+    "pair-25-font-weight-substitution で Regular から Bold への置換を fail にすること (designdiff#451)",
+    async () => {
+      await runFixture("pair-25-font-weight-substitution");
+    },
+    FIXTURE_TEST_TIMEOUT_MS,
+  );
+
   // designdiff#243: horsemanager Gate1 検体。ケースは expected.json から生成し、
   // verdict の正本を 1 か所 (expected.json) に保つ。
   // correct: Figma正本と同一内容物なら pass 期待。推定器が未修正の間は knownRedIssue で

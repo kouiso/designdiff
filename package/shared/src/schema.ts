@@ -395,6 +395,9 @@ export const RegionScoreSchema = z.object({
         .optional(),
     })
     .optional(),
+  // weight 置換を検出した印。救済証明ではなく、逆に AA/折返し証明を
+  // 止める根拠として残す。
+  fontWeightSubstitution: z.boolean().optional(),
   textureResampling: z
     .object({
       classification: z.literal("texture-resampling"),

@@ -17,6 +17,7 @@ import {
   deltaE2000,
   computeSsimForRegion,
   computeWholeImageStructure,
+  detectFontWeightSubstitution,
   effectiveRegionColor,
   effectiveRegionStructure,
   GLOBAL_SHIFT_CRITICAL_THRESHOLD_PX,
@@ -1178,6 +1179,19 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
             bbox,
             ignoreMask,
           );
+      const fontWeightSubstitution =
+        options.rasterizationTolerance === true &&
+        sameToken === undefined &&
+        textureResampling === undefined &&
+        detectFontWeightSubstitution(
+          designPixels,
+          screenshotPixels,
+          width,
+          height,
+          bbox,
+          shape,
+          ignoreMask,
+        );
 
       childRegions.push({
         regionId: section.child.id,
@@ -1203,11 +1217,15 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
           ignoreMask,
         ),
         sameTokenRasterization: sameToken,
+        fontWeightSubstitution: fontWeightSubstitution || undefined,
         textureResampling,
         // 平坦背景でも写真領域全体でもない局所縁 (グリフ縁・角丸縁) の
         // 差分は両証明の前提に乗らないため、縁ストラドル証明を最後に試す。
+        // weight 置換では両側の縁位置がほぼ同じでも stroke 幅だけが増える。
+        // 縁ストラドルはその幾何差を AA 差と誤認するため、推定器が発火した
+        // 窓では救済へ回さない。
         edgeStraddle:
-          sameToken === undefined && textureResampling === undefined
+          sameToken === undefined && textureResampling === undefined && !fontWeightSubstitution
             ? classifyEdgeStraddle(designPixels, screenshotPixels, width, height, bbox, ignoreMask)
             : undefined,
         shape,
@@ -1301,6 +1319,19 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
             bbox,
             ignoreMask,
           );
+      const fontWeightSubstitution =
+        options.rasterizationTolerance === true &&
+        sameToken === undefined &&
+        textureResampling === undefined &&
+        detectFontWeightSubstitution(
+          designPixels,
+          screenshotPixels,
+          width,
+          height,
+          bbox,
+          shape,
+          ignoreMask,
+        );
       diffClusterRegions.push({
         regionId: `${DIFF_CLUSTER_REGION_ID_PREFIX}${bbox.x}-${bbox.y}-${bbox.w}-${bbox.h}`,
         bbox,
@@ -1327,9 +1358,10 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
           ignoreMask,
         ),
         sameTokenRasterization: sameToken,
+        fontWeightSubstitution: fontWeightSubstitution || undefined,
         textureResampling,
         edgeStraddle:
-          sameToken === undefined && textureResampling === undefined
+          sameToken === undefined && textureResampling === undefined && !fontWeightSubstitution
             ? classifyEdgeStraddle(designPixels, screenshotPixels, width, height, bbox, ignoreMask)
             : undefined,
         shape,
@@ -1586,7 +1618,10 @@ const applyTextReflowClassification = (
   ignoreMask?: Uint8Array,
 ): void => {
   const candidates = regions
-    .filter((region) => region.sameTokenRasterization === undefined)
+    .filter(
+      (region) =>
+        region.sameTokenRasterization === undefined && region.fontWeightSubstitution !== true,
+    )
     .sort((a, b) => a.bbox.y - b.bbox.y || a.bbox.x - b.bbox.x);
   const groups: RegionScore[][] = [];
   let groupBottom = -1;
