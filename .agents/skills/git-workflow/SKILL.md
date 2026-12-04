@@ -75,6 +75,7 @@ applyTo: "**"
     2. `pnpm lint:eslint` (ESLint v9)
     3. `pnpm typecheck` (TypeScript)
     4. `pnpm test --run` (Vitest)
+    5. 公開リポジトリの PR は、今の head で Devin Review が完了していて、その指摘が全部直っているか返信して resolve されていること（未実施・実行中ならマージしない。詳細は review-pr skill の「公開リポジトリの Devin Review」）
 
     Do NOT merge if any check fails. Fix the root cause — NEVER suppress.
   </action>
