@@ -143,6 +143,16 @@ const VERDICT_SEVERITY_RANK: Record<DiffReport["aggregateVerdict"], number> = {
   fail: 2,
 };
 const MIN_REGION_PIXEL_AREA = 64;
+// 全体位置合わせが高確度の 1.5px 以上の平行移動を検出しながら、適用判断では
+// 残らなかった差は、ラスタライザの縁差ではなくレイアウト差の候補である。
+// 縁ストラドル証明は ±2px の縁 proximity を見るため、未解決の 2px 級移動を
+// 証明で消すと drift-2px 対照が PASS に転ぶ。この場合だけ同証明を止める。
+const hasUnresolvedLayoutShift = (options: BuildDiffReportOptions): boolean => {
+  const alignment = options.resolvedAlignment?.alignment;
+  if (!alignment || alignment.applied === true) return false;
+  const magnitude = Math.hypot(alignment.translation.x, alignment.translation.y);
+  return magnitude >= 1.5 && alignment.confidence >= 0.8;
+};
 // shape (Hausdorff, 0-1 正規化済み) が実測でこの値を明確に上回る場合のみ
 // エッジの空間ズレを「実在する」と判定する。純色/輝度シフトのみの領域は
 // 実測で shape=0.0000 exact、実際の平行移動/リサイズは最小でも 0.013 台
@@ -640,6 +650,31 @@ function buildIssues(
       });
     }
 
+    // 採点上限から外れたクラスタは証明の有無を判定できない。セクションの
+    // 広面積平均が閾値内でも、未採点の実差分を網羅救済で消してはいけない。
+    if (
+      regionScore.diffClusterCoverage?.unscoredCount !== undefined &&
+      options.rasterizationTolerance === true
+    ) {
+      issues.push({
+        regionId: regionScore.regionId,
+        bbox: regionScore.bbox,
+        kind: "color",
+        severity: "critical",
+        figmaNodeId: regionScore.figmaNodeId,
+        evidence: {
+          signal: "unscored_diff_cluster",
+          value: regionScore.diffClusterCoverage.unscoredCount,
+          threshold: 0,
+          expected: "全差分クラスタが採点済み",
+          actual: `${regionScore.diffClusterCoverage.unscoredCount} 差分クラスタが採点上限から外れている`,
+          ...evidenceProvenance,
+        },
+        suggestedCssFix:
+          "差分クラスタが多すぎて一部を採点できませんでした。差分の原因を減らすか個別に確認してください。",
+      });
+    }
+
     // セクション行が差分クラスタ網羅救済で合否から外れたとき、なぜ外れた
     // かを結果から辿れるよう診断として残す。黙って消すと、セクションの
     // 平均スコアが閾値を超えているのに critical が無い理由が分からなくなる。
@@ -973,6 +1008,7 @@ const buildDiffClusterCoverage = (
     // 網羅判定から落とすと、真の差分を抱えたセクションまで救済してしまう。
     clusterCount: intersecting.length + intersectingUnscored.length,
     explainedCount: intersecting.filter(isDiffClusterExplained).length,
+    ...(intersectingUnscored.length > 0 ? { unscoredCount: intersectingUnscored.length } : {}),
   };
 };
 
@@ -1065,6 +1101,7 @@ interface RegionScoreBuild {
 }
 
 const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild => {
+  const suppressEdgeStraddle = hasUnresolvedLayoutShift(options);
   const {
     designPixels,
     screenshotPixels,
@@ -1225,7 +1262,10 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
         // 縁ストラドルはその幾何差を AA 差と誤認するため、推定器が発火した
         // 窓では救済へ回さない。
         edgeStraddle:
-          sameToken === undefined && textureResampling === undefined && !fontWeightSubstitution
+          sameToken === undefined &&
+          textureResampling === undefined &&
+          !suppressEdgeStraddle &&
+          !fontWeightSubstitution
             ? classifyEdgeStraddle(designPixels, screenshotPixels, width, height, bbox, ignoreMask)
             : undefined,
         shape,
@@ -1361,7 +1401,10 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
         fontWeightSubstitution: fontWeightSubstitution || undefined,
         textureResampling,
         edgeStraddle:
-          sameToken === undefined && textureResampling === undefined && !fontWeightSubstitution
+          sameToken === undefined &&
+          textureResampling === undefined &&
+          !suppressEdgeStraddle &&
+          !fontWeightSubstitution
             ? classifyEdgeStraddle(designPixels, screenshotPixels, width, height, bbox, ignoreMask)
             : undefined,
         shape,
@@ -1761,19 +1804,17 @@ export function buildDiffReport(options: BuildDiffReportOptions): DiffReport {
   const verifiedSystemUiTopInset = options.verifiedSystemUiTopInset;
   // preset 値だけを孤立候補にすると、実際は 1px 違う回でも最善値に見えてしまう。
   // 両隣も測り、preset と完全一致した回だけを後段で system UI 補正と認める。
-  const {
-    alignment,
-    alignedDesignPixels,
-    applied: alignmentApplied,
-  } = options.resolvedAlignment ??
-  resolveAlignment(
-    designPixels,
-    screenshotPixels,
-    width,
-    height,
-    options.ignoreMask,
-    buildVerifiedInsetCandidates(verifiedSystemUiTopInset),
-  );
+  const effectiveResolvedAlignment =
+    options.resolvedAlignment ??
+    resolveAlignment(
+      designPixels,
+      screenshotPixels,
+      width,
+      height,
+      options.ignoreMask,
+      buildVerifiedInsetCandidates(verifiedSystemUiTopInset),
+    );
+  const { alignment, alignedDesignPixels, applied: alignmentApplied } = effectiveResolvedAlignment;
   const { x: dx, y: dy } = alignment.translation;
 
   // diffRegions は補正後 (alignedDesignPixels 基準) の pixelmatch 座標系。
@@ -1817,6 +1858,9 @@ export function buildDiffReport(options: BuildDiffReportOptions): DiffReport {
     ...options,
     designPixels: alignedDesignPixels,
     screenshotPixels,
+    // buildDiffReport 内部で推定した平行移動でも、未適用の大移動を
+    // edge-straddle 抑制の判定へ見せる。外部指定があるときは同じ値をそのまま渡す。
+    resolvedAlignment: effectiveResolvedAlignment,
     diffRegions: options.diffRegions
       ?.map((bbox) => clipToAlignedCanvas(bbox))
       .filter((bbox): bbox is DiffBoundingBox & { diffPixelCount?: number } => bbox !== null),
