@@ -52,7 +52,7 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^4.7.0",
-    "@vitest/coverage-v8": "^4.1.11",
+    "@vitest/coverage-v8": "^4.1.12",
     "electron": "^42.11.16",
     "electron-builder": "^26.15.3",
     "electron-builder-squirrel-windows": "^26.15.3",
@@ -62,7 +62,7 @@
     "tailwindcss": "^4.2.4",
     "typescript": "^5.9.3",
     "vite": "^6.4.4",
-    "vitest": "^4.1.11",
+    "vitest": "^4.1.12",
     "vitest-canvas-mock": "^1.1.4"
   }
 }

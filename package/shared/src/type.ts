@@ -248,6 +248,8 @@ export interface RegionScore {
   diffClusterCoverage?: {
     clusterCount: number;
     explainedCount: number;
+    // 採点上限で regionScores に載らなかったクラスタ数。この分は証明できない。
+    unscoredCount?: number;
     // クラスタ bbox を除いたセクション画素の平均 ΔE2000。ノード木の無い比較の
     // フレーム残差と同じ物差し。全クラスタが説明済みのときだけ測る。
     residualColor?: number;
@@ -309,7 +311,17 @@ export interface RegionScore {
       // 扱わせない。glyph-edge-raster.ts の ContentOffset と同じ選択肢を保つ。
       periodicityUnchecked?: "fft-window-too-large" | "fft-masked-window";
     };
+    // 細ストローク緩和段の証明印。厳格段と区別できるよう、実測値を残す。
+    thinStroke?: {
+      footprintRatio: number;
+      newStrongRatio: number;
+      shotOffsetDx: number;
+      shotOffsetDy: number;
+    };
   };
+  // weight 置換を検出した印。救済証明ではなく、逆に AA/折返し証明を
+  // 止める根拠として残す。
+  fontWeightSubstitution?: boolean;
   // 写真系テクスチャ領域のリサンプル差。両側が写真様・±3px平行移動で
   // 縁トポロジ一致・構造一致したときだけ付く (designdiff#239)。
   // 同一コンテンツを別スケーラで描いた差分は画素ごとに大きくずれるが
@@ -486,6 +498,14 @@ export interface Alignment {
   rotation: number;
   confidence: number;
   residual: number;
+  // 全体位置合わせとは別に検出した、scrollable 区間だけの撮影ずれ。
+  // 補正は採点前の撮影画素へ適用済みで、translation には残らない。
+  captureShift?: {
+    dy: number;
+    startY: number;
+    endY: number;
+    supportBandCount: number;
+  };
   // regionScores の各行と同じ regionId で、採点に使った (位置合わせ適用後の)
   // 画素の不一致の割合を residual と同じ単位で持つ。平行移動を適用した回は、
   // 設計を動かして空いた縁の帯 (平行移動で説明済みの差) を数えない。

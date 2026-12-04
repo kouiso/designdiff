@@ -1852,6 +1852,36 @@ describe("rasterization_tolerance による同一トークン採点 (designdiff#
     expect(result.aggregateVerdict).toBe("pass");
   });
 
+  it("weight置換では same-token/edge-straddle/text-reflow の救済証拠を付けない", async () => {
+    // Regular→Bold 相当はインク量差がstrict段の上限を越えるため、strict段の
+    // 検分だけでは救済経路へ入った事実を作れない。細ストローク段・縁AA・
+    // 行折返しのどれへも逃がさず、weight置換の印だけを残す (designdiff#451)。
+    const weightStroke = (edgeValue: number): Uint8ClampedArray => {
+      const pixels = new Uint8ClampedArray(width * height * 4).fill(255);
+      for (let y = 2; y < 7; y++) {
+        for (const [x, value] of [
+          [3, edgeValue],
+          [4, 0],
+          [5, edgeValue],
+        ] as const) {
+          const offset = (y * width + x) * 4;
+          pixels[offset] = value;
+          pixels[offset + 1] = value;
+          pixels[offset + 2] = value;
+        }
+      }
+      return pixels;
+    };
+
+    const result = await compare(weightStroke(140), weightStroke(0), true);
+
+    expect(result.regionScores[0].fontWeightSubstitution).toBe(true);
+    expect(result.regionScores[0].sameTokenRasterization).toBeUndefined();
+    expect(result.regionScores[0].edgeStraddle).toBeUndefined();
+    expect(result.regionScores[0].textReflow).toBeUndefined();
+    expect(result.aggregateVerdict).toBe("fail");
+  });
+
   describe("証明済み領域の内容物ずれ", () => {
     const size = 24;
     const strokes: readonly (readonly [number, number])[] = [
@@ -2655,6 +2685,7 @@ describe("細線の局所変位 (designdiff#243)", () => {
     expect(section?.diffClusterCoverage).toEqual({
       clusterCount: 201,
       explainedCount: 200,
+      unscoredCount: 1,
     });
     expect(
       report.issues.some(
