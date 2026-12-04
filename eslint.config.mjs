@@ -367,6 +367,20 @@ export default [
     },
   },
 
+  // github-script が require する CommonJS（#428）。インラインの無効化コメントでなく、このファイルだけに CJS の前提を当てる。
+  {
+    files: [".github/scripts/text-checks-caller.cjs"],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+      },
+      sourceType: "commonjs",
+    },
+    rules: {
+      "@typescript-eslint/no-require-imports": "off",
+    },
+  },
+
   // 再現スクリプトに Node globals だけを付与する。rules は定義しない
   // (既存の off 指定を持ち込まず、severity は既存のまま)。
   {

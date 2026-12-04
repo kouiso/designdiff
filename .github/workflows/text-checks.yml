@@ -1,7 +1,7 @@
 name: Text Checks
 
-# issue・PR 本文の書き方チェックと公開内容チェック（#428）。Actions の分数を抑えるため、きっかけは本文の作成・編集だけ（コメントは見ない）。
-# 判定は brain #110 の本体の写し .github/scripts/text-checks/（Python 3 標準ライブラリのみ、出どころは
+# issue・PR 本文の書き方チェックと公開内容チェック（#428）。Actions の分数を抑えるため、動くのは本文の作成・編集・再オープン、issue のラベルの付け外し、PR の下書き化と下書き解除のときだけ（コメントは見ない）。
+# 判定は brain #110 の本体の写し .github/scripts/text-check/（Python 3 標準ライブラリのみ、出どころは
 # .github/text-checks.source.json）。呼び出しと知らせる文は .github/scripts/text-checks-caller.cjs、設定は .github/text-checks.config.json。
 # 本文の自動編集・自動削除はしない。目印つきのコメントを検査の種類ごとに1つ（最大2つ）作り、直れば同じコメントを更新する。
 # 公開内容チェックは起こしたのが誰でも必ず動く。ボットを飛ばすのは書き方チェックだけ（caller の shouldSkipFormat）。
@@ -18,7 +18,8 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: text-checks-${{ github.event.issue.number || github.event.pull_request.number }}
+  # 件名だけの編集は別の group に分ける。同じ group だと、本文の検査が走っている最中の件名編集に取り消される。
+  group: text-checks-${{ github.event.issue.number || github.event.pull_request.number }}-${{ (github.event.action == 'edited' && !github.event.changes.body) && 'title' || 'body' }}
   cancel-in-progress: true
 
 jobs:
@@ -33,8 +34,8 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: |
-            .github/scripts/text-checks/public_text_check.py
-            .github/scripts/text-checks/format_check.py
+            .github/scripts/text-check/public_text_check.py
+            .github/scripts/text-check/format_check.py
             .github/scripts/text-checks-caller.cjs
             .github/text-checks.config.json
             .github/text-checks.headings.json
@@ -76,14 +77,14 @@ jobs:
             const existing = await github.paginate(github.rest.issues.listComments, {
               owner, repo, issue_number: number, per_page: 100,
             });
-            // Actions 自身の同じ目印のコメントがあれば更新、なければ「要確認」のときだけ新規に作る。
+            // Actions 自身の同じ目印のコメントがあれば更新、なければ「要確認」か「注意あり」のときだけ新規に作る。
             // 目印を真似た利用者のコメントは更新しない（公式の結果の書き換えに見えるのを防ぐ）。
-            async function upsert(key, text, ok) {
+            async function upsert(key, text, needsNew) {
               const marker = `${config.marker}:${key}`;
               const found = checks.findMarkedComment(existing, marker);
               if (found) {
                 if (found.body !== text) await github.rest.issues.updateComment({ owner, repo, comment_id: found.id, body: text });
-              } else if (!ok) {
+              } else if (needsNew) {
                 await github.rest.issues.createComment({ owner, repo, issue_number: number, body: text });
               }
             }
@@ -92,17 +93,17 @@ jobs:
 
             const pub = checks.runPublicCheck(body, { extraFile });
             const pubKey = 'public-body';
-            await upsert(pubKey, checks.formatReport('public', pub, config, pubKey), pub.ok);
+            await upsert(pubKey, checks.formatReport('public', pub, config, pubKey), checks.needsNewComment(pub));
             if (!pub.ok) failures.push(`公開内容チェック: ${checks.groupHits(pub.hits).map((g) => g.rule).join(', ')}`);
 
             if (!checks.shouldSkipFormat({ kind, author, labels, draft }, config)) {
               const fmt = checks.runFormatCheck(body, kind === 'issue' ? 'issue' : 'pr');
-              await upsert('format', checks.formatReport('format', fmt, config), fmt.ok);
+              await upsert('format', checks.formatReport('format', fmt, config), checks.needsNewComment(fmt));
               if (!fmt.ok) failures.push(`書き方チェック: ${fmt.problems.length}件不足`);
             } else {
               // 対象外でも upsert は通す。対象になる前の指摘コメントが残り続けるのを防ぐため
               const skipped = `${config.marker}:format\n書き方チェック: 対象外（ボット・下書き・対象外ラベルのため検査していません）`;
-              await upsert('format', skipped, true);
+              await upsert('format', skipped, false);
             }
 
             if (failures.length > 0) core.setFailed(failures.join(' / '));

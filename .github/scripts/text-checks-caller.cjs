@@ -1,13 +1,12 @@
-/* eslint-disable no-undef, @typescript-eslint/no-require-imports -- github-script が require する CommonJS として動くため（.github/scripts/devin-slack-relay.js と同じ扱い）。兄弟リポの同名ファイルと中身をそろえる。 */
-// issue と PR の本文のチェックの呼び出し側（#428）。コメントは見ない（workflow が本文の作成・編集でだけ動く）。
-// 判定は brain #110 の本体の写し（.github/scripts/text-checks/ の Python）に任せ、
+// issue と PR の本文のチェックの呼び出し側（#428）。コメントは見ない（workflow が動くのは、本文の作成・編集・再オープン、issue のラベルの付け外し、PR の下書き化と下書き解除のとき）。
+// 判定は brain #110 の本体の写し（.github/scripts/text-check/ の Python）に任せ、
 // ここでは「対象外の判定」「本体の CLI を --json で呼ぶ」「知らせる文を作る」だけをする。
 // 当たった文字そのものや追加の禁止語は、知らせる文にもログにも出さない（本体も規則名だけを返す）。
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const CHECKS_DIR = path.join(__dirname, "text-checks");
+const CHECKS_DIR = path.join(__dirname, "text-check");
 // このリポのフォームとテンプレートの見出しを、本体の見出しの別名として渡す設定（brain #135・#139）。
 const HEADINGS_CONFIG = path.join(__dirname, "..", "text-checks.headings.json");
 
@@ -47,12 +46,23 @@ function writeExtraFile(raw, dir) {
   return file;
 }
 
-function runCli(script, args, text, extraFile) {
-  const env = { ...process.env };
+// 追加の禁止語の生の値（PUBLIC_TEXT_EXTRA）を子プロセスの環境変数に置かない。渡すのはファイルのパスだけ。
+function buildChildEnv(baseEnv, extraFile) {
+  const env = { ...baseEnv };
   delete env.PUBLIC_TEXT_EXTRA;
   delete env.PUBLIC_TEXT_EXTRA_FILE;
   delete env.TEXT_CHECKS_CONFIG;
   if (extraFile) env.PUBLIC_TEXT_EXTRA_FILE = extraFile;
+  return env;
+}
+
+// 結果のコメントを新しく作るか。指摘だけでなく「注意だけで通す形」も初回から知らせる。ジョブの赤は ok だけで決める。
+function needsNewComment(result) {
+  return !result.ok || (result.notices || []).length > 0;
+}
+
+function runCli(script, args, text, extraFile) {
+  const env = buildChildEnv(process.env, extraFile);
   return spawnSync("python3", [path.join(CHECKS_DIR, script), ...args, "--json"], {
     input: text,
     encoding: "utf8",
@@ -129,6 +139,8 @@ module.exports = {
   isBotActor,
   shouldSkipFormat,
   hasBodyChange,
+  buildChildEnv,
+  needsNewComment,
   isOwnComment,
   findMarkedComment,
   writeExtraFile,

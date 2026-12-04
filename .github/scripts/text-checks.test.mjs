@@ -16,7 +16,7 @@ const config = require("../text-checks.config.json");
 const source = require("../text-checks.source.json");
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const EXAMPLES = path.join(caller.CHECKS_DIR, "examples");
+const EXAMPLES = path.join(caller.CHECKS_DIR, "example");
 const example = (name) => readFileSync(path.join(EXAMPLES, name), "utf8");
 const join = (...parts) => parts.join("");
 
@@ -201,6 +201,55 @@ test("edited で本文の変更が無ければ飛ばし、作成・再オープ�
   assert.equal(caller.hasBodyChange("edited", { body: { from: "old" } }), true);
   assert.equal(caller.hasBodyChange("edited", { title: { from: "old" } }), false);
   assert.equal(caller.hasBodyChange("edited", undefined), false);
+});
+
+test("ラベルの付け外し・下書き化・下書き解除は本文の変更が無くても検査する", () => {
+  for (const action of ["labeled", "unlabeled", "converted_to_draft", "ready_for_review"]) {
+    assert.equal(caller.hasBodyChange(action, undefined), true, action);
+  }
+});
+
+// workflow の YAML はテストから呼べないので、起動条件と concurrency の要点だけ文面で守る
+const WORKFLOW = readFileSync(path.join(ROOT, ".github/workflows/text-checks.yml"), "utf8");
+
+test("workflow の起動条件: issue のラベルの付け外しと PR の下書き化・下書き解除で動く", () => {
+  assert.match(WORKFLOW, /issues:\n\s+types: \[[^\]]*\blabeled\b[^\]]*\bunlabeled\b[^\]]*\]/);
+  assert.match(WORKFLOW, /pull_request_target:\n\s+types: \[[^\]]*\bconverted_to_draft\b[^\]]*\]/);
+});
+
+test("workflow の concurrency: 件名だけの編集は本文の検査と別の group に分ける", () => {
+  assert.match(WORKFLOW, /group: text-checks-.*'title' \|\| 'body'/);
+  assert.match(WORKFLOW, /!github\.event\.changes\.body/);
+});
+
+test("コメントを新しく作る条件: 指摘と注意は作り、緑だけなら作らない（赤は ok だけで決まる）", () => {
+  assert.equal(caller.needsNewComment({ ok: false, hits: [], notices: [] }), true);
+  assert.equal(
+    caller.needsNewComment({ ok: true, hits: [], notices: [{ rule: "r", line: 1 }] }),
+    true,
+  );
+  assert.equal(caller.needsNewComment({ ok: true, hits: [], notices: [] }), false);
+  assert.equal(caller.needsNewComment({ ok: true, problems: [] }), false);
+});
+
+test("子プロセスの環境変数: 追加の禁止語の生の値と設定の上書きを消し、ファイルのパスだけ渡す", () => {
+  const env = caller.buildChildEnv(
+    {
+      PATH: "/bin",
+      PUBLIC_TEXT_EXTRA: "生の禁止語",
+      PUBLIC_TEXT_EXTRA_FILE: "/old",
+      TEXT_CHECKS_CONFIG: "/evil.json",
+    },
+    "/tmp/extra.txt",
+  );
+  assert.equal(env.PATH, "/bin");
+  assert.equal(env.PUBLIC_TEXT_EXTRA, undefined);
+  assert.equal(env.TEXT_CHECKS_CONFIG, undefined);
+  assert.equal(env.PUBLIC_TEXT_EXTRA_FILE, "/tmp/extra.txt");
+  assert.equal(
+    caller.buildChildEnv({ PUBLIC_TEXT_EXTRA_FILE: "/old" }, null).PUBLIC_TEXT_EXTRA_FILE,
+    undefined,
+  );
 });
 
 test("目印を真似した利用者のコメントは更新対象にしない", () => {

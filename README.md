@@ -42,6 +42,7 @@ designdiff/
 
 - [mise](https://mise.jdx.dev/) (Node.js version manager)
 - [pnpm](https://pnpm.io/) (package manager)
+- Python 3 (standard library only; `pnpm test` runs the vendored issue/PR text checks in `.github/scripts/text-check/`)
 
 ### Setup
 
