@@ -24,6 +24,20 @@ function shouldSkipFormat({ kind, author, labels = [], draft = false }, config) 
   return false;
 }
 
+// edited では件名だけの変更でもイベントが来る。changes.body がある時だけ本文を検査する。
+function hasBodyChange(action, changes) {
+  return action !== "edited" || Boolean(changes && changes.body);
+}
+
+// 目印を真似た利用者のコメントを公式の結果と取り違えないよう、更新できるのは Actions のコメントだけにする。
+function isOwnComment(comment) {
+  return comment && comment.user && comment.user.login === "github-actions[bot]";
+}
+
+function findMarkedComment(comments, marker) {
+  return comments.find((c) => isOwnComment(c) && (c.body || "").startsWith(`${marker}\n`));
+}
+
 // 追加の禁止語はリポにもログにも置かないので、secret の中身だけを runner の一時ファイルに書いて
 // 本体へはパスで渡す（1行1語、# で始まる行は注釈）。未設定なら null。
 function writeExtraFile(raw, dir) {
@@ -80,7 +94,15 @@ function groupHits(hits) {
 function formatReport(kind, result, config, key = kind) {
   const marker = `${config.marker}:${key}`;
   if (kind === "public") {
-    if (result.ok) return `${marker}\n公開内容チェック: OK（当たった規則はありません）`;
+    const notices = (result.notices || []).map(
+      (n) => `- ${n.rule}: ${n.count}件、${n.line}行目（止めない。書いてよいか確かめる）`,
+    );
+    if (result.ok) {
+      return [
+        `${marker}\n公開内容チェック: OK（当たった規則はありません）`,
+        ...(notices.length ? ["注意だけで通す形が見つかりました。", ...notices] : []),
+      ].join("\n");
+    }
     const rows = groupHits(result.hits).map(
       (g) => `- ${g.rule}: ${g.count}件、${g.lines.join("・")}行目`,
     );
@@ -89,6 +111,7 @@ function formatReport(kind, result, config, key = kind) {
       "公開内容チェック: 要確認",
       "公開リポに書いてはいけない形の文字が見つかりました。当たった文字はここには書きません。本文を直してください。",
       ...rows,
+      ...(notices.length ? ["注意だけで通す形も見つかりました。", ...notices] : []),
     ].join("\n");
   }
   if (result.ok) return `${marker}\n書き方チェック: OK`;
@@ -104,6 +127,9 @@ module.exports = {
   HEADINGS_CONFIG,
   isBotActor,
   shouldSkipFormat,
+  hasBodyChange,
+  isOwnComment,
+  findMarkedComment,
   writeExtraFile,
   runPublicCheck,
   runFormatCheck,

@@ -68,13 +68,19 @@ jobs:
               labels = (p.issue.labels || []).map((l) => l.name);
             }
 
+            if (!checks.hasBodyChange(p.action, p.changes)) {
+              core.info('件名だけの編集なので、本文の検査はしません。');
+              return;
+            }
+
             const existing = await github.paginate(github.rest.issues.listComments, {
               owner, repo, issue_number: number, per_page: 100,
             });
-            // 同じ目印のコメントがあれば更新、なければ「要確認」のときだけ新規に作る。
+            // Actions 自身の同じ目印のコメントがあれば更新、なければ「要確認」のときだけ新規に作る。
+            // 目印を真似た利用者のコメントは更新しない（公式の結果の書き換えに見えるのを防ぐ）。
             async function upsert(key, text, ok) {
               const marker = `${config.marker}:${key}`;
-              const found = existing.find((c) => (c.body || '').startsWith(marker + '\n'));
+              const found = checks.findMarkedComment(existing, marker);
               if (found) {
                 if (found.body !== text) await github.rest.issues.updateComment({ owner, repo, comment_id: found.id, body: text });
               } else if (!ok) {

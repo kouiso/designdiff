@@ -195,6 +195,31 @@ test("追加の禁止語: 語が当たると赤、知らせる文に語は出な
   assert.ok(!report.includes("サンプル商事"));
 });
 
+test("edited で本文の変更が無ければ飛ばし、作成・再オープンと本文編集は検査する", () => {
+  assert.equal(caller.hasBodyChange("opened", undefined), true);
+  assert.equal(caller.hasBodyChange("reopened", undefined), true);
+  assert.equal(caller.hasBodyChange("edited", { body: { from: "old" } }), true);
+  assert.equal(caller.hasBodyChange("edited", { title: { from: "old" } }), false);
+  assert.equal(caller.hasBodyChange("edited", undefined), false);
+});
+
+test("目印を真似した利用者のコメントは更新対象にしない", () => {
+  const marker = `${config.marker}:public-body`;
+  const userCopy = { id: 1, user: { login: "someone" }, body: `${marker}\n利用者が写した文` };
+  const own = { id: 2, user: { login: "github-actions[bot]" }, body: `${marker}\n公式の文` };
+  assert.equal(caller.findMarkedComment([userCopy], marker), undefined);
+  assert.equal(caller.findMarkedComment([userCopy, own], marker), own);
+});
+
+test("注意だけで通す形は結果の文に規則名と行番号だけで出る", () => {
+  const r = caller.runPublicCheck("作業場は /Users/example/work にある");
+  assert.equal(r.ok, true);
+  assert.ok(r.notices.some((n) => n.rule === "注意: パス" && n.line === 1 && n.count === 1));
+  const report = caller.formatReport("public", r, config, "public-body");
+  assert.match(report, /- 注意: パス: 1件、1行目/);
+  assert.ok(!report.includes("/Users/example/work"));
+});
+
 test("対象外: ボット・下書き PR・アラート系ラベルは書き方チェックを飛ばす", () => {
   assert.equal(
     caller.shouldSkipFormat({ kind: "issue", author: "github-actions[bot]" }, config),
