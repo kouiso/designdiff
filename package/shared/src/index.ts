@@ -134,6 +134,7 @@ export {
 export {
   classifyGlyphEdgeRasterization,
   classifySameTokenRasterization,
+  detectFontWeightSubstitution,
   estimateContentOffset,
   type ContentOffset,
   type GlyphEdgeRasterEvidence,
