@@ -19,3 +19,6 @@ script/sync-ai-rules.sh text eol=lf
 .github/copilot-instructions.md text eol=lf
 .claude/skills/**/*.md text eol=lf
 script/fixture/legacy-sync-ai-rules.sh text eol=lf
+
+# text-checks（#428）: 写しの sha256 ずれ検査はバイト列で比べるので、CRLF 変換を受けないよう LF に固定する。
+.github/scripts/text-check/** text eol=lf
