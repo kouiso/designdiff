@@ -185,7 +185,7 @@ Execute ALL before writing a single finding:
 
 | # | Source | Method | What to Confirm |
 |---|--------|--------|-----------------|
-| 1 | PR body | `gh pr view {number}` | Overview, scope, intentional omissions |
+| 1 | PR body | `gh pr view {number} --repo <OWNER/REPO>`（付けないと、今いる checkout の同じ番号の PR を読む） | Overview, scope, intentional omissions |
 | 2 | Author's self-comments | `gh api pulls/{number}/comments --jq 'select(.user.login=="AUTHOR")'` | Design decisions, "not fixing" rationale |
 | 3 | Existing review comments + replies | `gh api pulls/{number}/comments` (all) | Already-resolved points, author rebuttals |
 | 4 | Related Issue body + all comments | `gh issue view {number} --comments` | Spec, requirements, acceptance criteria |
@@ -456,11 +456,11 @@ Then execute the remaining steps of the pre-read (Steps 1-6 below):
    gh pr view <PR_NUMBER> --repo <OWNER/REPO> --json title,body,headRefName,baseRefName,headRefOid,changedFiles,additions,deletions,author,closingIssuesReferences,isDraft,reviewDecision
    ```
 2. Full diff: `gh pr diff <PR_NUMBER> --repo <OWNER/REPO>`
-3. All existing review comments (human + bot + PR author self-comments + kouiso's past posted comments):
+3. All existing review comments (human + bot + PR author self-comments + the posting account's past posted comments):
    ```bash
    gh api repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/comments
    ```
-4. Past reviews that kouiso already posted on this PR (submitted reviews only; a pending review is never created):
+4. Past reviews that the posting account already posted on this PR (submitted reviews only; a pending review is never created). 投稿に使うアカウントは `gh api user --jq .login` でここで取り、3b.5・3c・2e の「自分の投稿」の判定に使う（kouiso はその一例。名義そのものは「## 投稿」の決まりに従う）:
    ```bash
    gh api repos/<OWNER>/<REPO>/pulls/<PR_NUMBER>/reviews
    ```
@@ -798,7 +798,7 @@ Launch one subagent per review dimension (or merged dimension pair, for Small sc
 
 **Before calling Agent**, parent must:
 
-1. Read the 「レビュー基準」 section of this file and copy the `[MUST]` / `[SHOULD]` / `[SUGGEST]` catalog tables as literal markdown strings (call them `MUST_CATALOG`, `SHOULD_CATALOG`, `SUGGEST_CATALOG`)
+1. Read the category-code table under Phase 3a Check 1 of this file (the single source of the catalog; the 「レビュー基準」 section has no category rows) and copy its `[MUST]` / `[SHOULD]` / `[SUGGEST]` rows as literal markdown strings (call them `MUST_CATALOG`, `SHOULD_CATALOG`, `SUGGEST_CATALOG`)
 2. Capture `gh pr diff <PR_NUMBER>` output as `PR_DIFF` (the literal unified diff)
 3. Capture author self-comments from Phase 1 as `AUTHOR_COMMENTS`
 4. Build `SPEC_BASELINE` from the **PBI**, not the SBI: copy the parent PBI's `AC` / `TO-BE` /
@@ -990,7 +990,7 @@ Fallback: Codex unavailable (binary absent / auth failure / 429 / cap reached / 
 
 #### 2e — Round-2 miss audit (mandatory when kouiso already reviewed this PR)
 
-Trigger: `gh pr view --json reviews` shows a submitted review authored by kouiso at an earlier head.
+Trigger: `gh pr view --json reviews` shows a submitted review authored by the posting account (Phase 1 の `gh api user` の login) at an earlier head.
 This is round N≥2. Every finding you are about to raise gets one of two labels:
 
 | label | test | consequence |
@@ -1024,7 +1024,7 @@ For each candidate finding, run two checks:
 
 | Try in order | Catalog source |
 | --- | --- |
-| `[MUST]` | code-review.md → BUG / SECURITY / TYPE-UNSAFE / TYPE-NONULL-ASSERT / TYPE-LOOSE / STYLE-ENUM / STYLE-NO-DESTRUCT / PERF-NAMED / DESIGN-DEEP-NEST / DESIGN-WRONG-CONTROL / DESIGN-WRONG-COLLECTION / DESIGN-DUPLICATION / MAINTAIN-MAGIC-NUM-5 / STYLE-RETURNVAL-MISUSE / CONFLICT-ARTIFACT / EVIDENCE-MISSING（Severity Decision Tree の MUST の f。code-review.md に無くても落とさない） |
+| `[MUST]` | このファイルのこの表が正本 → BUG / SECURITY / TYPE-UNSAFE / TYPE-NONULL-ASSERT / TYPE-LOOSE / STYLE-ENUM / STYLE-NO-DESTRUCT / PERF-NAMED / DESIGN-DEEP-NEST / DESIGN-WRONG-CONTROL / DESIGN-WRONG-COLLECTION / DESIGN-DUPLICATION / MAINTAIN-MAGIC-NUM-5 / STYLE-RETURNVAL-MISUSE / CONFLICT-ARTIFACT / EVIDENCE-MISSING（Severity Decision Tree の MUST の f） |
 | `[SHOULD]` | DESIGN-EXTRACT-FUNCTION / DESIGN-COMMON-EXTRACT-2 / PERF-OPTIONAL / NAMING-IMPROVEMENT |
 | `[SUGGEST]` | STYLE-HOIST-ARROW / MAINTAIN-MAGIC-NUM-2 / STATE-MGMT / CLEANUP-LEAK / CATCH-SWALLOW |
 | `[Q]` | intent-unclear |
@@ -1099,6 +1099,8 @@ Origin: 2026-07-30 kouiso 「webはいままいぺーじや課金管理以外の
 
 Compare each finding against all existing review comments fetched in Phase 1.
 
+公開リポジトリでは、2d で取り直した Devin Review と CodeRabbit のスレッドとも照合する（Phase 1 の取得分だけを見ると、同じ指摘が新しいスレッドとして重複投稿される）。
+
 **Match criterion (AI-runnable, all three must hold)**:
 
 1. File path identical
@@ -1111,21 +1113,23 @@ Compare each finding against all existing review comments fetched in Phase 1.
 | --- | --- |
 | CodeRabbit / other bot, thread NOT resolved | Reserve as `reply` to existing thread. Reply body mentions PR author + adds the reviewer's perspective + reminds author to reply to the original bot comment |
 | CodeRabbit / other bot, thread resolved | Treat as new finding (resolved = the conversation is closed; raise fresh thread if still relevant) |
-| Human reviewer (not kouiso) | Drop the finding. Record `重複により drop: <reviewer> #thread <topic>` in summary |
+| Human reviewer (not the posting account) | Drop the comment only. A `[MUST]`/`[SHOULD]` finding stays in the Phase 3e count (下の「drop しても判定には数える」). Record `重複により drop: <severity> <reviewer> #thread <topic>` in summary |
 | PR author's self-comment (reasoning explanation) | If parent needs to challenge → re-tag as `[Q]`. Otherwise drop |
-| Kouiso's own past comment | Hand off to Phase 3c (handling of past posted comments) — do NOT drop here |
+| The posting account's own past comment (the login from `gh api user`, taken in Phase 1; kouiso is just one such account) | Hand off to Phase 3c (handling of past posted comments) — do NOT drop here |
 | Weak symbol match | Keep finding, annotate `重複候補あり: <reviewer> #thread` in summary; the AI decides in Phase 4 |
+
+**drop しても判定には数える**: 3b.5 で外すのは投稿（コメント）だけで、欠陥そのものではない。他の人の指摘と重なって drop した指摘、bot のスレッドへの返信に回した指摘のうち `[MUST]`・`[SHOULD]` は、Phase 3e の `[MUST]`・`[SHOULD]` の件数に残す。他の人がもう書いた must が直っていないのに、自分の投稿から消えたせいで Approve になる、という経路を作らないため。数えないのは、指摘が今の head で当てはまらないと確かめた時（直った・行が消えた）だけ。
 
 **Multi-file finding**: if one finding logically applies to multiple files, prefer keeping it as a single conceptual finding but post N threads (one per file, one line range each, cross-referencing the others by URL). Do NOT post a thread on file A that mentions file B's lines — GitHub line resolution requires the comment be on the actual line.
 
 #### Phase 3c — Past posted comment handling (memory: 既存コメントへの first-pass 原則)
 
-Match kouiso's past posted review comments (already submitted on this PR) against current findings:
+Match the posting account's past posted review comments (already submitted on this PR) against current findings:
 
 | State | Action |
 | --- | --- |
-| Past posted comment matches current finding text and line range | **Leave as-is** (残置) |
-| Past posted comment matches current finding but text needs update | `updatePullRequestReviewComment` to rewrite body |
+| Past posted comment matches current finding text and line range | **Leave as-is** (残置)。`[MUST]`・`[SHOULD]` なら Phase 3e の件数には数える |
+| Past posted comment matches current finding but text needs update | `updatePullRequestReviewComment` to rewrite body。`[MUST]`・`[SHOULD]` なら Phase 3e の件数には数える |
 | Past posted comment no longer applies (finding dropped, or line drifted off) | `deletePullRequestReviewComment` to remove |
 | Past posted comment on a line that no longer exists in the diff | Delete |
 
@@ -1171,7 +1175,7 @@ Summary table:
 | [NITS] | N | ... |
 
 既存コメント処理: N 件残置 / X 件書換 / Y 件削除
-重複により drop / reply-reserved: N 件
+重複により drop / reply-reserved: N 件（うち判定に数える must X / should Y）
 重複候補あり (Phase 4 で判断): N 件
 Cross-review @<headRefOid-short> (<codex|claude-subagent>): R<n> / agree X / refuted-dropped Y / cross-new Z / unresolved W
   - レビュアー異議あり: <finding-id> <1行>   (W ≥ 1 の場合のみ、W 行)
@@ -1183,6 +1187,8 @@ Cross-review @<headRefOid-short> (<codex|claude-subagent>): R<n> / agree X / ref
 
 Mechanical branch on counts (no AI judgment):
 
+`[MUST]`・`[SHOULD]` の件数は、新しく投稿する指摘に、3b.5 で重複により drop した分・bot への返信に回した分・3c で残置か書換にした分（どれも今の head でまだ当てはまるもの）を足した数。投稿しない指摘でも判定からは外さない。例: 他の人が書いた未解決の must と同じ指摘を 3b.5 で drop し、ほかの指摘が 0 件なら、`[MUST] = 1` で Phase 4a に進み、Approve しない。
+
 | Condition | Branch |
 | --- | --- |
 | `[MUST] >= 1` | Phase 4a (post all comments) |
@@ -1190,7 +1196,7 @@ Mechanical branch on counts (no AI judgment):
 | `[MUST] = 0` AND `[SHOULD] = 0` AND cross-review unresolved W = 0 | Phase 4b (Approve). SUGGEST 以下が残っていれば、同じ review の `comments[]` に載せる。UI が未確認なら下の規則で Approve しない |
 | `[MUST] = 0` AND `[SHOULD] = 0` AND cross-review unresolved W ≥ 1 | Approve しない。残った指摘は Phase 4a（`event: COMMENT`）で投稿し、未解決の異議はレビュー本文に書く（2d step 9） |
 
-公開リポジトリでは、Approve の review 本文に、head を問わない Devin Review と CodeRabbit の未解決スレッド数と、今の head（`headRefOid`）で Devin Review が完了しているかを書く。W = 0 は「2d の異議が無い」という意味だけで、「bot の指摘が解決済み」という意味ではない。未解決が1件以上なら「未解決 N 件。解決するまでマージしない」と添える。今の head で Devin Review が未実施・実行中・確認不能なら、未解決の件数を問わず「今の head の Devin Review が完了するまでマージしない」と添える。
+公開リポジトリでは、Approve の review 本文に、head を問わない Devin Review と CodeRabbit の未解決スレッド数と、今の head（`headRefOid`）で Devin Review が完了しているかを書く（書き方は Phase 4b の 2）。W = 0 は「2d の異議が無い」という意味だけで、「bot の指摘が解決済み」という意味ではない。件数は書く直前に、2d と同じ `reviewThreads` の query で取り直す。新しいスレッドがあれば 3a からトリアージし直す。未解決が1件以上なら「未解決 N 件。解決するまでマージしない」と添える。今の head で Devin Review が未実施・実行中・確認不能なら、未解決の件数を問わず「今の head の Devin Review が完了するまでマージしない」と添える。
 
 **UI unseen = Approve しない。** WHEN the diff touches anything rendered (component, style,
 copy, layout) AND the changed screen has not been looked at on a device / dev env at this head
@@ -1212,8 +1218,8 @@ Branch based on Phase 3e gate ②.
 
 Execution order within Phase 4a:
 
-1. **First**: past-comment housekeeping (from Phase 3c plan) — `updatePullRequestReviewComment` for 書換, `deletePullRequestReviewComment` for 削除. Do this BEFORE posting new comments so the GraphQL thread state is clean.
-2. **Then**: pre-post SHA drift check (Step 0 below)
+1. **First**: pre-post SHA drift check (Step 0 below). head が動いていたら、書換・削除・返信を1件も出す前に Phase 2（レビューと cross-review）から Phase 3、4a-build までをやり直す。
+2. **Then**: past-comment housekeeping (from Phase 3c plan) — `updatePullRequestReviewComment` for 書換, `deletePullRequestReviewComment` for 削除. Do this BEFORE posting new comments so the GraphQL thread state is clean.
 3. **Then**: per-comment build → post, in catalog order: MUST → SHOULD → SUGGEST → Q → IMO → NITS, plus reply-reserved entries to bot threads.
 
 For each finding, build the comment first (4a-build), then post (4a-post).
@@ -1484,9 +1490,11 @@ gh pr view <PR_NUMBER> --repo <OWNER/REPO> --json headRefOid
 ```
 
 Compare against the `headRefOid` captured in Phase 1. If different: the PR head moved while we were
-building comments, so re-fetch the diff, re-run Phase 3 + 4a-build against it, and report in one
+building comments, so re-fetch the diff, re-run Phase 2 (the review and the cross-review) through Phase 3 and 4a-build against it, and report in one
 line — `head が <old>→<new> に動いたので作り直した`. Stop and report only when the new diff no longer
 contains the file the finding points at.
+
+head が動いてやり直す時は、取り直した新しい `headRefOid` を基準に置き換える。Phase 4b の `commit_id` と Phase 5 の比べには、この新しい値を使う（Phase 1 の値は使わない）。
 
 If SHA matches → proceed.
 
@@ -1494,6 +1502,7 @@ If SHA matches → proceed.
 
 **Step 2 — Post.**
 - New threads: one `POST /repos/<O>/<R>/pulls/<N>/reviews` with `comments[]` (path / line / body). `event` は MUST か SHOULD があれば `REQUEST_CHANGES`、無ければ `COMMENT`。自分の PR など `REQUEST_CHANGES` が使えない時は `COMMENT`。pending にしない。
+- 判定に数える must・should が、重複で drop した分か残置・書換した分だけで、新しいスレッドが 0 件の時も、review は出す（`comments[]` は空、`event` は上と同じ規則）。本文に `must N 件・should N 件（既存スレッドと重複: <thread URL>）` と書く。何も投稿せずに終えると、判定が PR に残らない。
 - Reply to an existing bot thread (from Phase 3b.5): REST `POST /repos/<O>/<R>/pulls/<N>/comments/<COMMENT_ID>/replies` with `@<author>` mention.
 
 **Step 3 — Report.** `投稿済み: [<TAG>] <1 行 title> — <thread URL>` を1件ずつ。最後に件数と `投稿済み一覧:` の番号付き本文。
@@ -1505,7 +1514,7 @@ If SHA matches → proceed.
 1. **LGTM image fetch** (2-tier fallback):
    - Tier 1: `WebFetch(url="https://lgtmeow.com/", prompt="Extract one LGTM cat image URL in the form https://lgtm-images.lgtmeow.com/<date>/<uuid>.webp. Return only the URL, nothing else.")`
    - Tier 2: if Tier 1 returns no URL or returns prose instead, use `Bash`: `curl -sL https://lgtmeow.com/ | grep -oE 'https://lgtm-images\.lgtmeow\.com/[^"'\'']+\.(webp|png|jpg|gif)' | head -1`
-   - If both fail, Approve with an empty body.
+   - If both fail, Approve without the image (the body then holds only the public-repo lines below, or is empty).
 
    Retry once on transient failure per tier.
 2. **Approve body construction — image only, zero prose**:
@@ -1516,12 +1525,21 @@ If SHA matches → proceed.
    verified, no follow-up request, no emoji line, no blank-line-separated sentence.
    Anything the reviewee must act on belongs in an inline comment or a separate issue,
    never in an Approve body.
-3. **Post**: `POST /repos/<O>/<R>/pulls/<N>/reviews` with `event: APPROVE` and `body: <approve_body>`. SUGGEST 以下の指摘が残っていれば、同じ呼び出しの `comments[]` に載せる。自分の PR など `APPROVE` が使えない時は `COMMENT`。
+
+   例外は公開リポジトリだけ。Phase 3e のとおり、画像の行の後に次の行を足す（件数は投稿の直前に取り直す）。
+   ```markdown
+   Devin Review: 今の head <sha> では未完了。完了するまでマージしない。
+   未解決 N 件。解決するまでマージしない。
+   ```
+   1行目は今の head の Devin Review が未実施・実行中・確認不能の時だけ、2行目は Devin Review か CodeRabbit の未解決スレッドが1件以上の時だけ書く。どちらも当てはまらなければ足さない。
+3. **Post**: 先に Phase 4a の Step 0（head の SHA 確認）を行い、head が動いていたら Approve を出さず Phase 2 からやり直し、新しく読んだ head の SHA を以後の基準にする。そのうえで `POST /repos/<O>/<R>/pulls/<N>/reviews` with `event: APPROVE`, `commit_id: <Step 0 で照合した head の SHA>` and `body: <approve_body>`（`commit_id` を省くと GitHub は最新の commit に付けるため、読んでいない commit への承認になり得る）. SUGGEST 以下の指摘が残っていれば、同じ呼び出しの `comments[]` に載せる。自分の PR など `APPROVE` が使えない時は `COMMENT`。
 4. **Confirm**: report the PR URL and re-display the body verbatim.
 
 **Prohibited in 4b**:
 - ANY non-image text in the Approve body — kudos, verification summary, follow-up
-  request, `LGTM 🙏`. The body is the image markdown line and nothing else.
+  request, `LGTM 🙏`. The body is the image markdown line and nothing else, except the
+  public-repo Devin Review / 未解決 lines in step 2.
+- `commit_id` の無い Approve。
   Check it yourself before posting (the hook was removed 2026-11-17).
 
 ### Phase 4c: Merge-readiness by evidence, never by flags
@@ -1593,6 +1611,7 @@ After all comments / Approve body are posted:
    ones that no longer land on an existing line and re-post them, and report in one line
    `head が <old>→<new> に動いたので <N> 件を貼り直した`. Stop and report only when the new diff no
    longer contains the file at all.
+   Approve を投稿済みで、その review の `commit_id` が今の head と違う時は、その Approve を dismiss する（`PUT /repos/<O>/<R>/pulls/<N>/reviews/<id>/dismissals` に `message` と `event=DISMISS`）。dismiss が失敗した時（保護された枝で、投稿者に dismiss の権限が無い場合など）は、そこで止めて、古い承認が残っていることと review の id を報告し、権限のある人に外してもらう。読んでいない head に承認を残さない。新しい head で Phase 2 から 3e までをやり直し、3e の判定（must・should・未解決の異議・変更画面の確認状況）が Approve になる時だけ、新しい `commit_id` で出し直す。
 2. **Past-comment reconciliation**: confirm Phase 3c handling (残置 / 書換 / 削除) was executed correctly via GraphQL re-fetch
 
 Fix any issues immediately (update or delete+recreate).
