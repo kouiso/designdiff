@@ -117,8 +117,13 @@ def is_empty(body):
 
 
 def has_issue_ref(body):
-    """#番号、issue の URL、または Closes / Refs #番号 があれば True。"""
-    return bool(LINK.search(body) or ISSUE_URL.search(body) or HASH_ISSUE.search(body))
+    """#番号、issue の URL、または Closes / Refs #番号 があれば True。
+
+    HTMLコメントの中の番号は画面に出ないので数えない。フォームの初期値に
+    例だけが残った本文を、関連付け済みと取り違えないため。
+    """
+    visible = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+    return bool(LINK.search(visible) or ISSUE_URL.search(visible) or HASH_ISSUE.search(visible))
 
 
 def _known_labels(kind):

@@ -1,6 +1,6 @@
 name: Text Checks
 
-# issue・PR 本文の書き方チェックと公開内容チェック（#428）。Actions の分数を抑えるため、動くのは本文の作成・編集・再オープン、issue のラベルの付け外し、PR の下書き化と下書き解除のときだけ（コメントは見ない）。
+# issue・PR 本文の書き方チェックと公開内容チェック（#428）。Actions の分数を抑えるため、動くのは本文の作成・編集・再オープン、issue のラベルの付け外し、PR の下書き化と下書き解除のときだけ（コメントは公開内容だけを見る）。
 # 判定は brain #110 の本体の写し .github/scripts/text-check/（Python 3 標準ライブラリのみ、出どころは
 # .github/text-checks.source.json）。呼び出しと知らせる文は .github/scripts/text-checks-caller.cjs、設定は .github/text-checks.config.json。
 # 本文の自動編集・自動削除はしない。目印つきのコメントを検査の種類ごとに1つ（最大2つ）作り、直れば同じコメントを更新する。
@@ -11,6 +11,8 @@ on:
     types: [opened, edited, reopened, labeled, unlabeled]
   pull_request_target:
     types: [opened, edited, reopened, ready_for_review, converted_to_draft]
+  issue_comment:
+    types: [created, edited]
 
 permissions:
   contents: read
@@ -19,7 +21,7 @@ permissions:
 
 concurrency:
   # 件名だけの編集は別の group に分ける。同じ group だと、本文の検査が走っている最中の件名編集に取り消される。
-  group: text-checks-${{ github.event.issue.number || github.event.pull_request.number }}-${{ (github.event.action == 'edited' && !github.event.changes.body) && 'title' || 'body' }}
+  group: text-checks-${{ github.event.issue.number || github.event.pull_request.number }}-${{ github.event.comment.id || ((github.event.action == 'edited' && !github.event.changes.body) && 'title' || 'body') }}
   cancel-in-progress: true
 
 jobs:
@@ -54,8 +56,14 @@ jobs:
             const { owner, repo } = context.repo;
             const p = context.payload;
 
-            let number, body, author, kind, labels = [], draft = false;
-            if (p.pull_request) {
+            let number, body, author, kind, labels = [], draft = false, commentId = null;
+            if (p.comment) {
+              number = p.issue.number;
+              body = p.comment.body;
+              author = p.comment.user.login;
+              kind = 'comment';
+              commentId = p.comment.id;
+            } else if (p.pull_request) {
               number = p.pull_request.number;
               body = p.pull_request.body;
               author = p.pull_request.user.login;
@@ -71,6 +79,10 @@ jobs:
 
             if (!checks.hasBodyChange(p.action, p.changes)) {
               core.info('件名だけの編集なので、本文の検査はしません。');
+              return;
+            }
+            if (kind === 'comment' && author === 'github-actions[bot]' && (body || '').startsWith(`${config.marker}:`)) {
+              core.info('検査結果のコメントなので、再帰を止めるため検査しません。');
               return;
             }
 
@@ -90,6 +102,15 @@ jobs:
             }
 
             const failures = [];
+
+            if (kind === 'comment') {
+              const pub = checks.runPublicCheck(body, { extraFile });
+              const pubKey = `public-comment-${commentId}`;
+              await upsert(pubKey, checks.formatReport('public', pub, config, pubKey), checks.needsNewComment(pub));
+              if (!pub.ok) core.setFailed(`公開内容チェック: ${checks.groupHits(pub.hits).map((g) => g.rule).join(', ')}`);
+              else core.info('Comment public text check passed.');
+              return;
+            }
 
             const pub = checks.runPublicCheck(body, { extraFile });
             const pubKey = 'public-body';

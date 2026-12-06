@@ -1,4 +1,4 @@
-// issue と PR の本文のチェックの呼び出し側（#428）。コメントは見ない（workflow が動くのは、本文の作成・編集・再オープン、issue のラベルの付け外し、PR の下書き化と下書き解除のとき）。
+// issue・PR・コメントの本文チェックの呼び出し側（#428）。コメントは公開内容だけを見る。
 // 判定は brain #110 の本体の写し（.github/scripts/text-check/ の Python）に任せ、
 // ここでは「対象外の判定」「本体の CLI を --json で呼ぶ」「知らせる文を作る」だけをする。
 // 当たった文字そのものや追加の禁止語は、知らせる文にもログにも出さない（本体も規則名だけを返す）。
@@ -9,6 +9,7 @@ const path = require("node:path");
 const CHECKS_DIR = path.join(__dirname, "text-check");
 // このリポのフォームとテンプレートの見出しを、本体の見出しの別名として渡す設定（brain #135・#139）。
 const HEADINGS_CONFIG = path.join(__dirname, "..", "text-checks.headings.json");
+const CHILD_OUTPUT_MAX_BUFFER = 8 * 1024 * 1024;
 
 function isBotActor(login, config) {
   if (!login) return false;
@@ -67,6 +68,8 @@ function runCli(script, args, text, extraFile) {
     input: text,
     encoding: "utf8",
     env,
+    // GitHub の本文上限いっぱい（65,536文字）でも、行ごとの注意を JSON で受け切れるだけの容量にする。
+    maxBuffer: CHILD_OUTPUT_MAX_BUFFER,
   });
 }
 
@@ -102,11 +105,19 @@ function groupHits(hits) {
   return [...byRule.values()];
 }
 
+const MAX_REPORT_LINES = 20;
+
+function formatLines(lines) {
+  const shown = lines.slice(0, MAX_REPORT_LINES).join("・");
+  const rest = lines.length - MAX_REPORT_LINES;
+  return `${shown}行目${rest > 0 ? `（ほか${rest}行）` : ""}`;
+}
+
 function formatReport(kind, result, config, key = kind) {
   const marker = `${config.marker}:${key}`;
   if (kind === "public") {
-    const notices = (result.notices || []).map(
-      (n) => `- ${n.rule}: ${n.count}件、${n.line}行目（止めない。書いてよいか確かめる）`,
+    const notices = groupHits(result.notices || []).map(
+      (n) => `- ${n.rule}: ${n.count}件、${formatLines(n.lines)}（止めない。書いてよいか確かめる）`,
     );
     if (result.ok) {
       return [
@@ -115,7 +126,7 @@ function formatReport(kind, result, config, key = kind) {
       ].join("\n");
     }
     const rows = groupHits(result.hits).map(
-      (g) => `- ${g.rule}: ${g.count}件、${g.lines.join("・")}行目`,
+      (g) => `- ${g.rule}: ${g.count}件、${formatLines(g.lines)}`,
     );
     return [
       marker,
@@ -136,6 +147,7 @@ function formatReport(kind, result, config, key = kind) {
 module.exports = {
   CHECKS_DIR,
   HEADINGS_CONFIG,
+  CHILD_OUTPUT_MAX_BUFFER,
   isBotActor,
   shouldSkipFormat,
   hasBodyChange,
@@ -147,5 +159,6 @@ module.exports = {
   runPublicCheck,
   runFormatCheck,
   groupHits,
+  formatLines,
   formatReport,
 };

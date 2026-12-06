@@ -46,7 +46,7 @@ for (const f of source.files) {
 test("写しのずれ検査: 写しの置き場所には、記録にないファイルが無い", () => {
   const listed = source.files.map((f) => f.path).sort();
   const present = listFiles(caller.CHECKS_DIR)
-    .map((p) => path.relative(ROOT, p))
+    .map((p) => path.relative(ROOT, p).split(path.sep).join("/"))
     .filter((p) => !p.includes("__pycache__"))
     .sort();
   assert.deepEqual(present, listed);
@@ -96,16 +96,27 @@ test("本体の examples: 直すと赤から緑に変わる", () => {
   assert.equal(caller.runFormatCheck(fixed, "issue", CORE).ok, true);
 });
 
-test("designdiff の issue フォームの見出しは、設定ありでは緑（設定なしでは赤）", () => {
+test("designdiff の issue フォームの見出しは、5項目そろった時だけ緑", () => {
   // バグ修正・新規開発フォームの見出し: (Why?)… → 背景、(Complete!)… → 完了条件
-  const pbi =
+  const twoOnly =
     "### (Why?)なぜ、このタスクをやるのか？\n分かりやすくする。\n\n### (Complete!) 完成の定義(箇条書き)\n- 画面が直る\n";
-  assert.equal(caller.runFormatCheck(pbi, "issue", CORE).ok, false);
-  assert.deepEqual(caller.runFormatCheck(pbi, "issue"), { ok: true, problems: [] });
+  const missing = caller.runFormatCheck(twoOnly, "issue");
+  assert.equal(missing.ok, false);
+  assert.ok(missing.problems.includes("見出し「今どこまで」がありません"));
+  const required =
+    "### 今どこまで\n調査済み。\n\n### 次にやること\n直す。\n\n### 誰の判断待ち\n判断待ちはありません。\n";
+  assert.deepEqual(caller.runFormatCheck(twoOnly + required, "issue"), { ok: true, problems: [] });
   // SBI フォームの見出し: タスク概要 → 背景、受け入れ基準 → 完了条件
   const sbi =
-    "### 親PBI\n#1\n\n### タスク概要\n呼び出しを足す。\n\n### 受け入れ基準\n- テストが通る\n";
+    "### 親PBI\n#1\n\n### タスク概要\n呼び出しを足す。\n\n### 受け入れ基準\n- テストが通る\n" + required;
   assert.deepEqual(caller.runFormatCheck(sbi, "issue"), { ok: true, problems: [] });
+});
+
+test("関連Issueの参照判定は HTMLコメントの中の番号を数えない", () => {
+  const hidden = "## 関連Issue\n\n<!-- Refs #110 -->\n\n## 概要\nx\n\n## 変更内容\ny";
+  assert.equal(caller.runFormatCheck(hidden, "pr").ok, false);
+  const visible = "## 関連Issue\n\nRefs #110\n\n## 概要\nx\n\n## 変更内容\ny";
+  assert.equal(caller.runFormatCheck(visible, "pr").ok, true);
 });
 
 test("組織の既定 PR テンプレート（関連 Issue / 概要・背景・妥協点 / やったこと）が通る", () => {
@@ -267,6 +278,28 @@ test("注意だけで通す形は結果の文に規則名と行番号だけで�
   const report = caller.formatReport("public", r, config, "public-body");
   assert.match(report, /- 注意: パス: 1件、1行目/);
   assert.ok(!report.includes("/Users/example/work"));
+});
+
+test("注意は規則ごとにまとめ、行番号は20件までに制限する", () => {
+  const notices = Array.from({ length: 25 }, (_, i) => ({ rule: "注意: パス", line: i + 1, count: 1 }));
+  const report = caller.formatReport("public", { ok: true, hits: [], notices }, config, "public-body");
+  assert.match(report, /注意: パス: 25件、1・2・3・4・5・6・7・8・9・10・11・12・13・14・15・16・17・18・19・20行目（ほか5行）/);
+  assert.ok(!report.includes("21行目"));
+});
+
+test("子プロセスの出力容量は本文上限いっぱいの注意を受けられるサイズ", () => {
+  assert.equal(caller.CHILD_OUTPUT_MAX_BUFFER, 8 * 1024 * 1024);
+});
+
+test("workflow はコメント作成・編集でも公開内容チェックを動かし、通知はコメントIDごとに分ける", () => {
+  assert.match(WORKFLOW, /issue_comment:\n\s+types: \[created, edited\]/);
+  assert.match(WORKFLOW, /public-comment-\$\{commentId\}/);
+  assert.match(WORKFLOW, /kind === 'comment'/);
+});
+
+test("workflow は検査結果コメントの再帰を止める", () => {
+  assert.match(WORKFLOW, /author === 'github-actions\[bot\]'/);
+  assert.match(WORKFLOW, /再帰を止めるため検査しません/);
 });
 
 test("対象外: ボット・下書き PR・アラート系ラベルは書き方チェックを飛ばす", () => {
