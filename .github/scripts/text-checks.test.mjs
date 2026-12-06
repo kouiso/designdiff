@@ -124,6 +124,36 @@ test("関連Issueの参照判定は HTMLコメントの中の番号を数えな�
   assert.equal(caller.runFormatCheck(visible, "pr").ok, true);
 });
 
+test("文末の句点が付いたメールアドレスと全角円の金額を検出する", () => {
+  const email = caller.runPublicCheck("連絡先は someone@example.com。");
+  assert.equal(email.ok, false);
+  assert.ok(email.hits.some((h) => h.rule === "メールアドレス"));
+  const money = caller.runPublicCheck("見積もりは￥120,000です");
+  assert.equal(money.ok, false);
+  assert.ok(money.hits.some((h) => h.rule === "金額"));
+});
+
+test("Markdown のコード内のコメント開始記号は後続の見出しを消さない", () => {
+  for (const exampleLine of ["開始記号 `<!--` の説明", "例: \\<!--", "```md\n<!-- 例 -->\n```"]) {
+    const pr = `## 関連 Issue\n\nRefs #428\n\n## 概要・背景・妥協点\n\n${exampleLine}\n\n## やったこと\n\n- 直した\n`;
+    assert.deepEqual(caller.runFormatCheck(pr, "pr"), { ok: true, problems: [] });
+  }
+});
+
+test("正式な関連Issue見出しは補足の子見出しより先に使う", () => {
+  const pr =
+    "## 関連 Issue\n\nRefs #428\n\n### 関連 Issue の補足\n\n補足だけ\n\n## 概要・背景・妥協点\n\n書いた\n\n## やったこと\n\n- 直した\n";
+  assert.deepEqual(caller.runFormatCheck(pr, "pr"), { ok: true, problems: [] });
+});
+
+test("空行をまたぐバッククォートで実コメントを隠せない", () => {
+  const pr =
+    "## 関連 Issue\n\nRefs #428\n\n## 概要・背景・妥協点\n\n`だけ\n\n<!--\n## やったこと\n- 直した\n-->\n`\n";
+  const r = caller.runFormatCheck(pr, "pr");
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.includes("見出し「変更内容」がありません"));
+});
+
 test("組織の既定 PR テンプレート（関連 Issue / 概要・背景・妥協点 / やったこと）が通る", () => {
   const pr =
     "## 関連 Issue\n\n- Closes #428\n\n## 概要・背景・妥協点\n\ntext-checks を移植した。\n\n## やったこと\n\n- workflow と写しを足した\n\n## やっていないこと\n\n- なし\n";

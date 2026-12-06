@@ -42,6 +42,97 @@ ISSUE_URL = re.compile(r"https?://github\.com/[\w.\-]+/[\w.\-]+/issues/\d+", re.
 HASH_ISSUE = re.compile(r"(^|[^A-Za-z0-9_])#\d+\b")
 HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 EMPTY_WORDS = {"", "-", "ー", "なし", "未記入", "tbd", "todo", "n/a"}
+
+
+def strip_html_comments(text):
+    """Markdown で表示されない HTML コメントだけを外す。
+
+    インラインコードやフェンスの中の `<!--` はコメントではなく表示される文字なので、
+    そこから後続の本文まで消さない。Markdown パーサを持ち込まず、コメント・
+    バッククートのコードスパン・フェンスだけを状態機械で読む。
+    """
+    out = []
+    i = 0
+    in_comment = False
+    code_ticks = 0
+    fence = None
+    at_line_start = True
+    end_of_text = len(text)
+    while i < end_of_text:
+        if at_line_start and not in_comment and code_ticks == 0:
+            fence_match = re.match(r"[^\S\n]{0,3}(`{3,}|~{3,})", text[i:])
+            if fence_match:
+                marker = fence_match.group(1)
+                if fence is None:
+                    fence = (marker[0], len(marker))
+                elif marker[0] == fence[0] and len(marker) >= fence[1]:
+                    fence = None
+                newline = text.find("\n", i)
+                end = end_of_text if newline == -1 else newline + 1
+                out.append(text[i:end])
+                i = end
+                at_line_start = True
+                continue
+        if fence is not None:
+            newline = text.find("\n", i)
+            end = end_of_text if newline == -1 else newline + 1
+            out.append(text[i:end])
+            i = end
+            at_line_start = True
+            continue
+
+        ch = text[i]
+        if in_comment:
+            if text.startswith("-->", i):
+                in_comment = False
+                i += 3
+                at_line_start = False
+                continue
+            if ch == "\n":
+                out.append(ch)
+                at_line_start = True
+            else:
+                at_line_start = False
+            i += 1
+            continue
+
+        if code_ticks:
+            if ch == "`":
+                run = 1
+                while i + run < end_of_text and text[i + run] == "`":
+                    run += 1
+                out.append(text[i:i + run])
+                if run == code_ticks:
+                    code_ticks = 0
+                i += run
+            else:
+                out.append(ch)
+                at_line_start = ch == "\n"
+                if ch == "\n" and i + 1 < end_of_text and text[i + 1] == "\n":
+                    code_ticks = 0
+                i += 1
+            continue
+
+        if text.startswith("<!--", i) and not (i > 0 and text[i - 1] == "\\"):
+            in_comment = True
+            i += 4
+            at_line_start = False
+            continue
+        if ch == "`":
+            run = 1
+            while i + run < end_of_text and text[i + run] == "`":
+                run += 1
+            closing = re.search(r"(?<!`)" + "`" * run + r"(?!`)", text[i + run:])
+            code_ticks = run if closing else 0
+            out.append(text[i:i + run])
+            i += run
+            at_line_start = False
+            continue
+
+        out.append(ch)
+        at_line_start = ch == "\n"
+        i += 1
+    return "".join(out)
 WIDTH = str.maketrans({
     "（": "(", "）": ")", "［": "[", "］": "]", "｛": "{", "｝": "}",
     "？": "?", "！": "!", "：": ":", "；": ";", "　": " ",
@@ -71,7 +162,7 @@ def sections(text):
 
     # HTMLコメントの中の見出しは表示されないので、欄の判定へ入れない。
     # コメントだけで囲んだ本文が通る抜け道を防ぐため、見出しを拾う前に外す。
-    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    text = strip_html_comments(text)
     out = {}
     open_sections = []
     fence = None
@@ -136,7 +227,7 @@ def heading_matches(title, names):
 
 
 def is_empty(body):
-    body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+    body = strip_html_comments(body)
     # チェックボックスの印（[ ]・[x]）は中身の有無に関係ないので外す。
     # 外さないとフォーム初期値の「- [ ]」だけの欄が記入済みに見える。
     # 小見出し行も外す。小見出しは sections で親の欄の中身に入るので、
@@ -155,13 +246,13 @@ def has_issue_ref(body):
     HTMLコメントの中の番号は画面に出ないので数えない。フォームの初期値に
     例だけが残った本文を、関連付け済みと取り違えないため。
     """
-    visible = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+    visible = strip_html_comments(body)
     return bool(LINK.search(visible) or ISSUE_URL.search(visible) or HASH_ISSUE.search(visible))
 
 
 def has_linking_issue_ref(body):
     """Closes / Refs などの結ぶ語付きの参照だけを数える。"""
-    visible = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+    visible = strip_html_comments(body)
     return bool(LINK.search(visible))
 
 
@@ -309,7 +400,10 @@ def check(text, kind, config=None):
     problems = []
     for label, names, optional in section_plan(kind, cfg):
         bodies = [found[t] for t in found if heading_matches(t, names)]
-        body = next((candidate for candidate in bodies if not is_empty(candidate)), bodies[0] if bodies else None)
+        exact_names = {normalize_title(n.get("text", "") if isinstance(n, dict) else n) for n in names}
+        exact_bodies = [found[t] for t in found if normalize_title(t) in exact_names and heading_matches(t, names)]
+        candidates = exact_bodies or bodies
+        body = next((candidate for candidate in candidates if not is_empty(candidate)), candidates[0] if candidates else None)
         if body is None:
             if optional:
                 continue
