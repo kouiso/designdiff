@@ -114,6 +114,16 @@ test("designdiff の issue フォームの見出しは、5項目そろった時�
   assert.deepEqual(caller.runFormatCheck(sbi, "issue"), { ok: true, problems: [] });
 });
 
+test("閉じていないコメント記号は本文として残し後続の見出しを欠落扱いしない", () => {
+  const body = "## 概要\n例: <!--\n\n## 変更内容\nB\n\n## 関連Issue\nRefs #428\n";
+  assert.deepEqual(caller.runFormatCheck(body, "pr"), { ok: true, problems: [] });
+});
+
+test("全角スペースだけの行はインラインコードの空行にしない", () => {
+  const body = "## 概要\n`だけ\n　\n<!--\n## 変更内容\nB\n## 関連Issue\nRefs #428\n`\n";
+  assert.deepEqual(caller.runFormatCheck(body, "pr"), { ok: true, problems: [] });
+});
+
 test("関連Issueの参照判定は HTMLコメントの中の番号を数えない", () => {
   const hidden = "## 関連Issue\n\nあとで書く\n<!-- Refs #110 -->\n\n## 概要\nx\n\n## 変更内容\ny";
   const hiddenResult = caller.runFormatCheck(hidden, "pr");
@@ -142,7 +152,7 @@ test("Markdown のコード内のコメント開始記号は後続の見出し�
 
 test("偶数個のバックスラッシュの後のコメント記号は実コメントとして扱う", () => {
   const pr =
-    "## 関連 Issue\n\nRefs #428\n\n## 概要・背景・妥協点\n\n例: \\\\<!--\n\n## やったこと\n\n- 直した\n";
+    "## 関連 Issue\n\nRefs #428\n\n## 概要・背景・妥協点\n\n例: \\\\<!--\n\n## やったこと\n\n- 直した\n-->\n";
   const r = caller.runFormatCheck(pr, "pr");
   assert.equal(r.ok, false);
   assert.ok(r.problems.includes("見出し「変更内容」がありません"));

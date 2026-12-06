@@ -114,7 +114,7 @@ def strip_html_comments(text):
                     if line_blank:
                         code_ticks = 0
                     line_blank = True
-                elif not ch.isspace():
+                elif ch not in (" ", "\t"):
                     line_blank = False
                 i += 1
             continue
@@ -124,7 +124,7 @@ def strip_html_comments(text):
         while j >= 0 and text[j] == "\\":
             backslashes += 1
             j -= 1
-        if text.startswith("<!--", i) and backslashes % 2 == 0:
+        if text.startswith("<!--", i) and backslashes % 2 == 0 and text.find("-->", i + 4) != -1:
             in_comment = True
             i += 4
             at_line_start = False
