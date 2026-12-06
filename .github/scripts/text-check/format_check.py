@@ -57,6 +57,7 @@ def strip_html_comments(text):
     code_ticks = 0
     fence = None
     at_line_start = True
+    line_blank = True
     end_of_text = len(text)
     while i < end_of_text:
         if at_line_start and not in_comment and code_ticks == 0:
@@ -102,18 +103,28 @@ def strip_html_comments(text):
                 while i + run < end_of_text and text[i + run] == "`":
                     run += 1
                 out.append(text[i:i + run])
+                line_blank = False
                 if run == code_ticks:
                     code_ticks = 0
                 i += run
             else:
                 out.append(ch)
                 at_line_start = ch == "\n"
-                if ch == "\n" and i + 1 < end_of_text and text[i + 1] == "\n":
-                    code_ticks = 0
+                if ch == "\n":
+                    if line_blank:
+                        code_ticks = 0
+                    line_blank = True
+                elif not ch.isspace():
+                    line_blank = False
                 i += 1
             continue
 
-        if text.startswith("<!--", i) and not (i > 0 and text[i - 1] == "\\"):
+        backslashes = 0
+        j = i - 1
+        while j >= 0 and text[j] == "\\":
+            backslashes += 1
+            j -= 1
+        if text.startswith("<!--", i) and backslashes % 2 == 0:
             in_comment = True
             i += 4
             at_line_start = False
@@ -125,12 +136,17 @@ def strip_html_comments(text):
             closing = re.search(r"(?<!`)" + "`" * run + r"(?!`)", text[i + run:])
             code_ticks = run if closing else 0
             out.append(text[i:i + run])
+            line_blank = False
             i += run
             at_line_start = False
             continue
 
         out.append(ch)
         at_line_start = ch == "\n"
+        if ch == "\n":
+            line_blank = True
+        elif not ch.isspace():
+            line_blank = False
         i += 1
     return "".join(out)
 WIDTH = str.maketrans({

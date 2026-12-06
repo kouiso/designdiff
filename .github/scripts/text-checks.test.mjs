@@ -140,6 +140,22 @@ test("Markdown のコード内のコメント開始記号は後続の見出し�
   }
 });
 
+test("偶数個のバックスラッシュの後のコメント記号は実コメントとして扱う", () => {
+  const pr =
+    "## 関連 Issue\n\nRefs #428\n\n## 概要・背景・妥協点\n\n例: \\\\<!--\n\n## やったこと\n\n- 直した\n";
+  const r = caller.runFormatCheck(pr, "pr");
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.includes("見出し「変更内容」がありません"));
+});
+
+test("空白だけの行でもバッククォートの対を切る", () => {
+  const pr =
+    "## 関連 Issue\n\nRefs #428\n\n## 概要・背景・妥協点\n\n`だけ\n   \n<!--\n## やったこと\n- 直した\n-->\n`\n";
+  const r = caller.runFormatCheck(pr, "pr");
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.includes("見出し「変更内容」がありません"));
+});
+
 test("正式な関連Issue見出しは補足の子見出しより先に使う", () => {
   const pr =
     "## 関連 Issue\n\nRefs #428\n\n### 関連 Issue の補足\n\n補足だけ\n\n## 概要・背景・妥協点\n\n書いた\n\n## やったこと\n\n- 直した\n";
