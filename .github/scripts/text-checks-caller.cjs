@@ -2,7 +2,7 @@
 // 判定は brain #110 の本体の写し（.github/scripts/text-check/ の Python）に任せ、
 // ここでは「対象外の判定」「本体の CLI を --json で呼ぶ」「知らせる文を作る」だけをする。
 // 当たった文字そのものや追加の禁止語は、知らせる文にもログにも出さない（本体も規則名だけを返す）。
-const { spawnSync } = require("node:child_process");
+const childProcess = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -57,14 +57,22 @@ function buildChildEnv(baseEnv, extraFile) {
   return env;
 }
 
-// 結果のコメントを新しく作るか。指摘だけでなく「注意だけで通す形」も初回から知らせる。ジョブの赤は ok だけで決める。
-function needsNewComment(result) {
-  return !result.ok || (result.notices || []).length > 0;
+// 結果のコメントを新しく作るか。違反がある時は必ず作る。
+// 注意だけの時は、ボットの長いコメントごとに通知が増えないよう、人のコメントだけに作る。
+function isOwnReportComment(body, config) {
+  return Boolean(config && (body || "").includes(`${config.marker}:`));
+}
+
+function needsNewComment(result, { author = null, config = null } = {}) {
+  if (!result.ok) return true;
+  if (!(result.notices || []).length) return false;
+  if (author && config && isBotActor(author, config)) return false;
+  return true;
 }
 
 function runCli(script, args, text, extraFile) {
   const env = buildChildEnv(process.env, extraFile);
-  return spawnSync("python3", [path.join(CHECKS_DIR, script), ...args, "--json"], {
+  return childProcess.spawnSync("python3", [path.join(CHECKS_DIR, script), ...args, "--json"], {
     input: text,
     encoding: "utf8",
     env,
@@ -73,13 +81,32 @@ function runCli(script, args, text, extraFile) {
   });
 }
 
-// 公開内容チェック。本文が空（終了コード 2）は書いてはいけないものが無いので OK とする。
+function parseJsonOutput(result, script) {
+  if (result.error) throw new Error(`${script} の起動に失敗しました: ${result.error.message}`);
+  if (!result.stdout || !result.stdout.trim()) {
+    throw new Error(`${script} が JSON を返しませんでした`);
+  }
+  try {
+    return JSON.parse(result.stdout);
+  } catch (error) {
+    throw new Error(`${script} の出力が JSON ではありません: ${error.message}`);
+  }
+}
+
+function assertNormalExit(result, script) {
+  if (result.status !== 0 && result.status !== 1) {
+    const status = result.status === null ? "不明" : String(result.status);
+    throw new Error(`${script} が終了コード ${status} で止まりました`);
+  }
+}
+
+// 公開内容チェック。空かどうかは JS 側で決める。終了コード 2 は設定や起動の失敗でも返るため、
+// 成功扱いにせず fail-closed で止める。
 function runPublicCheck(text, { extraFile = null } = {}) {
-  const r = runCli("public_text_check.py", [], text || "", extraFile);
-  if (r.status === 2) return { ok: true, hits: [], notices: [] };
-  if (r.status !== 0 && r.status !== 1)
-    throw new Error(`public_text_check.py が終了コード ${r.status} で止まりました`);
-  const data = JSON.parse(r.stdout);
+  if (!(text || "").trim()) return { ok: true, hits: [], notices: [] };
+  const r = runCli("public_text_check.py", [], text, extraFile);
+  assertNormalExit(r, "public_text_check.py");
+  const data = parseJsonOutput(r, "public_text_check.py");
   return { ok: data.ok, hits: data.hits, notices: data.notices };
 }
 
@@ -87,9 +114,8 @@ function runPublicCheck(text, { extraFile = null } = {}) {
 function runFormatCheck(text, kind, { configFile = HEADINGS_CONFIG } = {}) {
   const args = ["--kind", kind, ...(configFile ? ["--config", configFile] : [])];
   const r = runCli("format_check.py", args, text || "", null);
-  if (r.status !== 0 && r.status !== 1)
-    throw new Error(`format_check.py が終了コード ${r.status} で止まりました`);
-  const data = JSON.parse(r.stdout);
+  assertNormalExit(r, "format_check.py");
+  const data = parseJsonOutput(r, "format_check.py");
   return { ok: data.ok, problems: data.problems };
 }
 
@@ -113,8 +139,9 @@ function formatLines(lines) {
   return `${shown}行目${rest > 0 ? `（ほか${rest}行）` : ""}`;
 }
 
-function formatReport(kind, result, config, key = kind) {
+function formatReport(kind, result, config, key = kind, { sourceUrl = null } = {}) {
   const marker = `${config.marker}:${key}`;
+  const sourceLine = sourceUrl ? [`対象コメント: ${sourceUrl}`] : [];
   if (kind === "public") {
     const notices = groupHits(result.notices || []).map(
       (n) => `- ${n.rule}: ${n.count}件、${formatLines(n.lines)}（止めない。書いてよいか確かめる）`,
@@ -122,6 +149,7 @@ function formatReport(kind, result, config, key = kind) {
     if (result.ok) {
       return [
         `${marker}\n公開内容チェック: OK（当たった規則はありません）`,
+        ...sourceLine,
         ...(notices.length ? ["注意だけで通す形が見つかりました。", ...notices] : []),
       ].join("\n");
     }
@@ -131,6 +159,7 @@ function formatReport(kind, result, config, key = kind) {
     return [
       marker,
       "公開内容チェック: 要確認",
+      ...sourceLine,
       "公開リポに書いてはいけない形の文字が見つかりました。当たった文字はここには書きません。本文を直してください。",
       ...rows,
       ...(notices.length ? ["注意だけで通す形も見つかりました。", ...notices] : []),
@@ -144,7 +173,60 @@ function formatReport(kind, result, config, key = kind) {
   ].join("\n");
 }
 
+// GitHub のイベント payload から、検査する本文と通知先を1か所で決める。
+// pull_request_review_comment には comment と pull_request の両方が入り、issue_comment には comment と issue が入る。
+function eventTarget(payload) {
+  if (payload.comment) {
+    const isReviewComment = Boolean(payload.pull_request);
+    return {
+      kind: "comment",
+      commentKind: isReviewComment ? "pull_request_review" : "issue",
+      number: isReviewComment ? payload.pull_request.number : payload.issue.number,
+      body: payload.comment.body,
+      author: payload.comment.user.login,
+      commentId: payload.comment.id,
+      commentUrl: payload.comment.html_url,
+      labels: [],
+      draft: false,
+    };
+  }
+  if (payload.pull_request) {
+    return {
+      kind: "pull_request",
+      number: payload.pull_request.number,
+      body: payload.pull_request.body,
+      author: payload.pull_request.user.login,
+      labels: [],
+      draft: payload.pull_request.draft,
+      commentId: null,
+      commentUrl: null,
+    };
+  }
+  return {
+    kind: "issue",
+    number: payload.issue.number,
+    body: payload.issue.body,
+    author: payload.issue.user.login,
+    labels: (payload.issue.labels || []).map((l) => l.name),
+    draft: false,
+    commentId: null,
+    commentUrl: null,
+  };
+}
+
+// GitHub への書き込みを決めるだけの関数。実行は workflow 側に残し、分岐をテストできるようにする。
+function planUpsert(comments, marker, text, needsNew) {
+  const found = findMarkedComment(comments, marker);
+  if (found) {
+    if (found.body === text) return { action: "none", reason: "same-body", comment: found };
+    return { action: "update", commentId: found.id, body: text };
+  }
+  if (needsNew) return { action: "create", body: text };
+  return { action: "none", reason: "not-needed" };
+}
+
 module.exports = {
+  isOwnReportComment,
   CHECKS_DIR,
   HEADINGS_CONFIG,
   CHILD_OUTPUT_MAX_BUFFER,
@@ -156,9 +238,12 @@ module.exports = {
   isOwnComment,
   findMarkedComment,
   writeExtraFile,
+  runCli,
   runPublicCheck,
   runFormatCheck,
   groupHits,
   formatLines,
   formatReport,
+  eventTarget,
+  planUpsert,
 };

@@ -1,10 +1,10 @@
 name: Text Checks
 
-# issue・PR 本文の書き方チェックと公開内容チェック（#428）。Actions の分数を抑えるため、動くのは本文の作成・編集・再オープン、issue のラベルの付け外し、PR の下書き化と下書き解除のときだけ（コメントは公開内容だけを見る）。
+# issue・PR 本文の書き方チェックと公開内容チェック（#428）。issue コメントと PR のレビューコメントには公開内容チェックだけを当てる。
 # 判定は brain #110 の本体の写し .github/scripts/text-check/（Python 3 標準ライブラリのみ、出どころは
 # .github/text-checks.source.json）。呼び出しと知らせる文は .github/scripts/text-checks-caller.cjs、設定は .github/text-checks.config.json。
-# 本文の自動編集・自動削除はしない。目印つきのコメントを検査の種類ごとに1つ（最大2つ）作り、直れば同じコメントを更新する。
-# 公開内容チェックは起こしたのが誰でも必ず動く。ボットを飛ばすのは書き方チェックだけ（caller の shouldSkipFormat）。
+# 本文の自動編集・自動削除はしない。目印つきのコメントを検査の種類ごとに1つ作り、直れば同じコメントを更新する。
+# 公開内容チェックは起こしたのが誰でも必ず動く。ボットを飛ばすのは書き方チェックと、注意だけの通知を新しく作るかの判断だけ。
 # pull_request_target でも PR 側のコードは取り出さない（checkout は既定ブランチのまま）。
 on:
   issues:
@@ -12,6 +12,8 @@ on:
   pull_request_target:
     types: [opened, edited, reopened, ready_for_review, converted_to_draft]
   issue_comment:
+    types: [created, edited]
+  pull_request_review_comment:
     types: [created, edited]
 
 permissions:
@@ -53,78 +55,69 @@ jobs:
             const checks = require('./.github/scripts/text-checks-caller.cjs');
             const config = require('./.github/text-checks.config.json');
             const extraFile = checks.writeExtraFile(process.env.PUBLIC_TEXT_EXTRA, process.env.RUNNER_TEMP);
-            const { owner, repo } = context.repo;
             const p = context.payload;
-
-            let number, body, author, kind, labels = [], draft = false, commentId = null;
-            if (p.comment) {
-              number = p.issue.number;
-              body = p.comment.body;
-              author = p.comment.user.login;
-              kind = 'comment';
-              commentId = p.comment.id;
-            } else if (p.pull_request) {
-              number = p.pull_request.number;
-              body = p.pull_request.body;
-              author = p.pull_request.user.login;
-              kind = 'pull_request';
-              draft = p.pull_request.draft;
-            } else {
-              number = p.issue.number;
-              body = p.issue.body;
-              author = p.issue.user.login;
-              kind = 'issue';
-              labels = (p.issue.labels || []).map((l) => l.name);
-            }
+            const target = checks.eventTarget(p);
 
             if (!checks.hasBodyChange(p.action, p.changes)) {
               core.info('件名だけの編集なので、本文の検査はしません。');
               return;
             }
-            if (kind === 'comment' && author === 'github-actions[bot]' && (body || '').startsWith(`${config.marker}:`)) {
-              core.info('検査結果のコメントなので、再帰を止めるため検査しません。');
-              return;
-            }
 
             const existing = await github.paginate(github.rest.issues.listComments, {
-              owner, repo, issue_number: number, per_page: 100,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: target.number,
+              per_page: 100,
             });
-            // Actions 自身の同じ目印のコメントがあれば更新、なければ「要確認」か「注意あり」のときだけ新規に作る。
-            // 目印を真似た利用者のコメントは更新しない（公式の結果の書き換えに見えるのを防ぐ）。
-            async function upsert(key, text, needsNew) {
-              const marker = `${config.marker}:${key}`;
-              const found = checks.findMarkedComment(existing, marker);
-              if (found) {
-                if (found.body !== text) await github.rest.issues.updateComment({ owner, repo, comment_id: found.id, body: text });
-              } else if (needsNew) {
-                await github.rest.issues.createComment({ owner, repo, issue_number: number, body: text });
+            async function execute(plan) {
+              if (plan.action === 'update') {
+                await github.rest.issues.updateComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: plan.commentId,
+                  body: plan.body,
+                });
+              } else if (plan.action === 'create') {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: target.number,
+                  body: plan.body,
+                });
               }
             }
 
-            const failures = [];
-
-            if (kind === 'comment') {
-              const pub = checks.runPublicCheck(body, { extraFile });
-              const pubKey = `public-comment-${commentId}`;
-              await upsert(pubKey, checks.formatReport('public', pub, config, pubKey), checks.needsNewComment(pub));
+            if (target.kind === 'comment') {
+              if (checks.isOwnReportComment(target.body, config)) {
+                core.info('検査結果のコメントなので、再検査しません。');
+                return;
+              }
+              const pub = checks.runPublicCheck(target.body, { extraFile });
+              const pubKey = `public-comment-${target.commentId}`;
+              const report = checks.formatReport('public', pub, config, pubKey, { sourceUrl: target.commentUrl });
+              const needsNew = checks.needsNewComment(pub, { author: target.author, config });
+              await execute(checks.planUpsert(existing, `${config.marker}:${pubKey}`, report, needsNew));
               if (!pub.ok) core.setFailed(`公開内容チェック: ${checks.groupHits(pub.hits).map((g) => g.rule).join(', ')}`);
               else core.info('Comment public text check passed.');
               return;
             }
 
-            const pub = checks.runPublicCheck(body, { extraFile });
+            const failures = [];
+            const pub = checks.runPublicCheck(target.body, { extraFile });
             const pubKey = 'public-body';
-            await upsert(pubKey, checks.formatReport('public', pub, config, pubKey), checks.needsNewComment(pub));
+            const pubReport = checks.formatReport('public', pub, config, pubKey);
+            await execute(checks.planUpsert(existing, `${config.marker}:${pubKey}`, pubReport, checks.needsNewComment(pub)));
             if (!pub.ok) failures.push(`公開内容チェック: ${checks.groupHits(pub.hits).map((g) => g.rule).join(', ')}`);
 
-            if (!checks.shouldSkipFormat({ kind, author, labels, draft }, config)) {
-              const fmt = checks.runFormatCheck(body, kind === 'issue' ? 'issue' : 'pr');
-              await upsert('format', checks.formatReport('format', fmt, config), checks.needsNewComment(fmt));
+            if (!checks.shouldSkipFormat(target, config)) {
+              const fmt = checks.runFormatCheck(target.body, target.kind === 'issue' ? 'issue' : 'pr');
+              const fmtReport = checks.formatReport('format', fmt, config);
+              await execute(checks.planUpsert(existing, `${config.marker}:format`, fmtReport, checks.needsNewComment(fmt)));
               if (!fmt.ok) failures.push(`書き方チェック: ${fmt.problems.length}件不足`);
             } else {
               // 対象外でも upsert は通す。対象になる前の指摘コメントが残り続けるのを防ぐため
               const skipped = `${config.marker}:format\n書き方チェック: 対象外（ボット・下書き・対象外ラベルのため検査していません）`;
-              await upsert('format', skipped, false);
+              await execute(checks.planUpsert(existing, `${config.marker}:format`, skipped, false));
             }
 
             if (failures.length > 0) core.setFailed(failures.join(' / '));

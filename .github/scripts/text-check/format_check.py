@@ -46,7 +46,7 @@ WIDTH = str.maketrans({
     "（": "(", "）": ")", "［": "[", "］": "]", "｛": "{", "｝": "}",
     "？": "?", "！": "!", "：": ":", "；": ";", "　": " ",
 })
-KIND_KEYS = {"aliases", "extra_sections", "optional"}
+KIND_KEYS = {"aliases", "extra_sections", "optional", "require_issue_link_keyword"}
 
 
 class ConfigError(ValueError):
@@ -56,28 +56,46 @@ class ConfigError(ValueError):
 def sections(text):
     """見出しごとに本文を分ける。返り値は {見出しの文字: 中身}。
 
-    小見出し（# が今開いている欄より深い行）はその行ごと直前の欄の中身に入れる。
-    欄の中身を小見出し以下に書く形で、親の欄が空扱いになるのを防ぐため。
-    同じ名前の見出しが2回出たら中身をつなげる。片方が空でもう片方に書いた形で、
-    先に出た空欄だけが残るのを防ぐため。
+    小見出しの中身は、開いている親の欄の中身にも入れる。欄の中身を小見出し以下に
+    書く形で、親の欄が空扱いになるのを防ぐため。
+    フェンス（``` または ~~~）の中の # 始まりの行はコードなので見出しにしない。
+    同じ名前の見出しが2回出たら中身をつなげる。
     """
-    out, current, depth, buf = {}, None, 0, []
+    def merge(title, body):
+        out[title] = (out[title] + "\n" + body).strip("\n") if title in out else body
+
+    def close(level):
+        while open_sections and open_sections[-1][1] >= level:
+            title, _, buf = open_sections.pop()
+            merge(title, "\n".join(buf))
+
+    # HTMLコメントの中の見出しは表示されないので、欄の判定へ入れない。
+    # コメントだけで囲んだ本文が通る抜け道を防ぐため、見出しを拾う前に外す。
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    out = {}
+    open_sections = []
+    fence = None
     for line in text.splitlines():
-        m = HEADING.match(line)
+        fence_match = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
+        if fence_match:
+            marker = fence_match.group(1)
+            if fence is None:
+                fence = marker
+            elif marker[0] == fence[0] and len(marker) >= len(fence):
+                fence = None
+        m = HEADING.match(line) if fence is None else None
         if m:
             level = len(m.group(1))
-            if current is None or level <= depth:
-                if current is not None:
-                    body = "\n".join(buf)
-                    out[current] = (out[current] + "\n" + body).strip("\n") if current in out else body
-                current, depth, buf = m.group(2).strip(), level, []
-            else:
+            close(level)
+            # 見出しの行自体は親の中身に残す。小見出しだけが並んだ欄を、
+            # is_empty で「見出しだけ」と判定できるようにするため。
+            for _, _, parent_buf in open_sections:
+                parent_buf.append(line)
+            open_sections.append((m.group(2).strip(), level, []))
+        else:
+            for _, _, buf in open_sections:
                 buf.append(line)
-        elif current is not None:
-            buf.append(line)
-    if current is not None:
-        body = "\n".join(buf)
-        out[current] = (out[current] + "\n" + body).strip("\n") if current in out else body
+    close(0)
     return out
 
 
@@ -91,13 +109,28 @@ def normalize_title(title):
 
 
 def heading_matches(title, names):
-    """見出しに、欄の名前または別名が含まれていれば True。"""
+    """見出しに、欄の名前または別名が合えば True。
+
+    文字列の別名は従来どおり部分一致。設定で {"text": "変更", "match": "exact"}
+    または "prefix" を渡した別名だけ、完全一致か前方一致で見る。
+    """
     t = normalize_title(title)
     if not t:
         return False
     for name in names:
-        n = normalize_title(name)
-        if n and n in t:
+        if isinstance(name, dict):
+            n = normalize_title(name.get("text", ""))
+            mode = name.get("match")
+        else:
+            n = normalize_title(name)
+            mode = "contains"
+        if not n:
+            continue
+        if mode == "exact" and t == n:
+            return True
+        if mode == "prefix" and t.startswith(n):
+            return True
+        if mode == "contains" and n in t:
             return True
     return False
 
@@ -126,6 +159,12 @@ def has_issue_ref(body):
     return bool(LINK.search(visible) or ISSUE_URL.search(visible) or HASH_ISSUE.search(visible))
 
 
+def has_linking_issue_ref(body):
+    """Closes / Refs などの結ぶ語付きの参照だけを数える。"""
+    visible = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+    return bool(LINK.search(visible))
+
+
 def _known_labels(kind):
     base = ISSUE_SECTIONS if kind == "issue" else PR_SECTIONS
     return [label for label, _ in base]
@@ -144,6 +183,26 @@ def _string_list(value, where):
     if not isinstance(value, list) or not all(isinstance(x, str) and x.strip() for x in value):
         raise ConfigError(f"「{where}」は空でない文字列の配列にしてください")
     return [x.strip() for x in value]
+
+
+def _alias_list(value, where):
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ConfigError(f"「{where}」は空でない文字列か別名オブジェクトの配列にしてください")
+    out = []
+    for item in value:
+        if isinstance(item, str) and item.strip():
+            out.append(item.strip())
+            continue
+        if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip():
+            match = item.get("match", "contains")
+            if match not in ("contains", "exact", "prefix"):
+                raise ConfigError(f"「{where}」の match は contains・exact・prefix のどれかにしてください")
+            out.append({"text": item["text"].strip(), "match": match})
+            continue
+        raise ConfigError(f"「{where}」は空でない文字列か別名オブジェクトの配列にしてください")
+    return out
 
 
 def validate_config(data):
@@ -185,7 +244,7 @@ def validate_config(data):
             label = _resolve_label(key.strip(), known)
             if label is None:
                 raise ConfigError(f"「{kind}.aliases」のキー「{key}」は見出しにありません")
-            aliases[label] = _string_list(val, f"{kind}.aliases.{key}")
+            aliases[label] = _alias_list(val, f"{kind}.aliases.{key}")
         optional = _string_list(block.get("optional"), f"{kind}.optional")
         resolved_optional = []
         for name in optional:
@@ -193,7 +252,11 @@ def validate_config(data):
             if label is None:
                 raise ConfigError(f"「{kind}.optional」の「{name}」は見出しにありません")
             resolved_optional.append(label)
-        out[kind] = {"aliases": aliases, "extra_sections": extras, "optional": resolved_optional}
+        require_link = block.get("require_issue_link_keyword", False)
+        if not isinstance(require_link, bool):
+            raise ConfigError(f"「{kind}.require_issue_link_keyword」は true か false にしてください")
+        out[kind] = {"aliases": aliases, "extra_sections": extras, "optional": resolved_optional,
+                     "require_issue_link_keyword": require_link}
     return out
 
 
@@ -245,15 +308,19 @@ def check(text, kind, config=None):
     found = sections(text)
     problems = []
     for label, names, optional in section_plan(kind, cfg):
-        body = next((found[t] for t in found if heading_matches(t, names)), None)
+        bodies = [found[t] for t in found if heading_matches(t, names)]
+        body = next((candidate for candidate in bodies if not is_empty(candidate)), bodies[0] if bodies else None)
         if body is None:
             if optional:
                 continue
             problems.append(f"見出し「{label}」がありません")
         elif is_empty(body):
             problems.append(f"「{label}」が未記入です")
-        elif kind == "pr" and label == "関連Issue" and not has_issue_ref(body):
-            problems.append("「関連Issue」に #番号 か issue の URL がありません")
+        elif kind == "pr" and label == "関連Issue":
+            strict = bool(((cfg or {}).get("pr") or {}).get("require_issue_link_keyword"))
+            has_ref = has_linking_issue_ref(body) if strict else has_issue_ref(body)
+            if not has_ref:
+                problems.append("「関連Issue」に #番号 か issue の URL がありません")
     return problems
 
 

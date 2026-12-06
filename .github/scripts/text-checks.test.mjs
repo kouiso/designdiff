@@ -4,13 +4,14 @@
 // 秘密の形の例は、検査ツールに本物と間違われないよう文字をつないで作る（どれも作り物）。
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
 const require = createRequire(import.meta.url);
+const childProcess = require("node:child_process");
 const caller = require("./text-checks-caller.cjs");
 const config = require("../text-checks.config.json");
 const source = require("../text-checks.source.json");
@@ -108,13 +109,17 @@ test("designdiff の issue フォームの見出しは、5項目そろった時�
   assert.deepEqual(caller.runFormatCheck(twoOnly + required, "issue"), { ok: true, problems: [] });
   // SBI フォームの見出し: タスク概要 → 背景、受け入れ基準 → 完了条件
   const sbi =
-    "### 親PBI\n#1\n\n### タスク概要\n呼び出しを足す。\n\n### 受け入れ基準\n- テストが通る\n" + required;
+    "### 親PBI\n#1\n\n### タスク概要\n呼び出しを足す。\n\n### 受け入れ基準\n- テストが通る\n" +
+    required;
   assert.deepEqual(caller.runFormatCheck(sbi, "issue"), { ok: true, problems: [] });
 });
 
 test("関連Issueの参照判定は HTMLコメントの中の番号を数えない", () => {
-  const hidden = "## 関連Issue\n\n<!-- Refs #110 -->\n\n## 概要\nx\n\n## 変更内容\ny";
-  assert.equal(caller.runFormatCheck(hidden, "pr").ok, false);
+  const hidden = "## 関連Issue\n\nあとで書く\n<!-- Refs #110 -->\n\n## 概要\nx\n\n## 変更内容\ny";
+  const hiddenResult = caller.runFormatCheck(hidden, "pr");
+  assert.equal(hiddenResult.ok, false);
+  assert.ok(hiddenResult.problems.includes("「関連Issue」に #番号 か issue の URL がありません"));
+  assert.ok(!hiddenResult.problems.includes("「関連Issue」が未記入です"));
   const visible = "## 関連Issue\n\nRefs #110\n\n## 概要\nx\n\n## 変更内容\ny";
   assert.equal(caller.runFormatCheck(visible, "pr").ok, true);
 });
@@ -281,25 +286,37 @@ test("注意だけで通す形は結果の文に規則名と行番号だけで�
 });
 
 test("注意は規則ごとにまとめ、行番号は20件までに制限する", () => {
-  const notices = Array.from({ length: 25 }, (_, i) => ({ rule: "注意: パス", line: i + 1, count: 1 }));
-  const report = caller.formatReport("public", { ok: true, hits: [], notices }, config, "public-body");
-  assert.match(report, /注意: パス: 25件、1・2・3・4・5・6・7・8・9・10・11・12・13・14・15・16・17・18・19・20行目（ほか5行）/);
+  const notices = Array.from({ length: 25 }, (_, i) => ({
+    rule: "注意: パス",
+    line: i + 1,
+    count: 1,
+  }));
+  const report = caller.formatReport(
+    "public",
+    { ok: true, hits: [], notices },
+    config,
+    "public-body",
+  );
+  assert.match(
+    report,
+    /注意: パス: 25件、1・2・3・4・5・6・7・8・9・10・11・12・13・14・15・16・17・18・19・20行目（ほか5行）/,
+  );
   assert.ok(!report.includes("21行目"));
 });
 
 test("子プロセスの出力容量は本文上限いっぱいの注意を受けられるサイズ", () => {
   assert.equal(caller.CHILD_OUTPUT_MAX_BUFFER, 8 * 1024 * 1024);
+  const text = "~/\n".repeat(21000);
+  const r = caller.runPublicCheck(text);
+  assert.equal(r.ok, true);
+  assert.equal(r.notices.filter((n) => n.rule === "注意: パス").length, 21000);
 });
 
 test("workflow はコメント作成・編集でも公開内容チェックを動かし、通知はコメントIDごとに分ける", () => {
   assert.match(WORKFLOW, /issue_comment:\n\s+types: \[created, edited\]/);
-  assert.match(WORKFLOW, /public-comment-\$\{commentId\}/);
-  assert.match(WORKFLOW, /kind === 'comment'/);
-});
-
-test("workflow は検査結果コメントの再帰を止める", () => {
-  assert.match(WORKFLOW, /author === 'github-actions\[bot\]'/);
-  assert.match(WORKFLOW, /再帰を止めるため検査しません/);
+  assert.match(WORKFLOW, /pull_request_review_comment:\n\s+types: \[created, edited\]/);
+  assert.match(WORKFLOW, /public-comment-\$\{target\.commentId\}/);
+  assert.match(WORKFLOW, /target\.kind === 'comment'/);
 });
 
 test("対象外: ボット・下書き PR・アラート系ラベルは書き方チェックを飛ばす", () => {
@@ -338,4 +355,193 @@ test("書き方の結果の文は目印で始まり、足りないものを本�
     caller.formatReport("format", { ok: true, problems: [] }, config),
     `${config.marker}:format\n書き方チェック: OK`,
   );
+});
+
+function withSpawnResult(result, fn) {
+  const original = childProcess.spawnSync;
+  childProcess.spawnSync = () => result;
+  try {
+    fn();
+  } finally {
+    childProcess.spawnSync = original;
+  }
+}
+
+test("公開内容チェックは空なら子プロセスを呼ばず、終了コード2を成功扱いしない", () => {
+  const original = childProcess.spawnSync;
+  childProcess.spawnSync = () => {
+    throw new Error("空なら呼ばない");
+  };
+  try {
+    assert.equal(caller.runPublicCheck("").ok, true);
+    assert.equal(caller.runPublicCheck("  \n").ok, true);
+  } finally {
+    childProcess.spawnSync = original;
+  }
+  withSpawnResult({ status: 2, stdout: '{"ok":false,"hits":[],"notices":[]}', error: null }, () => {
+    assert.throws(() => caller.runPublicCheck("x"), /終了コード 2/);
+  });
+  withSpawnResult({ status: null, stdout: "", error: new Error("missing") }, () => {
+    assert.throws(() => caller.runPublicCheck("x"), /起動に失敗|終了コード/);
+  });
+});
+
+test("書き方チェックは壊れた設定・JSONでない出力で fail-closed", () => {
+  assert.throws(
+    () => caller.runFormatCheck("## 概要\nx", "pr", { configFile: "/definitely/missing.json" }),
+    /終了コード 2/,
+  );
+  withSpawnResult({ status: 0, stdout: "not-json", error: null }, () => {
+    assert.throws(() => caller.runFormatCheck("x", "pr"), /JSON ではありません/);
+  });
+  withSpawnResult({ status: 0, stdout: "", error: null }, () => {
+    assert.throws(() => caller.runPublicCheck("x"), /JSON を返しませんでした/);
+  });
+});
+
+test("アンダースコアの直後にある鍵も公開内容チェックで赤", () => {
+  const r = caller.runPublicCheck(join("TOKEN_", "gh", "p_", "EXAMPLEONLY0000"));
+  assert.equal(r.ok, false);
+  assert.ok(r.hits.some((h) => h.rule === "秘密の値(よくある鍵の形)"));
+});
+
+test("別名「変更」は完全一致なので「変更しなかったこと」を変更内容に数えない", () => {
+  const pr =
+    "## 対象 issue\n\nCloses #441\n\n## 背景\n\n直した。\n\n## 変更しなかったこと\n\n- 触らなかった部分だけ書く\n";
+  const r = caller.runFormatCheck(pr, "pr");
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.includes("見出し「変更内容」がありません"));
+  assert.deepEqual(caller.runFormatCheck(pr.replace("変更しなかったこと", "変更"), "pr"), {
+    ok: true,
+    problems: [],
+  });
+});
+
+test("eventTarget は issue コメントと PR レビューコメントを振り分ける", () => {
+  const issueComment = caller.eventTarget({
+    comment: {
+      id: 10,
+      body: "c",
+      html_url: "https://example.test/c10",
+      user: { login: "someone" },
+    },
+    issue: { number: 44, body: "i", user: { login: "owner" }, labels: [] },
+  });
+  assert.equal(issueComment.kind, "comment");
+  assert.equal(issueComment.commentKind, "issue");
+  assert.equal(issueComment.number, 44);
+  const reviewComment = caller.eventTarget({
+    comment: {
+      id: 11,
+      body: "rc",
+      html_url: "https://example.test/rc11",
+      user: { login: "someone" },
+    },
+    pull_request: { number: 45, body: "pr", user: { login: "owner" }, draft: false },
+  });
+  assert.equal(reviewComment.kind, "comment");
+  assert.equal(reviewComment.commentKind, "pull_request_review");
+  assert.equal(reviewComment.number, 45);
+  assert.equal(reviewComment.commentId, 11);
+});
+
+test("planUpsert は作る・更新する・変えない・要らないを返す", () => {
+  const marker = `${config.marker}:k`;
+  assert.equal(caller.planUpsert([], marker, "new", true).action, "create");
+  assert.equal(caller.planUpsert([], marker, "new", false).action, "none");
+  const own = { id: 9, user: { login: "github-actions[bot]" }, body: `${marker}\nold` };
+  assert.deepEqual(caller.planUpsert([own], marker, "new", false), {
+    action: "update",
+    commentId: 9,
+    body: "new",
+  });
+  assert.equal(caller.planUpsert([own], marker, own.body, false).reason, "same-body");
+});
+
+test("注意だけのボットのコメントでは新しい通知を作らず、違反では作る", () => {
+  const noticeOnly = { ok: true, hits: [], notices: [{ rule: "r", line: 1, count: 1 }] };
+  assert.equal(caller.needsNewComment(noticeOnly, { author: "coderabbitai[bot]", config }), false);
+  assert.equal(caller.needsNewComment(noticeOnly, { author: "someone", config }), true);
+  assert.equal(
+    caller.needsNewComment(
+      { ok: false, hits: [], notices: [] },
+      { author: "coderabbitai[bot]", config },
+    ),
+    true,
+  );
+});
+
+test("コメントの通知には対象コメントへのリンクを書く", () => {
+  const report = caller.formatReport(
+    "public",
+    { ok: false, hits: [{ rule: "メールアドレス", line: 1, count: 1 }], notices: [] },
+    config,
+    "public-comment-1",
+    { sourceUrl: "https://github.com/kouiso/designdiff/pull/444#discussion_r1" },
+  );
+  assert.match(
+    report,
+    /対象コメント: https:\/\/github\.com\/kouiso\/designdiff\/pull\/444#discussion_r1/,
+  );
+});
+
+test("formatLines は20件ちょうどで省略せず21件で省略し、目印の前方一致を取り違えない", () => {
+  assert.equal(
+    caller.formatLines(Array.from({ length: 20 }, (_, i) => i + 1)).includes("ほか"),
+    false,
+  );
+  assert.match(caller.formatLines(Array.from({ length: 21 }, (_, i) => i + 1)), /ほか1行/);
+  const own = (id, marker) => ({
+    id,
+    user: { login: "github-actions[bot]" },
+    body: `${marker}\nx`,
+  });
+  const one = own(1, "public-comment-1");
+  const twelve = own(12, "public-comment-12");
+  assert.equal(caller.findMarkedComment([twelve, one], "public-comment-1"), one);
+});
+
+test("sparse-checkout の行は caller の使うファイルを全部含み、実在する", () => {
+  const block = WORKFLOW.match(/sparse-checkout: \|\n((?:\s+\.github\/[^\n]+\n)+)/);
+  assert.ok(block, "sparse-checkout の設定がある");
+  const files = block[1]
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  for (const required of [
+    ".github/scripts/text-check/public_text_check.py",
+    ".github/scripts/text-check/format_check.py",
+    ".github/scripts/text-checks-caller.cjs",
+    ".github/text-checks.config.json",
+    ".github/text-checks.headings.json",
+  ]) {
+    assert.ok(files.includes(required), required);
+  }
+  for (const file of files) assert.equal(existsSync(path.join(ROOT, file)), true, file);
+});
+
+test("issue フォームの必須見出しは headings.json の別名とそろっている", () => {
+  for (const file of ["bugfix.yml", "feature.yml", "sbi.yml"]) {
+    const body = readFileSync(path.join(ROOT, ".github/ISSUE_TEMPLATE", file), "utf8");
+    for (const label of ["今どこまで", "次にやること", "誰の判断待ち"]) {
+      assert.ok(body.includes(`label: ${label}`), `${file}: ${label}`);
+    }
+    assert.ok(body.includes(file === "sbi.yml" ? "label: タスク概要" : 'label: "(Why?)'), file);
+    assert.ok(
+      body.includes(file === "sbi.yml" ? "label: 受け入れ基準" : 'label: "(Complete!)'),
+      file,
+    );
+  }
+});
+
+test("自分の検査結果コメントは再検査しない", () => {
+  assert.equal(
+    caller.isOwnReportComment("<!-- text-checks:428 -->:public-body\n結果", config),
+    true,
+  );
+  assert.equal(
+    caller.isOwnReportComment("<!-- text-checks:4280 -->:public-body\n別の目印", config),
+    false,
+  );
+  assert.equal(caller.isOwnReportComment("普通のコメント", config), false);
 });
