@@ -22,6 +22,7 @@ interface BuildDiffReportOptions {
   width: number;
   height: number;
   verifiedSystemUiTopInset?: number;
+  measureScale?: boolean;
   resolvedAlignment?: ResolvedAlignment;
   ignoreMask?: Uint8Array;
   targetRegion?: {
@@ -297,6 +298,7 @@ export function buildDesktopDiffAnalysis(options: BuildDiffReportOptions): Deskt
     height,
     options.ignoreMask,
     buildVerifiedInsetCandidates(options.verifiedSystemUiTopInset),
+    { measureScale: options.measureScale },
   );
   const windows = buildRegionWindows(width, height);
 

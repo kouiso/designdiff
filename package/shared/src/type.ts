@@ -458,7 +458,8 @@ export const UNIMPLEMENTED_LAYOUT_SCORE = 0;
  *   scale は 1。
  * - "unmeasured": 測れなかった。軸が短い (SCALE_MIN_AXIS_LENGTH 未満)、輪郭が無い、
  *   全画素が ignoreMask で外れた、伸縮の山が 0.8〜1.25 倍の外にある、比べる全ての写し方で
- *   設計の内側を指す画素が標本点の半分に満たない、のどれか。
+ *   設計の内側を指す画素が標本点の半分に満たない、呼び出し側が倍率の計測を
+ *   省いた、のどれか。
  *   scale は 1 だが、伸縮が無いという意味ではない。
  */
 export type ScaleAxisStatus = "detected" | "none" | "unmeasured";

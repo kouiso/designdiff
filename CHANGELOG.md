@@ -34,6 +34,8 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ### Changed
 
+- Desktop live diff no longer pays for per-axis scale detection it never reads (#448). The live path passes `measureScale: false` through the desktop comparison stack to `resolveAlignment`; skipped runs report both `scaleStatus` axes as `unmeasured`, while translation, aligned pixels, and verdicts stay unchanged. Comparison pages and MCP measurements still detect scale by default.
+
 - Zod を 4.6.6 に更新し、5 ワークスペースのスキーマ依存を統一。
 
 - `docs/test-strategy.md` aligned with the current test inventory (file counts, coverage thresholds in CI, resolved gap items).

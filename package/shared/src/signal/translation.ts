@@ -947,6 +947,11 @@ function countRegionMismatch(
   return { sampled, diff };
 }
 
+export interface ResolveAlignmentOptions {
+  // live diff のように倍率を読まない経路が、毎回の重い検出を省けるようにする。
+  measureScale?: boolean;
+}
+
 export interface ResolvedAlignment {
   alignment: Alignment;
   alignedDesignPixels: Uint8ClampedArray;
@@ -966,6 +971,7 @@ export const resolveAlignment = (
   height: number,
   ignoreMask?: Uint8Array,
   additionalCandidates: readonly TranslationCandidate[] = [],
+  options: ResolveAlignmentOptions = {},
 ): ResolvedAlignment => {
   validateImageDimensions(width, height);
   const { dx, dy, confidence, residual, verifiedSystemUiCandidate } = detectTranslation(
@@ -1014,7 +1020,7 @@ export const resolveAlignment = (
   // 切り取りや対象ノードの移動は平行移動だけを前提にしており、伸縮した画素を
   // 渡すと、そこで合否が黙って変わる (#437)。
   const detectedScale =
-    correctedDiff === undefined
+    correctedDiff === undefined || options.measureScale === false
       ? UNMEASURED_SCALE
       : detectScale(
           designPixels,

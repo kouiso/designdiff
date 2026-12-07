@@ -5,6 +5,7 @@ import { compareImages } from "@/service/image-compare";
 export interface ComputeLiveDiffOptions {
   designImageBase64: string;
   screenshotBase64: string;
+  measureScale?: boolean;
 }
 
 const withPngDataUrl = (base64: string): string => {
@@ -18,5 +19,6 @@ export async function computeLiveDiff(
   return compareImages({
     designImage: withPngDataUrl(options.designImageBase64),
     screenshotImage: withPngDataUrl(options.screenshotBase64),
+    ...(options.measureScale === undefined ? {} : { measureScale: options.measureScale }),
   });
 }
