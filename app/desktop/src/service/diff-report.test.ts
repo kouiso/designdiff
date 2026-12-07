@@ -305,6 +305,44 @@ describe("buildDiffReport", () => {
     expect(analysis.report.aggregateVerdict).toBe("fail");
   });
 
+  it("倍率の計測を省いても、平行移動と合否は変わらない", () => {
+    const width = 200;
+    const height = 200;
+    const shiftX = 3;
+    const shiftY = 2;
+    const designPixels = fillSolid(width, height, [255, 255, 255]);
+    paintRect(designPixels, width, { x: 12, y: 10, w: 80, h: 28 }, [30, 30, 30]);
+    paintRect(designPixels, width, { x: 110, y: 22, w: 64, h: 72 }, [180, 40, 40]);
+    paintRect(designPixels, width, { x: 28, y: 112, w: 132, h: 54 }, [40, 90, 190]);
+    const screenshotPixels = fillSolid(width, height, [255, 255, 255]);
+    for (let y = shiftY; y < height; y++) {
+      for (let x = shiftX; x < width; x++) {
+        const to = (y * width + x) * 4;
+        const from = ((y - shiftY) * width + x - shiftX) * 4;
+        screenshotPixels.set(designPixels.subarray(from, from + 4), to);
+      }
+    }
+
+    const measured = buildDesktopDiffAnalysis({
+      designPixels,
+      screenshotPixels,
+      width,
+      height,
+      measureScale: true,
+    });
+    const skipped = buildDesktopDiffAnalysis({
+      designPixels,
+      screenshotPixels,
+      width,
+      height,
+      measureScale: false,
+    });
+
+    expect(skipped.report.alignment.scaleStatus).toEqual({ x: "unmeasured", y: "unmeasured" });
+    expect(skipped.report.alignment.translation).toEqual(measured.report.alignment.translation);
+    expect(skipped.report.aggregateVerdict).toBe(measured.report.aggregateVerdict);
+  });
+
   it("ignore maskの長さがcanvasと違う場合は拒否する", () => {
     const pixels = fillSolid(6, 6, [255, 255, 255]);
     expect(() =>

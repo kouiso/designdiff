@@ -382,6 +382,7 @@ export const useOverlayStore = create<OverlayState>((set, get) => ({
       const result = await computeLiveDiff({
         designImageBase64: overlayImageBase64,
         screenshotBase64: capturedBase64,
+        measureScale: false,
       });
 
       set({

@@ -48,6 +48,22 @@ describe("computeLiveDiff", () => {
     });
   });
 
+  it("passes through the scale measurement option", async () => {
+    vi.mocked(compareImages).mockResolvedValueOnce(result);
+
+    await computeLiveDiff({
+      designImageBase64: "design==",
+      screenshotBase64: "shot==",
+      measureScale: false,
+    });
+
+    expect(compareImages).toHaveBeenCalledWith({
+      designImage: "data:image/png;base64,design==",
+      screenshotImage: "data:image/png;base64,shot==",
+      measureScale: false,
+    });
+  });
+
   it("preserves existing data URLs", async () => {
     vi.mocked(compareImages).mockResolvedValueOnce(result);
 

@@ -619,6 +619,30 @@ describe("拡大縮小の検出", { timeout: 30_000 }, () => {
     expect(mismatched).toBe(0);
   });
 
+  it("倍率の検出を飛ばしても、平行移動と適用する画素は変わらないこと", () => {
+    const screenshot = renderScene({ sx: 1.08, sy: 1.08, ox: 5, oy: -3 });
+
+    const measured = resolveAlignment(design, screenshot, SCENE_WIDTH, SCENE_HEIGHT);
+    const skipped = resolveAlignment(design, screenshot, SCENE_WIDTH, SCENE_HEIGHT, undefined, [], {
+      measureScale: false,
+    });
+
+    expect(measured.alignment.scale.x).not.toBe(1);
+    expect(skipped.alignment.scale).toEqual({ x: 1, y: 1 });
+    expect(skipped.alignment.scaleOffset).toBeUndefined();
+    expect(skipped.alignment.scaleStatus).toEqual({ x: "unmeasured", y: "unmeasured" });
+    expect(skipped.alignment.translation).toEqual(measured.alignment.translation);
+    expect(skipped.alignment.residual).toBe(measured.alignment.residual);
+    expect(skipped.alignment.confidence).toBe(measured.alignment.confidence);
+    expect(skipped.applied).toBe(measured.applied);
+    expect(skipped.alignedDesignPixels.length).toBe(measured.alignedDesignPixels.length);
+    let mismatched = 0;
+    for (let index = 0; index < measured.alignedDesignPixels.length; index++) {
+      if (skipped.alignedDesignPixels[index] !== measured.alignedDesignPixels[index]) mismatched++;
+    }
+    expect(mismatched).toBe(0);
+  });
+
   it("一様な画像では倍率を恒等で返すこと", () => {
     const flat = makeImage(0);
 

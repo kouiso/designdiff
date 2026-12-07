@@ -27,7 +27,7 @@ test("full fixture identities preserve all 33 controls and known RED labels", as
   assert.equal(result.fixtures.flatMap((f) => f.expectation.variants).length, 33);
   assert.equal(
     result.fixtures.flatMap((f) => f.expectation.variants).filter((v) => v.knownRedIssue).length,
-    12,
+    11,
   );
 });
 

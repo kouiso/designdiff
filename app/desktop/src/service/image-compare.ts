@@ -35,6 +35,7 @@ interface CompareImagesOptions {
   threshold?: number;
   cropRegion?: CropRegion;
   ignoreRegionEntries?: IgnoreRegionConfigEntry[];
+  measureScale?: boolean;
   fileKey?: string;
   nodeId?: string;
   fixTarget?: {
@@ -53,6 +54,7 @@ const CompareImagesOptionsSchema = z.object({
   threshold: z.number().min(0).max(1).optional(),
   cropRegion: CropRegionSchema.optional(),
   ignoreRegionEntries: z.array(IgnoreRegionConfigEntrySchema).optional(),
+  measureScale: z.boolean().optional(),
   fileKey: z.string().min(1).optional(),
   nodeId: z.string().min(1).optional(),
   fixTarget: z
@@ -84,6 +86,7 @@ export async function compareImages(options: CompareImagesOptions): Promise<Desk
     threshold = 0.1,
     cropRegion,
     ignoreRegionEntries = [],
+    measureScale,
     fileKey,
     nodeId,
     fixTarget,
@@ -231,6 +234,7 @@ export async function compareImages(options: CompareImagesOptions): Promise<Desk
     width,
     height,
     ignoreMask: ignoreMaskResult.mask,
+    measureScale,
     targetRegion:
       fixTarget && mappedTarget
         ? {
