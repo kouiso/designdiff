@@ -24,7 +24,10 @@ export interface EdgeStraddleEvidence {
 const EDGE_STRADDLE_HILO_PX = 8;
 const EDGE_RADIUS_PX = 2;
 const EDGE_GRADIENT_MIN = 48;
-const MIN_STRADDLE_COVERAGE = 0.85;
+// 0.85 では実機の細グリフで、halo 内の弱い AA 変化が強縁 proximity に入らず
+// 0.83 台の正解窓を弾く。ただし ±2px の実移動も proximity に入るため、
+// この緩和は報告側が未解決の全体移動を検出したとき証明を止める拘束とセットにする。
+const MIN_STRADDLE_COVERAGE = 0.8;
 const ENDPOINT_CHANNEL_TOLERANCE = 24;
 // AA ブレンドは端点を結ぶ線分の直上に乗るが、写真のような3色以上の
 // 重なりでは線分から数十ずれる。色相の違う別色は距離が100を超えるので

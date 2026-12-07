@@ -305,6 +305,7 @@ export const RegionScoreSchema = z.object({
     .object({
       clusterCount: z.number().int().positive(),
       explainedCount: z.number().int().nonnegative(),
+      unscoredCount: z.number().int().positive().optional(),
       residualColor: z.number().nonnegative().optional(),
       unexplainedPerceptibleDiff: z.boolean().optional(),
     })
@@ -395,6 +396,9 @@ export const RegionScoreSchema = z.object({
         .optional(),
     })
     .optional(),
+  // weight 置換を検出した印。救済証明ではなく、逆に AA/折返し証明を
+  // 止める根拠として残す。
+  fontWeightSubstitution: z.boolean().optional(),
   textureResampling: z
     .object({
       classification: z.literal("texture-resampling"),
@@ -442,6 +446,14 @@ export const AlignmentSchema = z.object({
   rotation: z.number(),
   confidence: z.number().min(0).max(1),
   residual: z.number().nonnegative(),
+  captureShift: z
+    .object({
+      dy: z.number().int(),
+      startY: z.number().int().nonnegative(),
+      endY: z.number().int().nonnegative(),
+      supportBandCount: z.number().int().positive(),
+    })
+    .optional(),
   regionResiduals: z
     .array(
       z.object({
