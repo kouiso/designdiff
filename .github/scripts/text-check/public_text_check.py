@@ -53,7 +53,7 @@ RULES = [
 # この1規則だけは本文全体へ当てる。当たった文字そのものは出さない。
 MULTILINE_SECRET_VALUE = (
     "秘密の値(秘密の言葉のすぐ後ろの長い並び)",
-    r"(?i)\b(token|key|secret|password|passwd|api[_\-]?key)[\"']?\s*[:=：][ \t]*(?:\r?\n[ \t]*)+[\"']?(?=[A-Za-z0-9_\-+/=.]*\d)[A-Za-z0-9_\-+/=.]{16,}(?![A-Za-z0-9_\-+/=.])(?!\s*[:=：])",
+    r"(?i)\b(token|key|secret|password|passwd|api[_\-]?key)[\"']?\s*[:=：][ \t]*(?:\r?\n[ \t]*)+[\"']?(?=[A-Za-z0-9_\-+/=.]*\d)(?:[A-Za-z0-9_\-+/=.]|:(?=[A-Za-z0-9_\-+/=.])){16,}(?![A-Za-z0-9_\-+/=.])(?!\s*[:=：])",
 )
 
 def count_money(line):
