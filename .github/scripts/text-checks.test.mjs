@@ -212,6 +212,33 @@ test("数字入りの必須見出しは数字が違う物で埋まらない", (t
   assert.deepEqual(caller.runFormatCheck(both, "issue", { configFile }), { ok: true, problems: [] });
 });
 
+test("順番の番号では数字入り完全一致の別名を埋めない", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "text-checks-headings-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const configFile = path.join(dir, "headings.json");
+  writeFileSync(configFile, JSON.stringify({
+    pr: { aliases: { 変更内容: [{ text: "2 系の動作確認", match: "exact" }] } },
+  }));
+  const body = "## 概要\n書いた\n\n## 1、2 系の動作確認\n直した\n\n## 関連Issue\nRefs #428\n";
+  assert.ok(caller.runFormatCheck(body, "pr", { configFile }).problems.includes("見出し「変更内容」がありません"));
+});
+
+test("数字入りの必須見出しは別の数字や順番の番号で埋まらない", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "text-checks-headings-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const configFile = path.join(dir, "headings.json");
+  writeFileSync(configFile, JSON.stringify({
+    issue: {
+      optional: ["背景", "今どこまで", "次にやること", "誰の判断待ち", "完了条件"],
+      extra_sections: ["2 系の動作確認"],
+    },
+  }));
+  for (const body of ["## 12 系の動作確認\n書いた\n", "## 1、2 系の動作確認\n書いた\n"]) {
+    assert.ok(caller.runFormatCheck(body, "issue", { configFile }).problems.includes("見出し「2 系の動作確認」がありません"));
+  }
+  assert.deepEqual(caller.runFormatCheck("## 2 系の動作確認（実機）\n書いた\n", "issue", { configFile }), { ok: true, problems: [] });
+});
+
 test("字下げしたコード例の後の見出しを見失わない", () => {
   const pr = "## 対象 issue\n\nCloses #428\n\n## 背景\n\n    <!--\n\n## やったこと\n\n- 直した\n";
   assert.deepEqual(caller.runFormatCheck(pr, "pr"), { ok: true, problems: [] });

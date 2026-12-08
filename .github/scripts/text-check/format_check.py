@@ -963,18 +963,41 @@ def sections(text):
     return section_maps(text)[0]
 
 
+HEADING_NUMBER_PREFIX = re.compile(r"^(?:[①-⑳]\s*|\d{1,2}(?:[、)）]\s*|\.(?=\s|$)\s*|\s+)|\s+)")
+
+
+def normalize_title_text(title):
+    """照合用に、空白と全角半角の括弧・記号をそろえる。番号は残す。"""
+    return (title or "").strip().translate(WIDTH).lower()
+
+
+def has_heading_number_prefix(title):
+    """見出しの先頭が順番を示す番号か。"""
+    return HEADING_NUMBER_PREFIX.match(normalize_title_text(title)) is not None
+
+
 def normalize_title(title, strip_number=True):
     """照合用に、空白と全角半角の括弧・記号をそろえる。"""
-    t = (title or "").strip().translate(WIDTH).lower()
+    t = normalize_title_text(title)
     if strip_number:
         # 見出しの先頭の番号は順番を示す印なので、装飾の番号としても照合できるようにする。
         # 丸数字は空白がなくても番号と分かる。算用数字は小数点や年号と取り違えないよう、
         # 区切りか空白が続く時だけ外す。
-        t = re.sub(r"^(?:[①-⑳]\s*|\d{1,2}(?:[、)）]\s*|\.(?=\s|$)\s*|\s+)|\s+)", "", t)
+        t = HEADING_NUMBER_PREFIX.sub("", t, count=1)
     t = re.sub(r"\s+", " ", t)
     t = re.sub(r"\s*\(\s*", "(", t)
     t = re.sub(r"\s*\)\s*", ")", t)
     return t
+
+
+def title_keys_for_name(title, raw_name):
+    """欄名ごとの規則で、見出しの照合候補を返す。"""
+    keys = [normalize_title(title, strip_number=False)]
+    if not has_heading_number_prefix(raw_name):
+        stripped = normalize_title(title)
+        if stripped not in keys:
+            keys.append(stripped)
+    return keys
 
 
 def heading_matches(title, names):
@@ -983,30 +1006,34 @@ def heading_matches(title, names):
     文字列の別名は従来どおり部分一致。設定で {"text": "変更", "match": "exact"}
     または "prefix" を渡した別名だけ、完全一致か前方一致で見る。
     """
-    # 設定名に数字が入っている時は、その数字が欄を区別する意味を持つ。
-    # 一方で `1)変更` のような順番の印は、設定名に数字がない時だけ外して照合する。
-    titles = []
-    for candidate in (normalize_title(title, strip_number=False), normalize_title(title)):
-        if candidate and candidate not in titles:
-            titles.append(candidate)
-    if not titles:
-        return False
     for name in names:
         if isinstance(name, dict):
-            n = normalize_title(name.get("text", ""), strip_number=False)
+            raw_name = name.get("text", "")
             mode = name.get("match")
         else:
-            n = normalize_title(name, strip_number=False)
+            raw_name = name
             mode = "contains"
+        n = normalize_title(raw_name, strip_number=False)
         if not n:
             continue
+        # 設定名に数字が入っている時は、その数字が欄を区別する意味を持つ。
+        # 一方で `1)変更` のような順番の印は、設定名に数字がない時だけ外して照合する。
+        titles = title_keys_for_name(title, raw_name)
         for t in titles:
+            if not t:
+                continue
             if mode == "exact" and t == n:
                 return True
             if mode == "prefix" and t.startswith(n):
                 return True
-            if mode == "contains" and n in t:
-                return True
+            if mode == "contains":
+                # 数字で始まる欄名を本文の一部として拾うと、`12 系` が `2 系` に見える。
+                # 数字は欄の区別なので、この時だけ先頭からの一致に絞る。
+                if has_heading_number_prefix(raw_name):
+                    if t.startswith(n):
+                        return True
+                elif n in t:
+                    return True
     return False
 
 
@@ -1194,11 +1221,14 @@ def check(text, kind, config=None):
     problems = []
     for label, names, optional in section_plan(kind, cfg):
         matching_titles = [t for t in found if heading_matches(t, names)]
-        exact_names = {normalize_title(n.get("text", "") if isinstance(n, dict) else n, strip_number=False) for n in names}
-        exact_titles = [
-            t for t in matching_titles
-            if normalize_title(t, strip_number=False) in exact_names or normalize_title(t) in exact_names
-        ]
+        exact_titles = []
+        for t in matching_titles:
+            for n in names:
+                raw_name = n.get("text", "") if isinstance(n, dict) else n
+                exact_name = normalize_title(raw_name, strip_number=False)
+                if exact_name and exact_name in title_keys_for_name(t, raw_name):
+                    exact_titles.append(t)
+                    break
         exact_pairs = [(t, found[t]) for t in exact_titles]
         exact_title_set = set(exact_titles)
         other_pairs = [(t, found[t]) for t in matching_titles if t not in exact_title_set]
