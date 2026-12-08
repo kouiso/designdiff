@@ -347,6 +347,54 @@ test("数字入りの必須見出しは全角数字を半角と同じに見る",
   }
 });
 
+test("区切りの無い数字入り必須見出しは別の数字で埋まらない", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "text-checks-headings-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const configFile = path.join(dir, "headings.json");
+  writeFileSync(
+    configFile,
+    JSON.stringify({
+      issue: {
+        optional: ["背景", "今どこまで", "次にやること", "誰の判断待ち", "完了条件"],
+        extra_sections: ["2系の動作確認"],
+      },
+    }),
+  );
+  assert.ok(
+    caller
+      .runFormatCheck("## １２系の動作確認\n書いた\n", "issue", { configFile })
+      .problems.includes("見出し「2系の動作確認」がありません"),
+  );
+  assert.deepEqual(caller.runFormatCheck("## ２系の動作確認\n書いた\n", "issue", { configFile }), {
+    ok: true,
+    problems: [],
+  });
+});
+
+test("数字始まりの完全一致は桁区切りを順番の番号にしない", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "text-checks-headings-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const configFile = path.join(dir, "headings.json");
+  writeFileSync(
+    configFile,
+    JSON.stringify({
+      pr: { aliases: { 変更内容: [{ text: "234 件の確認", match: "exact" }] } },
+    }),
+  );
+  for (const body of [
+    "## 概要\n書いた\n\n## 1,234 件の確認\n直した\n\n## 関連Issue\nRefs #428\n",
+    "## 概要\n書いた\n\n## 1、234 件の確認\n直した\n\n## 関連Issue\nRefs #428\n",
+  ]) {
+    assert.ok(
+      caller
+        .runFormatCheck(body, "pr", { configFile })
+        .problems.includes("見出し「変更内容」がありません"),
+    );
+  }
+  const body = "## 概要\n書いた\n\n## 234 件の確認\n直した\n\n## 関連Issue\nRefs #428\n";
+  assert.deepEqual(caller.runFormatCheck(body, "pr", { configFile }), { ok: true, problems: [] });
+});
+
 test("字下げしたコード例の後の見出しを見失わない", () => {
   const pr = "## 対象 issue\n\nCloses #428\n\n## 背景\n\n    <!--\n\n## やったこと\n\n- 直した\n";
   assert.deepEqual(caller.runFormatCheck(pr, "pr"), { ok: true, problems: [] });

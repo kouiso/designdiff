@@ -977,6 +977,11 @@ def has_heading_number_prefix(title):
     return HEADING_NUMBER_PREFIX.match(normalize_title_text(title)) is not None
 
 
+def starts_numeric_name(title):
+    """欄名が、意味を持つ数字で始まるか。"""
+    return re.match(r"^[0-9①-⑳]", normalize_title_text(title)) is not None
+
+
 def normalize_title(title, strip_number=True):
     """照合用に、空白と全角半角の括弧・記号をそろえる。"""
     t = normalize_title_text(title)
@@ -1007,7 +1012,7 @@ def contains_numeric_section_name(title, name):
 def title_keys_for_name(title, raw_name):
     """欄名ごとの規則で、見出しの照合候補を返す。"""
     keys = [normalize_title(title, strip_number=False)]
-    if not has_heading_number_prefix(raw_name):
+    if not starts_numeric_name(raw_name):
         stripped = normalize_title(title)
         if stripped not in keys:
             keys.append(stripped)
@@ -1043,7 +1048,7 @@ def heading_matches(title, names):
             if mode == "contains":
                 # 数字で始まる欄名をそのまま部分一致で拾うと、`12 系` が `2 系` に見える。
                 # 数字は欄の区別なので、直前が別の数字や順番の番号で終わる時だけ外す。
-                if has_heading_number_prefix(raw_name):
+                if starts_numeric_name(raw_name):
                     if contains_numeric_section_name(t, n):
                         return True
                 elif n in t:
