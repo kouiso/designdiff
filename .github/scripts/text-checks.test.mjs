@@ -4,7 +4,7 @@
 // 秘密の形の例は、検査ツールに本物と間違われないよう文字をつないで作る（どれも作り物）。
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -194,6 +194,22 @@ test("番号付きの「変更」見出しは完全一致の別名として通�
     const pr = `## 対象 issue\n\nCloses #428\n\n## 背景\n\n直した。\n\n${heading}\n\n- 直した\n`;
     assert.deepEqual(caller.runFormatCheck(pr, "pr"), { ok: true, problems: [] });
   }
+});
+
+test("数字入りの必須見出しは数字が違う物で埋まらない", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "text-checks-headings-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const configFile = path.join(dir, "headings.json");
+  writeFileSync(configFile, JSON.stringify({
+    issue: {
+      optional: ["背景", "今どこまで", "次にやること", "誰の判断待ち", "完了条件"],
+      extra_sections: ["2 系の動作確認", "3 系の動作確認"],
+    },
+  }));
+  const onlyTwo = "## 2 系の動作確認\n書いた\n";
+  assert.ok(caller.runFormatCheck(onlyTwo, "issue", { configFile }).problems.includes("見出し「3 系の動作確認」がありません"));
+  const both = `${onlyTwo}## 3 系の動作確認\n書いた\n`;
+  assert.deepEqual(caller.runFormatCheck(both, "issue", { configFile }), { ok: true, problems: [] });
 });
 
 test("字下げしたコード例の後の見出しを見失わない", () => {
