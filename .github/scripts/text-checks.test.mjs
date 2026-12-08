@@ -121,7 +121,7 @@ test("閉じていないコメント記号は本文として残し後続の見�
 
 test("書き方チェック: details open と画像は見える本文として数える", () => {
   const details =
-    "## 概要\n書いた\n## 変更内容\n<details open>読み込み失敗時の再試行を追加</details>\n## 関連Issue\nRefs #428\n";
+    "## 概要\n書いた\n## 変更内容\n<details open>読み込み失敗時の再試行を追加</details>\n\n## 関連Issue\nRefs #428\n";
   assert.deepEqual(caller.runFormatCheck(details, "pr"), { ok: true, problems: [] });
   const image =
     '## 概要\n書いた\n## 変更内容\n<img width="640" alt="修正後" src="https://github.com/user-attachments/assets/x" />\n## 関連Issue\nRefs #428\n';

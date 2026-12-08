@@ -53,7 +53,7 @@ RULES = [
 # この1規則だけは本文全体へ当てる。当たった文字そのものは出さない。
 MULTILINE_SECRET_VALUE = (
     "秘密の値(秘密の言葉のすぐ後ろの長い並び)",
-    r"(?i)\b(token|key|secret|password|passwd|api[_\-]?key)[\"']?\s*[:=：][ \t]*(?:\r?\n[ \t]*)+[\"']?(?=[A-Za-z0-9_\-+/=.]*\d)[A-Za-z0-9_\-+/=.]{16,}",
+    r"(?i)\b(token|key|secret|password|passwd|api[_\-]?key)[\"']?\s*[:=：][ \t]*(?:\r?\n[ \t]*)+[\"']?(?=[A-Za-z0-9_\-+/=.]*\d)[A-Za-z0-9_\-+/=.]{16,}(?![A-Za-z0-9_\-+/=.])(?!\s*[:=：])",
 )
 
 def count_money(line):
@@ -173,11 +173,21 @@ def main(argv=None):
                 parts.append(f.read())
         text = "\n".join(parts)
     else:
-        text = sys.stdin.read()
+        parts = [sys.stdin.read()]
+        text = parts[0]
     if not text.strip():
         print("止める: 文が空です")
         return 2
-    hits, notes = check(text, load_extra(extra_path))
+    extra = load_extra(extra_path)
+    hits, notes = [], []
+    offset = 0
+    for part in parts:
+        part_hits, part_notes = check(part, extra)
+        hits.extend((name, line + offset, count) for name, line, count in part_hits)
+        notes.extend((name, line + offset, count) for name, line, count in part_notes)
+        offset += part.count("\n") + 1
+    hits.sort(key=lambda hit: hit[1])
+    notes.sort(key=lambda note: note[1])
     if as_json:
         print(json.dumps({"ok": not hits,
                           "hits": [{"rule": r, "line": n, "count": c} for r, n, c in hits],
