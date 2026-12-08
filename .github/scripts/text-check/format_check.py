@@ -990,6 +990,19 @@ def normalize_title(title, strip_number=True):
     return t
 
 
+ORDINAL_BEFORE_NUMERIC_NAME = re.compile(r"^(?:\d{1,2}|[①-⑳])\s*[、)）.]?\s*$")
+
+
+def contains_numeric_section_name(title, name):
+    """数字入りの欄名が、別の数字や順番の番号の一部でなく現れるか。"""
+    pos = title.find(name)
+    while pos >= 0:
+        if not ORDINAL_BEFORE_NUMERIC_NAME.fullmatch(title[:pos]):
+            return True
+        pos = title.find(name, pos + 1)
+    return False
+
+
 def title_keys_for_name(title, raw_name):
     """欄名ごとの規則で、見出しの照合候補を返す。"""
     keys = [normalize_title(title, strip_number=False)]
@@ -1027,10 +1040,10 @@ def heading_matches(title, names):
             if mode == "prefix" and t.startswith(n):
                 return True
             if mode == "contains":
-                # 数字で始まる欄名を本文の一部として拾うと、`12 系` が `2 系` に見える。
-                # 数字は欄の区別なので、この時だけ先頭からの一致に絞る。
+                # 数字で始まる欄名をそのまま部分一致で拾うと、`12 系` が `2 系` に見える。
+                # 数字は欄の区別なので、直前が別の数字や順番の番号の時だけ外す。
                 if has_heading_number_prefix(raw_name):
-                    if t.startswith(n):
+                    if contains_numeric_section_name(t, n):
                         return True
                 elif n in t:
                     return True
