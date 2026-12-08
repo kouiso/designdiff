@@ -576,6 +576,14 @@ test("sparse-checkout の行は caller の使うファイルを全部含み、�
   for (const file of files) assert.equal(existsSync(path.join(ROOT, file)), true, file);
 });
 
+test("導入直後だけ bootstrap を省き、運用中に caller が無ければ fail-closed", () => {
+  assert.match(WORKFLOW, /- name: Detect first-run bootstrap\n\s+id: bootstrap\n\s+run: \|/);
+  assert.ok(WORKFLOW.includes('if [ -f "$caller" ]; then'));
+  assert.ok(WORKFLOW.includes('if [ ! -f "$workflow" ]; then'));
+  assert.ok(WORKFLOW.includes('echo "::error::text checks の workflow は既定ブランチにあるのに caller がありません"'));
+  assert.ok(WORKFLOW.includes("if: steps.bootstrap.outputs.skip != 'true'"));
+});
+
 test("issue フォームの必須見出しは headings.json の別名とそろっている", () => {
   for (const file of ["bugfix.yml", "feature.yml", "sbi.yml"]) {
     const body = readFileSync(path.join(ROOT, ".github/ISSUE_TEMPLATE", file), "utf8");
