@@ -617,6 +617,14 @@ test("自分の検査結果コメントは再検査しないが、人の引用�
   );
   assert.equal(
     caller.isOwnReportComment(
+      "<!-- text-checks:428 -->:public-body\n別botが引用した結果",
+      config,
+      "other-tool[bot]",
+    ),
+    false,
+  );
+  assert.equal(
+    caller.isOwnReportComment(
       "<!-- text-checks:4280 -->:public-body\n別の目印",
       config,
       "github-actions[bot]",

@@ -63,7 +63,7 @@ function isOwnReportComment(body, config, author = null) {
   if (!config || !(body || "").includes(`${config.marker}:`)) return false;
   // 人が検査結果を引用しても再検査を止めない。目印だけで飛ばすと、引用の中に
   // 違反を書いたコメントまで未検査になるため。
-  return author ? isBotActor(author, config) : true;
+  return author ? author === "github-actions[bot]" : true;
 }
 
 function needsNewComment(result, { author = null, config = null } = {}) {
