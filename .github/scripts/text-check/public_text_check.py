@@ -41,12 +41,20 @@ RULES = [
     ("秘密の値(鍵の頭＋短い断片/省略)", TOKEN_PREFIX_PATTERN),
     ("秘密の値(秘密の言葉のすぐ後ろの長い並び)",
      r"(?i)\b(token|key|secret|password|passwd|api[_\-]?key)[\"']?(\s*[:=：]\s*|\s+)[\"']?(?=[A-Za-z0-9_\-+/=.]*\d)[A-Za-z0-9_\-+/=.]{16,}"),
+
     ("弱点・攻撃の手順", r"(?i)(脆弱性|攻撃手順|攻撃の手順|exploit|payload|bypass|権限昇格|privilege escalation|injection)"),
     ("DBの名前・接続先",
      r"(?i)(postgres(ql)?://|mysql://|mongodb(\+srv)?://|neon\.tech|database_url|database_id|database_name|\bdb_?name\b|\bd1\b.*\bid\b)"),
     ("金額", r"(?i)([¥￥]\s*\d|\d[\d,]*\s*(円|万円)|\$\s*\d|\d[\d,.]*\s*(usd|jpy|ドル))"),
     ("メールアドレス", r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}"),
 ]
+
+# YAML のように鍵の行と値の行が分かれた形。行ごとの照合では鍵名と値が離れて素通りするため、
+# この1規則だけは本文全体へ当てる。当たった文字そのものは出さない。
+MULTILINE_SECRET_VALUE = (
+    "秘密の値(秘密の言葉のすぐ後ろの長い並び)",
+    r"(?i)\b(token|key|secret|password|passwd|api[_\-]?key)[\"']?\s*[:=：][ \t]*(?:\r?\n[ \t]*)+[\"']?(?=[A-Za-z0-9_\-+/=.]*\d)[A-Za-z0-9_\-+/=.]{16,}",
+)
 
 def count_money(line):
     """金額らしい並びを線形に数える。長い数字列で正規表現の逆戻りを起こさないため。"""
@@ -131,6 +139,10 @@ def check(text, extra=()):
             c = line.lower().count(w.lower())
             if c:
                 hits.append((f"追加の禁止語 {i} 番目", n, c))
+    name, pattern = MULTILINE_SECRET_VALUE
+    matches = list(re.finditer(pattern, text))
+    for match in matches:
+        hits.append((name, text.count("\n", 0, match.start()) + 1, 1))
     return hits, notes
 
 

@@ -119,6 +119,33 @@ test("閉じていないコメント記号は本文として残し後続の見�
   assert.deepEqual(caller.runFormatCheck(body, "pr"), { ok: true, problems: [] });
 });
 
+test("書き方チェック: details open と画像は見える本文として数える", () => {
+  const details =
+    "## 概要\n書いた\n## 変更内容\n<details open>読み込み失敗時の再試行を追加</details>\n## 関連Issue\nRefs #428\n";
+  assert.deepEqual(caller.runFormatCheck(details, "pr"), { ok: true, problems: [] });
+  const image =
+    '## 概要\n書いた\n## 変更内容\n<img width="640" alt="修正後" src="https://github.com/user-attachments/assets/x" />\n## 関連Issue\nRefs #428\n';
+  assert.deepEqual(caller.runFormatCheck(image, "pr"), { ok: true, problems: [] });
+});
+
+test("書き方チェック: 引用符なしの href を拾い、別属性の中の href= は拾わない", () => {
+  const unquoted =
+    "## 概要\n書いた\n## 変更内容\n直した\n## 関連Issue\n<a href=https://github.com/kouiso/designdiff/issues/428>関連チケット</a>\n";
+  assert.deepEqual(caller.runFormatCheck(unquoted, "pr"), { ok: true, problems: [] });
+  const fake =
+    '## 概要\n書いた\n## 変更内容\n直した\n## 関連Issue\n<a title="href=https://github.com/kouiso/designdiff/issues/428">関連チケット</a>\n';
+  assert.ok(
+    caller
+      .runFormatCheck(fake, "pr")
+      .problems.includes("「関連Issue」に #番号 か issue の URL がありません"),
+  );
+});
+
+test("書き方チェック: 箇条書きの兄弟項目は前の必須欄を埋めない", () => {
+  const body = "## 関連Issue\nRefs #428\n- ## 概要\n- ### 変更内容\n  読み込みを修正した。\n";
+  assert.ok(caller.runFormatCheck(body, "pr").problems.includes("「概要」が未記入です"));
+});
+
 test("全角スペースだけの行はインラインコードの空行にしない", () => {
   const body = "## 概要\n`だけ\n　\n<!--\n## 変更内容\nB\n## 関連Issue\nRefs #428\n`\n";
   assert.deepEqual(caller.runFormatCheck(body, "pr"), { ok: true, problems: [] });
@@ -248,6 +275,18 @@ test("公開内容チェック: 知らせる文には規則の名前と行だけ
   assert.ok(report.startsWith(`${config.marker}:public\n`));
   assert.match(report, /- メールアドレス: 1件、1行目/);
   assert.ok(!report.includes("example.com"));
+});
+
+test("公開内容チェック: 鍵の行と値の行に分かれた secret も規則名と行番号だけで止める", () => {
+  const text = join("api_key:", "\n", "abcdef0123456789");
+  const r = caller.runPublicCheck(text);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.hits, [
+    { rule: "秘密の値(秘密の言葉のすぐ後ろの長い並び)", line: 1, count: 1 },
+  ]);
+  const report = caller.formatReport("public", r, config);
+  assert.match(report, /秘密の値\(秘密の言葉のすぐ後ろの長い並び\)/);
+  assert.doesNotMatch(report, /abcdef0123456789/);
 });
 
 test("公開内容チェック: 本文が空なら OK（本体の終了コード 2）", () => {

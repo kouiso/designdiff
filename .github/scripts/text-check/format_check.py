@@ -49,7 +49,34 @@ DETAILS_OPEN_TAG = re.compile(r"<details(?=[\s>/])(?:[^<>]*)?>", re.I)
 DETAILS_CLOSE_TAG = re.compile(r"</details\s*>", re.I)
 PRE_CLOSE_TAG = re.compile(r"</pre\s*>", re.I)
 HREF_VALUE_MARK = "\ue000"
-HREF_ATTR = re.compile(r"(?<![A-Za-z0-9_.:-])href\s*=\s*([\"'])(.*?)\1", re.I)
+HTML_ATTR = re.compile(
+    r"\s+([A-Za-z_:][A-Za-z0-9_.:-]*)"
+    r"(?:\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?",
+    re.I | re.S,
+)
+
+
+def html_attributes(tag_text):
+    """有効な HTML タグから属性名と値だけを取り出す。属性値の中の `href=` を属性と取り違えない。"""
+    tag_name = re.match(r"</?[A-Za-z][A-Za-z0-9-]*", tag_text)
+    if not tag_name:
+        return {}
+    attrs = {}
+    pos = tag_name.end()
+    while pos < len(tag_text):
+        match = HTML_ATTR.match(tag_text, pos)
+        if not match:
+            pos += 1
+            continue
+        value = match.group(2)
+        if value is None:
+            value = ""
+        elif len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        attrs[match.group(1).lower()] = value
+        pos = match.end()
+    return attrs
+
 HTML_TAG_START = re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?=[\s/>])")
 HTML_TAG = re.compile(
     r"</?[A-Za-z][A-Za-z0-9-]*"
@@ -370,6 +397,12 @@ def match_heading(line, container_indent=0):
     return m
 
 
+def is_list_item_heading(line):
+    """その行自体が箇条書き項目の先頭にある見出しなら True。"""
+    item = LIST_ITEM.match(line)
+    return bool(item and HEADING.match(list_item_content(line, item)))
+
+
 def html_tag_end(text, start):
     """CommonMark の inline HTML として成立するタグの終端を返す。"""
     match = HTML_TAG.match(text, start)
@@ -469,6 +502,7 @@ def strip_html_comments(text, pre_lines_out=None):
     in_comment = False
     in_comment_owner = None
     details_depth = 0
+    details_stack = []
     html_block_active = False
     pre_html_block = False
     pre_close_line = False
@@ -641,7 +675,12 @@ def strip_html_comments(text, pre_lines_out=None):
             pre_close_line = True
         details_close = DETAILS_CLOSE_TAG.match(text, i)
         if details_close and backslashes % 2 == 0 and not angle_link_destination(text, i):
-            details_depth = max(0, details_depth - 1)
+            if details_stack:
+                hidden = details_stack.pop()
+                if hidden:
+                    details_depth = max(0, details_depth - 1)
+            else:
+                details_depth = max(0, details_depth - 1)
             tag_text = details_close.group(0)
             out.append("\n" * tag_text.count("\n"))
             i = details_close.end()
@@ -652,7 +691,10 @@ def strip_html_comments(text, pre_lines_out=None):
         if details_open_end_pos is not None and backslashes % 2 == 0 and not angle_link_destination(text, i):
             tag_text = text[i:details_open_end_pos]
             if not tag_text.rstrip().endswith("/>"):
-                details_depth += 1
+                hidden = "open" not in html_attributes(tag_text)
+                details_stack.append(hidden)
+                if hidden:
+                    details_depth += 1
             out.append("\n" * tag_text.count("\n"))
             i = details_open_end_pos
             at_line_start = False
@@ -663,9 +705,15 @@ def strip_html_comments(text, pre_lines_out=None):
             tag_text = text[i:tag_end]
             if not details_depth and re.match(r"<br(?=[\s/>])", tag_text, re.I):
                 out.append(" ")
-            href = re.match(r"<a(?=[\s/>])", tag_text, re.I) and HREF_ATTR.search(tag_text)
+            attrs = html_attributes(tag_text)
+            href = re.match(r"<a(?=[\s/>])", tag_text, re.I) and attrs.get("href")
             if href and not details_depth and anchor_has_visible_content(text, tag_end):
-                out.append(" " + HREF_VALUE_MARK + href.group(2) + HREF_VALUE_MARK + " ")
+                out.append(" " + HREF_VALUE_MARK + href + HREF_VALUE_MARK + " ")
+            image = re.match(r"<img(?=[\s/>])", tag_text, re.I) and (attrs.get("src") or attrs.get("srcset"))
+            if image and not details_depth:
+                # 画像そのものは読者に見える本文なので、空欄判定へだけ存在を伝える。
+                # URL は関連Issueの参照へ混入させない。
+                out.append(" image ")
             out.append("\n" * tag_text.count("\n"))
             i = tag_end
             at_line_start = False
@@ -848,6 +896,12 @@ def section_maps(text):
             title = stripped_match.group(2).strip()
             level = len(raw_match.group(1))
             container = heading_container(original_line, line_section_containers.get(line_no, line_containers.get(line_no, 0)))
+            if is_list_item_heading(original_line):
+                # 箇条書きの項目は、見出しレベルが深くても前の項目の小見出しではない。
+                # 兄弟項目へ移った時に前の必須欄へ本文を入れ続けないよう、同じ項目幅で開いた欄を先に閉じる。
+                while open_sections and open_sections[-1][4] == container:
+                    old_title, _, buf, direct_buf, _ = open_sections.pop()
+                    merge(old_title, buf, direct_buf)
             close_for_heading(level, container)
             open_sections.append((title, level, [], [], container))
         else:
