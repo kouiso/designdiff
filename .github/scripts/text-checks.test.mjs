@@ -146,6 +146,12 @@ test("書き方チェック: 箇条書きの兄弟項目は前の必須欄を埋
   assert.ok(caller.runFormatCheck(body, "pr").problems.includes("「概要」が未記入です"));
 });
 
+test("書き方チェック: リスト境界で終わる HTML ブロックの後の details コード例は実タグにしない", () => {
+  const body =
+    "## 概要\n書いた\n## 変更内容\n- 例\n  <div>\n- ```\n  <details>\n  ```\n## 関連Issue\nRefs #428\n";
+  assert.deepEqual(caller.runFormatCheck(body, "pr"), { ok: true, problems: [] });
+});
+
 test("全角スペースだけの行はインラインコードの空行にしない", () => {
   const body = "## 概要\n`だけ\n　\n<!--\n## 変更内容\nB\n## 関連Issue\nRefs #428\n`\n";
   assert.deepEqual(caller.runFormatCheck(body, "pr"), { ok: true, problems: [] });

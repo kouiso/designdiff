@@ -504,6 +504,7 @@ def strip_html_comments(text, pre_lines_out=None):
     details_depth = 0
     details_stack = []
     html_block_active = False
+    html_block_container = 0
     pre_html_block = False
     pre_close_line = False
     pre_segments = []
@@ -661,10 +662,21 @@ def strip_html_comments(text, pre_lines_out=None):
             i += 4
             at_line_start = False
             continue
+        if html_block_active and at_line_start:
+            block_line_start = text.rfind("\n", 0, i) + 1
+            if line_container_starts.get(block_line_start, 0) < html_block_container:
+                # リストの項目を出た所では HTML ブロックを続けない。次の項目のコード例を実タグと取り違えないため。
+                html_block_active = False
+                if pre_html_block and pre_start is not None:
+                    pre_segments.append((pre_start, i))
+                pre_html_block = False
+                pre_close_line = False
+                pre_start = None
         if html_block_active and not details_depth and top_level_heading_start(i):
             html_block_active = False
         if not html_block_active and html_block_line_start(text, i):
             html_block_active = True
+            html_block_container = line_container_starts.get(text.rfind("\n", 0, i) + 1, 0)
             pre_html_block = re.match(r"<pre(?=[\s/>])", text[i:], re.I) is not None
             if pre_html_block:
                 pre_start = i
