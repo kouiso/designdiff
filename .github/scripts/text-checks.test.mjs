@@ -295,6 +295,58 @@ test("数字入りの必須見出しは数字以外の飾りを許す", (t) => {
   }
 });
 
+test("数字入りの必須見出しは飾りの後の別数字や連番で埋まらない", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "text-checks-headings-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const configFile = path.join(dir, "headings.json");
+  writeFileSync(
+    configFile,
+    JSON.stringify({
+      issue: {
+        optional: ["背景", "今どこまで", "次にやること", "誰の判断待ち", "完了条件"],
+        extra_sections: ["2 系の動作確認"],
+      },
+    }),
+  );
+  for (const body of [
+    "## 🔍 12 系の動作確認\n書いた\n",
+    "## （12 系の動作確認）\n書いた\n",
+    "## 🔍 1、2 系の動作確認\n書いた\n",
+  ]) {
+    assert.ok(
+      caller
+        .runFormatCheck(body, "issue", { configFile })
+        .problems.includes("見出し「2 系の動作確認」がありません"),
+    );
+  }
+});
+
+test("数字入りの必須見出しは全角数字を半角と同じに見る", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "text-checks-headings-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const configFile = path.join(dir, "headings.json");
+  writeFileSync(
+    configFile,
+    JSON.stringify({
+      issue: {
+        optional: ["背景", "今どこまで", "次にやること", "誰の判断待ち", "完了条件"],
+        extra_sections: ["2 系の動作確認"],
+      },
+    }),
+  );
+  assert.deepEqual(caller.runFormatCheck("## ２ 系の動作確認\n書いた\n", "issue", { configFile }), {
+    ok: true,
+    problems: [],
+  });
+  for (const body of ["## １２ 系の動作確認\n書いた\n", "## １、２ 系の動作確認\n書いた\n"]) {
+    assert.ok(
+      caller
+        .runFormatCheck(body, "issue", { configFile })
+        .problems.includes("見出し「2 系の動作確認」がありません"),
+    );
+  }
+});
+
 test("字下げしたコード例の後の見出しを見失わない", () => {
   const pr = "## 対象 issue\n\nCloses #428\n\n## 背景\n\n    <!--\n\n## やったこと\n\n- 直した\n";
   assert.deepEqual(caller.runFormatCheck(pr, "pr"), { ok: true, problems: [] });

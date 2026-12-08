@@ -848,6 +848,7 @@ WIDTH = str.maketrans({
     "（": "(", "）": ")", "［": "[", "］": "]", "｛": "{", "｝": "}",
     "？": "?", "！": "!", "：": ":", "；": ";", "　": " ",
 })
+WIDTH.update(str.maketrans("０１２３４５６７８９", "0123456789"))
 KIND_KEYS = {"aliases", "extra_sections", "optional", "require_issue_link_keyword"}
 
 
@@ -963,7 +964,7 @@ def sections(text):
     return section_maps(text)[0]
 
 
-HEADING_NUMBER_PREFIX = re.compile(r"^(?:[①-⑳]\s*|\d{1,2}(?:[、)）]\s*|\.(?=\s|$)\s*|\s+)|\s+)")
+HEADING_NUMBER_PREFIX = re.compile(r"^(?:[①-⑳]\s*|\d{1,2}(?:[、,，)）]\s*|\.(?=\s|$)\s*|\s+)|\s+)")
 
 
 def normalize_title_text(title):
@@ -990,14 +991,14 @@ def normalize_title(title, strip_number=True):
     return t
 
 
-ORDINAL_BEFORE_NUMERIC_NAME = re.compile(r"^(?:\d{1,2}|[①-⑳])\s*[、)）.]?\s*$")
+ORDINAL_BEFORE_NUMERIC_NAME = re.compile(r"(?:\d{1,2}|[①-⑳])\s*[、,，)）.]?\s*$")
 
 
 def contains_numeric_section_name(title, name):
     """数字入りの欄名が、別の数字や順番の番号の一部でなく現れるか。"""
     pos = title.find(name)
     while pos >= 0:
-        if not ORDINAL_BEFORE_NUMERIC_NAME.fullmatch(title[:pos]):
+        if not ORDINAL_BEFORE_NUMERIC_NAME.search(title[:pos]):
             return True
         pos = title.find(name, pos + 1)
     return False
@@ -1041,7 +1042,7 @@ def heading_matches(title, names):
                 return True
             if mode == "contains":
                 # 数字で始まる欄名をそのまま部分一致で拾うと、`12 系` が `2 系` に見える。
-                # 数字は欄の区別なので、直前が別の数字や順番の番号の時だけ外す。
+                # 数字は欄の区別なので、直前が別の数字や順番の番号で終わる時だけ外す。
                 if has_heading_number_prefix(raw_name):
                     if contains_numeric_section_name(t, n):
                         return True
