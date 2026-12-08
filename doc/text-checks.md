@@ -5,7 +5,7 @@ issue・PR の本文には書き方チェックと公開内容チェックを、
 ## 写しの確かめ方
 
 ```bash
-node script/verify-text-check-source.mjs
+TEXT_CHECKS_UPSTREAM_DIR=/path/to/brain node script/verify-text-check-source.mjs
 ```
 
 brain は private なので、`kouiso/brain` を読める GitHub 認証を `gh` に入れて実行する。13ファイル全部が `.github/text-checks.source.json` の commit と sha256 に一致すれば `OK` で終わる。

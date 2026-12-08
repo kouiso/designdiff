@@ -26,12 +26,12 @@ function shouldSkipFormat({ kind, author, labels = [], draft = false }, config) 
 
 // edited では件名だけの変更でもイベントが来る。changes.body がある時だけ本文を検査する。
 function hasBodyChange(action, changes) {
-  return action !== "edited" || Boolean(changes && changes.body);
+  return action !== "edited" || Boolean(changes?.body);
 }
 
 // 目印を真似た利用者のコメントを公式の結果と取り違えないよう、更新できるのは Actions のコメントだけにする。
 function isOwnComment(comment) {
-  return comment && comment.user && comment.user.login === "github-actions[bot]";
+  return comment?.user?.login === "github-actions[bot]";
 }
 
 function findMarkedComment(comments, marker) {

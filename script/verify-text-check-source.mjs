@@ -11,18 +11,30 @@ const sourcePath = path.join(root, ".github/text-checks.source.json");
 const source = JSON.parse(readFileSync(sourcePath, "utf8"));
 const failures = [];
 
+const upstreamRoot = process.env.TEXT_CHECKS_UPSTREAM_DIR;
+
 for (const file of source.files) {
-  const apiPath = `repos/${source.repo}/contents/${file.source}?ref=${source.commit}`;
-  const result = spawnSync("gh", ["api", apiPath], {
-    encoding: "utf8",
-    maxBuffer: 8 * 1024 * 1024,
-  });
-  if (result.status !== 0) {
-    failures.push(`${file.path}: 上流を読めません (${result.stderr.trim() || "gh api failed"})`);
-    continue;
+  let upstream;
+  if (upstreamRoot) {
+    try {
+      upstream = readFileSync(path.join(upstreamRoot, file.source));
+    } catch (error) {
+      failures.push(`${file.path}: 上流を読めません (${error.message})`);
+      continue;
+    }
+  } else {
+    const apiPath = `repos/${source.repo}/contents/${file.source}?ref=${source.commit}`;
+    const result = spawnSync("gh", ["api", apiPath], {
+      encoding: "utf8",
+      maxBuffer: 8 * 1024 * 1024,
+    });
+    if (result.status !== 0) {
+      failures.push(`${file.path}: 上流を読めません (${result.stderr.trim() || "gh api failed"})`);
+      continue;
+    }
+    const payload = JSON.parse(result.stdout);
+    upstream = Buffer.from((payload.content || "").replace(/\n/g, ""), "base64");
   }
-  const payload = JSON.parse(result.stdout);
-  const upstream = Buffer.from((payload.content || "").replace(/\n/g, ""), "base64");
   const upstreamSha = createHash("sha256").update(upstream).digest("hex");
   const localSha = createHash("sha256")
     .update(readFileSync(path.join(root, file.path)))
