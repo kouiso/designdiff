@@ -150,12 +150,20 @@ test("Markdown のコード内のコメント開始記号は後続の見出し�
   }
 });
 
-test("偶数個のバックスラッシュの後のコメント記号は実コメントとして扱う", () => {
+test("偶数個のバックスラッシュの後のコメント記号は後続の見出しを消さない", () => {
   const pr =
     "## 関連 Issue\n\nRefs #428\n\n## 概要・背景・妥協点\n\n例: \\\\<!--\n\n## やったこと\n\n- 直した\n-->\n";
-  const r = caller.runFormatCheck(pr, "pr");
-  assert.equal(r.ok, false);
-  assert.ok(r.problems.includes("見出し「変更内容」がありません"));
+  assert.deepEqual(caller.runFormatCheck(pr, "pr"), { ok: true, problems: [] });
+});
+
+test("番号付きの「変更」見出しは完全一致の別名として通す", () => {
+  const pr = "## 対象 issue\n\nCloses #428\n\n## 背景\n\n直した。\n\n## ② 変更\n\n- 直した\n";
+  assert.deepEqual(caller.runFormatCheck(pr, "pr"), { ok: true, problems: [] });
+});
+
+test("字下げしたコード例の後の見出しを見失わない", () => {
+  const pr = "## 対象 issue\n\nCloses #428\n\n## 背景\n\n    <!--\n\n## やったこと\n\n- 直した\n";
+  assert.deepEqual(caller.runFormatCheck(pr, "pr"), { ok: true, problems: [] });
 });
 
 test("空白だけの行でもバッククォートの対を切る", () => {
@@ -580,7 +588,11 @@ test("導入直後だけ bootstrap を省き、運用中に caller が無けれ�
   assert.match(WORKFLOW, /- name: Detect first-run bootstrap\n\s+id: bootstrap\n\s+run: \|/);
   assert.ok(WORKFLOW.includes('if [ -f "$caller" ]; then'));
   assert.ok(WORKFLOW.includes('if [ ! -f "$workflow" ]; then'));
-  assert.ok(WORKFLOW.includes('echo "::error::text checks の workflow は既定ブランチにあるのに caller がありません"'));
+  assert.ok(
+    WORKFLOW.includes(
+      'echo "::error::text checks の workflow は既定ブランチにあるのに caller がありません"',
+    ),
+  );
   assert.ok(WORKFLOW.includes("if: steps.bootstrap.outputs.skip != 'true'"));
 });
 

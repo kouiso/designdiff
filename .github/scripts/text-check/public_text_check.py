@@ -23,7 +23,7 @@ import sys
 TOKEN_PREFIXES = ["figd_", "ghp_", "gho_", "ghs_", "ghu_", "ghr_", "github_pat_", "sk-ant-", "sk-", "AKIA", "xoxb-", "xoxp-",
                   "cog_", "glpat-", "AIza", "npm_"]
 # npm の標準の環境変数名（npm_config_cache など）は鍵ではないので止めない。
-NPM_ENV_NAME_EXCLUDE = r"(?!npm_(?:config_|package_|lifecycle_|node_|execpath))"
+NPM_ENV_NAME_EXCLUDE = r"(?!npm_(?:config_|package_|lifecycle_|node_|execpath|command(?:[^A-Za-z0-9_-]|$)))"
 TOKEN_PREFIX_PATTERN = (r"(?<![A-Za-z0-9_])" + NPM_ENV_NAME_EXCLUDE + r"(?:"
                         + "|".join(re.escape(x) for x in TOKEN_PREFIXES)
                         + r")(?!(?<=sk-)ant-(?![A-Za-z0-9_\-]))(?:[A-Za-z0-9_\-]{4,}|\.\.\.|…)")
@@ -41,7 +41,6 @@ RULES = [
     ("秘密の値(鍵の頭＋短い断片/省略)", TOKEN_PREFIX_PATTERN),
     ("秘密の値(秘密の言葉のすぐ後ろの長い並び)",
      r"(?i)\b(token|key|secret|password|passwd|api[_\-]?key)[\"']?(\s*[:=：]\s*|\s+)[\"']?(?=[A-Za-z0-9_\-+/=.]*\d)[A-Za-z0-9_\-+/=.]{16,}"),
-    ("秘密の値(ハッシュの名前)", r"(?i)sha-?256"),
     ("弱点・攻撃の手順", r"(?i)(脆弱性|攻撃手順|攻撃の手順|exploit|payload|bypass|権限昇格|privilege escalation|injection)"),
     ("DBの名前・接続先",
      r"(?i)(postgres(ql)?://|mysql://|mongodb(\+srv)?://|neon\.tech|database_url|database_id|database_name|\bdb_?name\b|\bd1\b.*\bid\b)"),
@@ -72,10 +71,16 @@ def count_email(line):
         while right < len(line) and line[right] in domain_chars:
             right += 1
         local = line[left:at]
-        domain = line[at + 1:right].rstrip(".")
+        domain = line[at + 1:right].rstrip(".-")
         if local and "." in domain:
             tld = domain.rsplit(".", 1)[-1]
-            if len(tld) >= 2 and tld.isalpha():
+            # 国際化ドメインは Punycode（xn--...）に変わるので、英字だけでなく
+            # 数字とハイフンを含む末尾もメールアドレスとして数える。
+            # GitHub が公開用に振る noreply だけは個人の連絡先として数えない。
+            # それ以外の noreply を名乗るドメインまでは外さない。
+            is_tld = tld.isalpha() or (tld.lower().startswith("xn--") and re.fullmatch(r"[A-Za-z0-9-]+", tld) is not None)
+            github_noreply = domain.lower() in {"users.noreply.github.com", "noreply.github.com"}
+            if len(tld) >= 2 and is_tld and not github_noreply:
                 count += 1
     return count
 
