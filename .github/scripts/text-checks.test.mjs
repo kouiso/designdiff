@@ -509,6 +509,33 @@ test("eventTarget は issue コメントと PR レビューコメントを振り
   assert.equal(reviewComment.commentId, 11);
 });
 
+test("executePlan は通知の書き込み失敗を警告に残し false を返す", async () => {
+  const warnings = [];
+  const core = { warning: (message) => warnings.push(message) };
+  const execute = async () => {
+    throw Object.assign(new Error("forbidden"), { status: 403 });
+  };
+  const ok = await caller.executePlan({
+    execute,
+    plan: { action: "create", body: "x" },
+    core,
+    report: "<!-- text-checks:428 -->:k\n公開内容チェック: 要確認\n- メールアドレス: 1件、2行目",
+  });
+  assert.equal(ok, false);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /通知コメントを書けませんでした（403）/);
+  assert.match(warnings[0], /メールアドレス/);
+  const written = [];
+  const writtenOk = await caller.executePlan({
+    execute: async (plan) => written.push(plan),
+    plan: { action: "create", body: "x" },
+    core,
+    report: "x",
+  });
+  assert.equal(writtenOk, true);
+  assert.equal(written.length, 1);
+});
+
 test("planUpsert は作る・更新する・変えない・要らないを返す", () => {
   const marker = `${config.marker}:k`;
   assert.equal(caller.planUpsert([], marker, "new", true).action, "create");
@@ -594,6 +621,8 @@ test("導入直後だけ bootstrap を省き、運用中に caller が無けれ�
     ),
   );
   assert.ok(WORKFLOW.includes("if: steps.bootstrap.outputs.skip != 'true'"));
+  assert.ok(WORKFLOW.includes("checks.executePlan"));
+  assert.ok(WORKFLOW.includes("通知コメントを書けません"));
 });
 
 test("issue フォームの必須見出しは headings.json の別名とそろっている", () => {

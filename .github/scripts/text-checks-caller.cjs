@@ -217,6 +217,19 @@ function eventTarget(payload) {
   };
 }
 
+// 通知を書けない時（fork のレビュー系イベントでは GITHUB_TOKEN が読み取り専用）でも、
+// 規則名と行番号だけを警告に残して job を赤にする。検査結果を黙って落とさないため。
+async function executePlan({ execute, plan, core, report }) {
+  try {
+    await execute(plan);
+    return true;
+  } catch (error) {
+    const lines = (report || "").split("\n").slice(1).join(" ");
+    core.warning(`通知コメントを書けませんでした（${error?.status ?? "error"}）。${lines}`);
+    return false;
+  }
+}
+
 // GitHub への書き込みを決めるだけの関数。実行は workflow 側に残し、分岐をテストできるようにする。
 function planUpsert(comments, marker, text, needsNew) {
   const found = findMarkedComment(comments, marker);
@@ -249,4 +262,5 @@ module.exports = {
   formatReport,
   eventTarget,
   planUpsert,
+  executePlan,
 };

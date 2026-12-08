@@ -115,9 +115,16 @@ jobs:
               const pubKey = `public-comment-${target.commentId}`;
               const report = checks.formatReport('public', pub, config, pubKey, { sourceUrl: target.commentUrl });
               const needsNew = checks.needsNewComment(pub, { author: target.author, config });
-              await execute(checks.planUpsert(existing, `${config.marker}:${pubKey}`, report, needsNew));
-              if (!pub.ok) core.setFailed(`公開内容チェック: ${checks.groupHits(pub.hits).map((g) => g.rule).join(', ')}`);
-              else core.info('Comment public text check passed.');
+              const written = await checks.executePlan({
+                execute,
+                plan: checks.planUpsert(existing, `${config.marker}:${pubKey}`, report, needsNew),
+                core,
+                report,
+              });
+              if (!written || !pub.ok) {
+                const found = pub.ok ? [] : [`公開内容チェック: ${checks.groupHits(pub.hits).map((g) => g.rule).join(', ')}`];
+                core.setFailed([...found, ...(!written ? ['通知コメントを書けません'] : [])].join(' / '));
+              } else core.info('Comment public text check passed.');
               return;
             }
 
@@ -125,18 +132,36 @@ jobs:
             const pub = checks.runPublicCheck(target.body, { extraFile });
             const pubKey = 'public-body';
             const pubReport = checks.formatReport('public', pub, config, pubKey);
-            await execute(checks.planUpsert(existing, `${config.marker}:${pubKey}`, pubReport, checks.needsNewComment(pub)));
+            const publicWritten = await checks.executePlan({
+              execute,
+              plan: checks.planUpsert(existing, `${config.marker}:${pubKey}`, pubReport, checks.needsNewComment(pub)),
+              core,
+              report: pubReport,
+            });
+            if (!publicWritten) failures.push('公開内容の通知コメントを書けません');
             if (!pub.ok) failures.push(`公開内容チェック: ${checks.groupHits(pub.hits).map((g) => g.rule).join(', ')}`);
 
             if (!checks.shouldSkipFormat(target, config)) {
               const fmt = checks.runFormatCheck(target.body, target.kind === 'issue' ? 'issue' : 'pr');
               const fmtReport = checks.formatReport('format', fmt, config);
-              await execute(checks.planUpsert(existing, `${config.marker}:format`, fmtReport, checks.needsNewComment(fmt)));
+              const formatWritten = await checks.executePlan({
+                execute,
+                plan: checks.planUpsert(existing, `${config.marker}:format`, fmtReport, checks.needsNewComment(fmt)),
+                core,
+                report: fmtReport,
+              });
+              if (!formatWritten) failures.push('書き方の通知コメントを書けません');
               if (!fmt.ok) failures.push(`書き方チェック: ${fmt.problems.length}件不足`);
             } else {
               // 対象外でも upsert は通す。対象になる前の指摘コメントが残り続けるのを防ぐため
               const skipped = `${config.marker}:format\n書き方チェック: 対象外（ボット・下書き・対象外ラベルのため検査していません）`;
-              await execute(checks.planUpsert(existing, `${config.marker}:format`, skipped, false));
+              const skipWritten = await checks.executePlan({
+                execute,
+                plan: checks.planUpsert(existing, `${config.marker}:format`, skipped, false),
+                core,
+                report: skipped,
+              });
+              if (!skipWritten) failures.push('対象外通知のコメントを書けません');
             }
 
             if (failures.length > 0) core.setFailed(failures.join(' / '));
