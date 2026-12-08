@@ -598,14 +598,30 @@ test("issue フォームの必須見出しは headings.json の別名とそろ�
   }
 });
 
-test("自分の検査結果コメントは再検査しない", () => {
+test("自分の検査結果コメントは再検査しないが、人の引用は検査する", () => {
   assert.equal(
-    caller.isOwnReportComment("<!-- text-checks:428 -->:public-body\n結果", config),
+    caller.isOwnReportComment(
+      "<!-- text-checks:428 -->:public-body\n結果",
+      config,
+      "github-actions[bot]",
+    ),
     true,
   );
   assert.equal(
-    caller.isOwnReportComment("<!-- text-checks:4280 -->:public-body\n別の目印", config),
+    caller.isOwnReportComment(
+      "<!-- text-checks:428 -->:public-body\n人が引用した結果",
+      config,
+      "someone",
+    ),
     false,
   );
-  assert.equal(caller.isOwnReportComment("普通のコメント", config), false);
+  assert.equal(
+    caller.isOwnReportComment(
+      "<!-- text-checks:4280 -->:public-body\n別の目印",
+      config,
+      "github-actions[bot]",
+    ),
+    false,
+  );
+  assert.equal(caller.isOwnReportComment("普通のコメント", config, "someone"), false);
 });

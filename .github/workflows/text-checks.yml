@@ -107,7 +107,7 @@ jobs:
             }
 
             if (target.kind === 'comment') {
-              if (checks.isOwnReportComment(target.body, config)) {
+              if (checks.isOwnReportComment(target.body, config, target.author)) {
                 core.info('検査結果のコメントなので、再検査しません。');
                 return;
               }

@@ -59,8 +59,11 @@ function buildChildEnv(baseEnv, extraFile) {
 
 // 結果のコメントを新しく作るか。違反がある時は必ず作る。
 // 注意だけの時は、ボットの長いコメントごとに通知が増えないよう、人のコメントだけに作る。
-function isOwnReportComment(body, config) {
-  return Boolean(config && (body || "").includes(`${config.marker}:`));
+function isOwnReportComment(body, config, author = null) {
+  if (!config || !(body || "").includes(`${config.marker}:`)) return false;
+  // 人が検査結果を引用しても再検査を止めない。目印だけで飛ばすと、引用の中に
+  // 違反を書いたコメントまで未検査になるため。
+  return author ? isBotActor(author, config) : true;
 }
 
 function needsNewComment(result, { author = null, config = null } = {}) {
