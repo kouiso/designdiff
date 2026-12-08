@@ -190,7 +190,7 @@ test("偶数個のバックスラッシュの後のコメント記号は後続�
 });
 
 test("番号付きの「変更」見出しは完全一致の別名として通す", () => {
-  for (const heading of ["## ② 変更", "## 1)変更", "## 1、変更"]) {
+  for (const heading of ["## ② 変更", "## 1)変更", "## 1、変更", "## 1 変更"]) {
     const pr = `## 対象 issue\n\nCloses #428\n\n## 背景\n\n直した。\n\n${heading}\n\n- 直した\n`;
     assert.deepEqual(caller.runFormatCheck(pr, "pr"), { ok: true, problems: [] });
   }
@@ -304,6 +304,15 @@ test("公開内容チェック: コロンを含む複数行 secret は YAML の�
   ]);
   const yamlKey = caller.runPublicCheck(join("api_key:", "\n", "artifact_v2_digest: sample"));
   assert.deepEqual(yamlKey.hits, []);
+});
+
+test("公開内容チェック: 引用符付き YAML の項目名は秘密値と取り違えず、引用符付き秘密値は止める", () => {
+  const yamlKey = caller.runPublicCheck(join("key:", "\n", '"python3.12:linux-x86_64": enabled'));
+  assert.deepEqual(yamlKey.hits, []);
+  const secret = caller.runPublicCheck(join("key:", "\n", '"abcdef0123456789:abcdef"'));
+  assert.deepEqual(secret.hits, [
+    { rule: "秘密の値(秘密の言葉のすぐ後ろの長い並び)", line: 1, count: 1 },
+  ]);
 });
 
 test("公開内容チェック: 本文が空なら OK（本体の終了コード 2）", () => {
