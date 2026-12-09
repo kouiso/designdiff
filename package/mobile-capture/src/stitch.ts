@@ -81,25 +81,6 @@ const BEST_EFFORT_BAND_ROWS = 32;
  */
 const ROW_AGREE_TOLERANCE = 8;
 
-// 同じ位置の根拠にする加重一致率の下限。画面下の大きなトーストは
-// 画面高の 2 割前後を覆うので、特徴のある行の 7 割が同じ位置に残って
-// いれば位置判定の根拠にする。
-const SAME_POSITION_MIN_UNCHANGED_ROW_RATIO = 0.7;
-
-// 余白や繰り返しの行だけでは位置の根拠にならない。画面内で何度も現れる
-// 行ほど重みを下げ、特徴のある行が画面の 2 割未満しか無いときは、同じ
-// 位置と断言せず撮影を続ける。
-const SAME_POSITION_MIN_DISTINCTIVE_ROW_RATIO = 0.2;
-
-// 同じ位置よりずらした位置のほうが特徴のある行を説明できるなら、実際に
-// 動いた可能性が高い。点滅や再描画の揺れで少し上下しても移動と見なさ
-// ないよう、1 割の差を要求する。
-const SAME_POSITION_SHIFT_EVIDENCE_MARGIN = 0.1;
-
-// ずらし量の採点に使う重なりの下限。浅い重なりは少数の行の偶然一致で
-// 1 や 0 に振れるので、画面の 3 割未満は位置の根拠にしない。
-const SAME_POSITION_MIN_ALIGNMENT_OVERLAP_RATIO = 0.3;
-
 function assertSameDimensions(frames: readonly RawImage[]): void {
   const [first] = frames;
   if (!first) return;
@@ -147,125 +128,6 @@ export function imagesNearlyIdentical(
   return true;
 }
 
-interface WeightedPositionEvidence {
-  samePositionScore: number;
-  bestShiftedScore: number;
-  distinctiveRowRatio: number;
-}
-
-/**
- * 行の縦ずれごとの一致度を、画面内で繰り返さない行ほど強く数えて返す。
- *
- * 一様な余白は動いても動かなくても同じ位置で一致するので、生の行一致率は
- * 位置の根拠にならない。逆に文字や図形を含む行は、実際に scroll した
- * 画面では同じ縦位置から外れ、正しいずらし量でだけ揃う。繰り返し回数で
- * 重み付けないと、余白が広い画面で「7割同じ」だけを根拠に移動した枠を
- * 捨ててしまう。
- */
-function weightedPositionEvidence(a: RawImage, b: RawImage): WeightedPositionEvidence {
-  const aHashes = rowHashes(a);
-  const bHashes = rowHashes(b);
-  // 固定ヘッダー/フッターは、本文が動いても同じ位置へ残る。位置判定の
-  // 証拠に入れると、固定帯の一致だけで実際に動いた枠を捨てる。結合時と
-  // 同じ帯の判定をここでも使い、本文だけで動きを見る。
-  const fixedBands = detectFixedBands([a, b]);
-  const bodyStart = fixedBands.headerHeight;
-  const bodyEnd = Math.max(bodyStart, a.height - fixedBands.footerHeight);
-  const bodyHeight = bodyEnd - bodyStart;
-  if (bodyHeight === 0) {
-    return { samePositionScore: 0, bestShiftedScore: 0, distinctiveRowRatio: 0 };
-  }
-
-  const aFrequency = new Map<number, number>();
-  for (let y = bodyStart; y < bodyEnd; y++) {
-    aFrequency.set(aHashes[y], (aFrequency.get(aHashes[y]) ?? 0) + 1);
-  }
-  const aWeights = new Float64Array(a.height);
-  let weightSum = 0;
-  for (let y = bodyStart; y < bodyEnd; y++) {
-    const weight = 1 / (aFrequency.get(aHashes[y]) ?? 1);
-    aWeights[y] = weight;
-    weightSum += weight;
-  }
-
-  const bRowsByHash = new Map<number, number[]>();
-  for (let y = 0; y < b.height; y++) {
-    const rows = bRowsByHash.get(bHashes[y]);
-    if (rows) rows.push(y);
-    else bRowsByHash.set(bHashes[y], [y]);
-  }
-
-  const minOverlap = Math.max(
-    1,
-    Math.floor(bodyHeight * SAME_POSITION_MIN_ALIGNMENT_OVERLAP_RATIO),
-  );
-  const minShift = -bodyHeight + minOverlap;
-  const maxShift = bodyHeight - minOverlap;
-  const shiftMatches = new Map<number, number>();
-  for (let aY = bodyStart; aY < bodyEnd; aY++) {
-    const weight = aWeights[aY];
-    for (const bY of bRowsByHash.get(aHashes[aY]) ?? []) {
-      const shift = bY - aY;
-      if (shift < minShift || shift > maxShift) continue;
-      shiftMatches.set(shift, (shiftMatches.get(shift) ?? 0) + weight);
-    }
-  }
-
-  // shift は b の行番号 - a の行番号。分母はその重なりで a 側に残る
-  // 特徴量なので、送り量が大きい候補ほど分母が小さくなる。浅い重なりは
-  // 少数行の偶然一致で振れるため、候補自体を画面高の 3 割以上に限る。
-  // 固定帯の点滅は正しい shift でも一致しないが、動いた本文は正しい
-  // shift でだけ揃うので、同じ位置との差で点滅と移動を分けられる。
-  const weightPrefix = new Float64Array(a.height + 1);
-  for (let y = 0; y < a.height; y++) weightPrefix[y + 1] = weightPrefix[y] + aWeights[y];
-  const scoreAt = (shift: number): number => {
-    const overlapStart = Math.max(bodyStart, shift < 0 ? -shift : 0);
-    const overlapEnd = Math.min(bodyEnd, shift > 0 ? a.height - shift : a.height);
-    const denominator = weightPrefix[overlapEnd] - weightPrefix[overlapStart];
-    if (denominator <= 0) return 0;
-    return (shiftMatches.get(shift) ?? 0) / denominator;
-  };
-
-  let bestShiftedScore = 0;
-  for (let shift = minShift; shift <= maxShift; shift++) {
-    if (shift === 0) continue;
-    bestShiftedScore = Math.max(bestShiftedScore, scoreAt(shift));
-  }
-
-  return {
-    samePositionScore: scoreAt(0),
-    bestShiftedScore,
-    distinctiveRowRatio: weightSum / bodyHeight,
-  };
-}
-
-/**
- * 2枚が同じ scroll 位置か。点滅する帯や時計で一部の行が変わっていても、
- * 特徴のある行が同じ縦位置に残っていれば同じ位置と見なす。
- *
- * 画面内で繰り返す余白だけを見ると、scroll 済みの画面でも同じ位置へ
- * 高い割合で一致する。そこで同じ位置へ残った一致と、縦にずらした時の
- * 一致を比べ、根拠が余白へ偏る画面では同じ位置と断言しない。根拠が
- * 足りない時に false を返すのは、撮影上限まで余分に進む副作用より、
- * 実際に動いた枠を捨てて末尾の内容を欠かす副作用のほうが重いため。
- */
-export function imagesAtSameScrollPosition(a: RawImage, b: RawImage): boolean {
-  if (a.width !== b.width || a.height !== b.height || a.data.length !== b.data.length) {
-    return false;
-  }
-  if (imagesNearlyIdentical(a, b)) return true;
-
-  const evidence = weightedPositionEvidence(a, b);
-  if (evidence.distinctiveRowRatio < SAME_POSITION_MIN_DISTINCTIVE_ROW_RATIO) return false;
-  if (
-    evidence.bestShiftedScore >=
-    evidence.samePositionScore + SAME_POSITION_SHIFT_EVIDENCE_MARGIN
-  ) {
-    return false;
-  }
-  return evidence.samePositionScore >= SAME_POSITION_MIN_UNCHANGED_ROW_RATIO;
-}
-
 export function imagesIdentical(a: RawImage, b: RawImage): boolean {
   if (a.width !== b.width || a.height !== b.height || a.data.length !== b.data.length) {
     return false;
@@ -282,33 +144,6 @@ function rowsEqual(a: RawImage, aY: number, b: RawImage, bY: number): boolean {
   const bStart = bY * stride;
   for (let i = 0; i < stride; i++) {
     if (a.data[aStart + i] !== b.data[bStart + i]) return false;
-  }
-  return true;
-}
-
-// 時計や通知アイコンは固定帯の中で少数の画素だけ変わる。行全体の完全一致を
-// 求めると system bar の途中で帯の判定が切れ、残りが本文へ混ざって縫い目を狂わせる。
-// 許すのは局所差分だけにする。画素値の小さな差まで無視すると、単調に変わる本文の
-// 行まで固定帯へ誤認するので、1画素でも違えば数える。
-const FIXED_BAND_MAX_DIFFERING_PIXEL_RATIO = 0.05;
-
-function rowsEqualWithinFixedBandNoise(a: RawImage, aY: number, b: RawImage, bY: number): boolean {
-  const stride = a.width * 4;
-  const aStart = aY * stride;
-  const bStart = bY * stride;
-  const maxDifferingPixels = Math.floor(a.width * FIXED_BAND_MAX_DIFFERING_PIXEL_RATIO);
-  let differingPixels = 0;
-  for (let x = 0; x < a.width; x += 1) {
-    const offset = x * 4;
-    if (
-      a.data[aStart + offset] === b.data[bStart + offset] &&
-      a.data[aStart + offset + 1] === b.data[bStart + offset + 1] &&
-      a.data[aStart + offset + 2] === b.data[bStart + offset + 2]
-    ) {
-      continue;
-    }
-    differingPixels += 1;
-    if (differingPixels > maxDifferingPixels) return false;
   }
   return true;
 }
@@ -389,7 +224,7 @@ export function detectFixedBands(frames: readonly RawImage[]): FixedBands {
   // 比べる行を引数で渡す。ループ内で関数を作って外側の変数を掴むと、
   // 掴んだ時点の値かどうかが読みで分からんようになる。
   const allFramesShareRow = (row: number): boolean =>
-    frames.every((frame) => rowsEqualWithinFixedBandNoise(frame, row, first, row));
+    frames.every((frame) => rowsEqual(frame, row, first, row));
 
   let headerHeight = 0;
   while (headerHeight < height && allFramesShareRow(headerHeight)) {
@@ -507,137 +342,6 @@ export function detectOverlap(
   };
 }
 
-const ROW_FEATURE_BINS = 4;
-const ROW_FEATURE_MATCH_TOLERANCE = 24;
-const ROW_FEATURE_TIE_TOLERANCE = 0.5;
-
-/** 行を横方向の区画ごとの RGB 平均へ畳む。alpha は固定なので位置合わせの情報に入れない。 */
-function rowFeatures(image: RawImage): number[][] {
-  const stride = image.width * 4;
-  const features: number[][] = [];
-  for (let y = 0; y < image.height; y += 1) {
-    const row: number[] = [];
-    for (let bin = 0; bin < ROW_FEATURE_BINS; bin += 1) {
-      const startX = Math.floor((bin * image.width) / ROW_FEATURE_BINS);
-      const endX = Math.floor(((bin + 1) * image.width) / ROW_FEATURE_BINS);
-      const sums = [0, 0, 0];
-      for (let x = startX; x < endX; x += 1) {
-        const offset = y * stride + x * 4;
-        sums[0] += image.data[offset];
-        sums[1] += image.data[offset + 1];
-        sums[2] += image.data[offset + 2];
-      }
-      const count = Math.max(1, endX - startX);
-      row.push(sums[0] / count, sums[1] / count, sums[2] / count);
-    }
-    features.push(row);
-  }
-  return features;
-}
-
-function featureDistance(a: readonly number[], b: readonly number[]): number {
-  // bin ごとに RGB 差の最大を取ってから bin を平均する。全次元を一括平均したり
-  // RGB を平均したりすると、1チャンネルだけ動く行で色差が薄まり、隣の行まで
-  // 同値扱いになってずれの票が本命の前後へ滲む。
-  let sum = 0;
-  for (let bin = 0; bin < ROW_FEATURE_BINS; bin += 1) {
-    const offset = bin * 3;
-    sum += Math.max(
-      Math.abs(a[offset] - b[offset]),
-      Math.abs(a[offset + 1] - b[offset + 1]),
-      Math.abs(a[offset + 2] - b[offset + 2]),
-    );
-  }
-  return sum / ROW_FEATURE_BINS;
-}
-
-/**
- * 本文の行を個別に前の画面へ照合し、最も多くの行が指す縦方向のずれを返す。
- *
- * 行平均で重なり全体を採点すると、ブラウザのツールバーやトーストのように
- * 縦位置へ乗る UI が浅い重なりを深い偶然一致へ埋めてしまう。行ごとの照合は
- * その UI 行だけを外れ値として捨てられる。繰り返しの行は候補全部へ票を割り、
- * 本物の移動量には固有な行の票が集中するようにする。
- */
-function collectShiftVotes(
-  previousFeatures: readonly (readonly number[])[],
-  nextFeatures: readonly (readonly number[])[],
-  headerHeight: number,
-  bodyHeight: number,
-  minOverlap: number,
-): Map<number, number> {
-  const votes = new Map<number, number>();
-
-  for (let nextRow = 0; nextRow < bodyHeight; nextRow += 1) {
-    const nextFeature = nextFeatures[headerHeight + nextRow];
-    const distances: number[] = [];
-    let bestDistance = Number.POSITIVE_INFINITY;
-    for (let previousRow = 0; previousRow < bodyHeight; previousRow += 1) {
-      const distance = featureDistance(previousFeatures[headerHeight + previousRow], nextFeature);
-      distances.push(distance);
-      if (distance < bestDistance) bestDistance = distance;
-    }
-    if (bestDistance > ROW_FEATURE_MATCH_TOLERANCE) continue;
-
-    const tieLimit = bestDistance + ROW_FEATURE_TIE_TOLERANCE;
-    const tiedRows: number[] = [];
-    for (let previousRow = 0; previousRow < bodyHeight; previousRow += 1) {
-      if (distances[previousRow] <= tieLimit) tiedRows.push(previousRow);
-    }
-    if (tiedRows.length === 0) continue;
-
-    // 同じ行が周期コンテンツの複数位置へ並ぶ時は、その1行では位置を決められない。
-    // 票を割って本命だけを増やさず、固有な行が集まったずれを勝たせる。
-    const quality = 1 - bestDistance / (ROW_FEATURE_MATCH_TOLERANCE * 2);
-    const weight = quality / tiedRows.length;
-    for (const previousRow of tiedRows) {
-      const shift = previousRow - nextRow;
-      if (shift < 0 || shift > bodyHeight - minOverlap) continue;
-      votes.set(shift, (votes.get(shift) ?? 0) + weight);
-    }
-  }
-
-  return votes;
-}
-
-function featureVotingOverlap(
-  previous: RawImage,
-  next: RawImage,
-  headerHeight: number,
-  bodyHeight: number,
-  minOverlap: number,
-): number | undefined {
-  const votes = collectShiftVotes(
-    rowFeatures(previous),
-    rowFeatures(next),
-    headerHeight,
-    bodyHeight,
-    minOverlap,
-  );
-
-  let bestShift: number | undefined;
-  let bestVotes = 0;
-  let runnerUpVotes = 0;
-  for (const [shift, count] of votes) {
-    if (count > bestVotes) {
-      runnerUpVotes = bestVotes;
-      bestVotes = count;
-      bestShift = shift;
-    } else if (count > runnerUpVotes) {
-      runnerUpVotes = count;
-    }
-  }
-  if (bestShift === undefined) return undefined;
-
-  // 小さい画面でも数行、通常の画面では本文の1.5%だけ裏付けが無い時は、
-  // 周期行の散らかった票を根拠にしない。周期コンテンツでは深い重なりにも
-  // 同じ帯の票が乗るので、次点を大きく離れた時だけ行照合を採用する。
-  // どちらも足りない時は従来の行平均へ落とす。
-  const minimumVotes = Math.max(3, bodyHeight * 0.015);
-  if (bestVotes < minimumVotes || bestVotes < runnerUpVotes * 1.5) return undefined;
-  return bodyHeight - bestShift;
-}
-
 function bestEffortOverlap(
   previous: RawImage,
   next: RawImage,
@@ -663,9 +367,6 @@ function bestEffortOverlap(
   // 行どうしの差がどれだけ大きくても寄与は 1 で頭打ちなので輝度差の和より
   // 頑健で、割合にするのは生の不一致数だと浅い重なりほど分子が小さくなって
   // 不一致が多いはずの候補が逆に勝つ (実機の末尾バウンスで実測) ため。
-  const votedOverlap = featureVotingOverlap(previous, next, headerHeight, bodyHeight, minOverlap);
-  if (votedOverlap !== undefined) return votedOverlap;
-
   const scores = new Float64Array(bodyHeight + 1);
   let bestScore = Number.POSITIVE_INFINITY;
   for (let overlap = minOverlap; overlap <= bodyHeight; overlap++) {
