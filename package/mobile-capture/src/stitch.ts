@@ -480,6 +480,137 @@ export function detectOverlap(
   };
 }
 
+const ROW_FEATURE_BINS = 4;
+const ROW_FEATURE_MATCH_TOLERANCE = 24;
+const ROW_FEATURE_TIE_TOLERANCE = 0.5;
+
+/** 行を横方向の区画ごとの RGB 平均へ畳む。alpha は固定なので位置合わせの情報に入れない。 */
+function rowFeatures(image: RawImage): number[][] {
+  const stride = image.width * 4;
+  const features: number[][] = [];
+  for (let y = 0; y < image.height; y += 1) {
+    const row: number[] = [];
+    for (let bin = 0; bin < ROW_FEATURE_BINS; bin += 1) {
+      const startX = Math.floor((bin * image.width) / ROW_FEATURE_BINS);
+      const endX = Math.floor(((bin + 1) * image.width) / ROW_FEATURE_BINS);
+      const sums = [0, 0, 0];
+      for (let x = startX; x < endX; x += 1) {
+        const offset = y * stride + x * 4;
+        sums[0] += image.data[offset];
+        sums[1] += image.data[offset + 1];
+        sums[2] += image.data[offset + 2];
+      }
+      const count = Math.max(1, endX - startX);
+      row.push(sums[0] / count, sums[1] / count, sums[2] / count);
+    }
+    features.push(row);
+  }
+  return features;
+}
+
+function featureDistance(a: readonly number[], b: readonly number[]): number {
+  // bin ごとに RGB 差の最大を取ってから bin を平均する。全次元を一括平均したり
+  // RGB を平均したりすると、1チャンネルだけ動く行で色差が薄まり、隣の行まで
+  // 同値扱いになってずれの票が本命の前後へ滲む。
+  let sum = 0;
+  for (let bin = 0; bin < ROW_FEATURE_BINS; bin += 1) {
+    const offset = bin * 3;
+    sum += Math.max(
+      Math.abs(a[offset] - b[offset]),
+      Math.abs(a[offset + 1] - b[offset + 1]),
+      Math.abs(a[offset + 2] - b[offset + 2]),
+    );
+  }
+  return sum / ROW_FEATURE_BINS;
+}
+
+/**
+ * 本文の行を個別に前の画面へ照合し、最も多くの行が指す縦方向のずれを返す。
+ *
+ * 行平均で重なり全体を採点すると、ブラウザのツールバーやトーストのように
+ * 縦位置へ乗る UI が浅い重なりを深い偶然一致へ埋めてしまう。行ごとの照合は
+ * その UI 行だけを外れ値として捨てられる。繰り返しの行は候補全部へ票を割り、
+ * 本物の移動量には固有な行の票が集中するようにする。
+ */
+function collectShiftVotes(
+  previousFeatures: readonly (readonly number[])[],
+  nextFeatures: readonly (readonly number[])[],
+  headerHeight: number,
+  bodyHeight: number,
+  minOverlap: number,
+): Map<number, number> {
+  const votes = new Map<number, number>();
+
+  for (let nextRow = 0; nextRow < bodyHeight; nextRow += 1) {
+    const nextFeature = nextFeatures[headerHeight + nextRow];
+    const distances: number[] = [];
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (let previousRow = 0; previousRow < bodyHeight; previousRow += 1) {
+      const distance = featureDistance(previousFeatures[headerHeight + previousRow], nextFeature);
+      distances.push(distance);
+      if (distance < bestDistance) bestDistance = distance;
+    }
+    if (bestDistance > ROW_FEATURE_MATCH_TOLERANCE) continue;
+
+    const tieLimit = bestDistance + ROW_FEATURE_TIE_TOLERANCE;
+    const tiedRows: number[] = [];
+    for (let previousRow = 0; previousRow < bodyHeight; previousRow += 1) {
+      if (distances[previousRow] <= tieLimit) tiedRows.push(previousRow);
+    }
+    if (tiedRows.length === 0) continue;
+
+    // 同じ行が周期コンテンツの複数位置へ並ぶ時は、その1行では位置を決められない。
+    // 票を割って本命だけを増やさず、固有な行が集まったずれを勝たせる。
+    const quality = 1 - bestDistance / (ROW_FEATURE_MATCH_TOLERANCE * 2);
+    const weight = quality / tiedRows.length;
+    for (const previousRow of tiedRows) {
+      const shift = previousRow - nextRow;
+      if (shift < 0 || shift > bodyHeight - minOverlap) continue;
+      votes.set(shift, (votes.get(shift) ?? 0) + weight);
+    }
+  }
+
+  return votes;
+}
+
+function featureVotingOverlap(
+  previous: RawImage,
+  next: RawImage,
+  headerHeight: number,
+  bodyHeight: number,
+  minOverlap: number,
+): number | undefined {
+  const votes = collectShiftVotes(
+    rowFeatures(previous),
+    rowFeatures(next),
+    headerHeight,
+    bodyHeight,
+    minOverlap,
+  );
+
+  let bestShift: number | undefined;
+  let bestVotes = 0;
+  let runnerUpVotes = 0;
+  for (const [shift, count] of votes) {
+    if (count > bestVotes) {
+      runnerUpVotes = bestVotes;
+      bestVotes = count;
+      bestShift = shift;
+    } else if (count > runnerUpVotes) {
+      runnerUpVotes = count;
+    }
+  }
+  if (bestShift === undefined) return undefined;
+
+  // 小さい画面でも数行、通常の画面では本文の1.5%だけ裏付けが無い時は、
+  // 周期行の散らかった票を根拠にしない。周期コンテンツでは深い重なりにも
+  // 同じ帯の票が乗るので、次点を大きく離れた時だけ行照合を採用する。
+  // どちらも足りない時は従来の行平均へ落とす。
+  const minimumVotes = Math.max(3, bodyHeight * 0.015);
+  if (bestVotes < minimumVotes || bestVotes < runnerUpVotes * 1.5) return undefined;
+  return bodyHeight - bestShift;
+}
+
 function bestEffortOverlap(
   previous: RawImage,
   next: RawImage,
@@ -505,6 +636,9 @@ function bestEffortOverlap(
   // 行どうしの差がどれだけ大きくても寄与は 1 で頭打ちなので輝度差の和より
   // 頑健で、割合にするのは生の不一致数だと浅い重なりほど分子が小さくなって
   // 不一致が多いはずの候補が逆に勝つ (実機の末尾バウンスで実測) ため。
+  const votedOverlap = featureVotingOverlap(previous, next, headerHeight, bodyHeight, minOverlap);
+  if (votedOverlap !== undefined) return votedOverlap;
+
   const scores = new Float64Array(bodyHeight + 1);
   let bestScore = Number.POSITIVE_INFINITY;
   for (let overlap = minOverlap; overlap <= bodyHeight; overlap++) {

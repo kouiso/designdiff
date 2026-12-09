@@ -283,6 +283,43 @@ describe("detectOverlap", () => {
     expect(result).toEqual({ overlap: 35, method: "best-effort" });
   });
 
+  it("ブラウザの UI に浅い重なりが埋もれても、本文の行の一致から重なりを拾う", () => {
+    // Android Chrome は上のツールバーがスクロール量を食い、浅い重なりでは
+    // 本文の行が少数しか残らん。行平均の近似だとツールバーどうしの一致に
+    // 負けて重なりすぎの位置を選ぶので、本文の行が個別に指す位置を使う。
+    const viewportRows = 160;
+    const chromeRows = 48;
+    const period = 40;
+    let seed = 1;
+    const random = () => {
+      seed = (seed * 1103515245 + 12345) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const pageRows = Array.from({ length: 400 }, (_, index) => {
+      const dark = index % period >= period / 2;
+      const warm = Math.floor(index / period) % 2 === 0;
+      const base = dark ? [17, 17, 17] : warm ? [238, 51, 51] : [51, 238, 51];
+      const wobble = Math.floor(random() * 65) - 32;
+      const [r, g, b] = base.map((channel) => Math.max(0, Math.min(255, channel + wobble)));
+      return ((r << 16) | (g << 8) | b) >>> 0;
+    });
+    const capture = (start: number) => {
+      const rows = pageRows.slice(start, start + viewportRows);
+      for (let y = 0; y < chromeRows; y += 1) {
+        rows[y] = (0xfafafa + ((start + y) % 3)) >>> 0;
+      }
+      return imageFromRows(rows);
+    };
+
+    const result = detectOverlap(capture(0), capture(80), {
+      headerHeight: 0,
+      footerHeight: 0,
+      expectedOverlap: 64,
+    });
+
+    expect(result.overlap).toBe(80);
+  });
+
   it("keeps a repeated exact match at half the expected overlap or deeper as exact", () => {
     // 前の画面の別の位置にも現れる並びでも、見込みの半分 (=10) 以上なら
     // 従来どおり exact で採る。浅い一致だけを確かめる境界をここで固定する。
