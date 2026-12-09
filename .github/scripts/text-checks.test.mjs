@@ -1034,4 +1034,9 @@ test("upstream の HTML と同名小見出しの回帰を写しでも防ぐ", ()
     "## 概要\n書いた\n\n## 変更内容\n直した\n\n## 関連Issue\n" +
     "- 例\n  <pre>\n  abc\n\n  ```html\n  a ``` b\n  </pre>\n\n  Refs #428\n";
   assert.deepEqual(caller.runFormatCheck(listPreFence, "pr"), { ok: true, problems: [] });
+
+  const detailsInsidePre =
+    "## 概要\n書いた\n\n## 変更内容\n直した\n\n## 関連Issue\n" +
+    "- 例\n  <pre>\n  abc\n\n  ```html\n  a ``` b\n  <details>\n  ```\n  </pre>\n\n  Refs #428\n";
+  assert.deepEqual(caller.runFormatCheck(detailsInsidePre, "pr"), { ok: true, problems: [] });
 });

@@ -781,13 +781,20 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
                 pre_started_html_block = False
                 pre_start = i
                 pre_close_line = False
-        if pre_html_block and PRE_CLOSE_TAG.match(text, i):
+        pre_close_match = PRE_CLOSE_TAG.match(text, i) if pre_html_block else None
+        if pre_close_match:
             # pre は空行では終わらず、閉じタグを含む行の終わりで HTML ブロックが終わる。
+            # 内側で開いた details は HTML パーサが pre の閉じタグで implicit に閉じるので、
+            # 後ろの本文まで details の中身として隠さない。
+            while details_stack and details_stack[-1][1] == pre_start:
+                hidden, _owner = details_stack.pop()
+                if hidden:
+                    details_depth = max(0, details_depth - 1)
             pre_close_line = True
         details_close = DETAILS_CLOSE_TAG.match(text, i)
         if details_close and backslashes % 2 == 0 and not angle_link_destination(text, i):
             if details_stack:
-                hidden = details_stack.pop()
+                hidden, _owner = details_stack.pop()
                 if hidden:
                     details_depth = max(0, details_depth - 1)
             else:
@@ -803,7 +810,8 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
             tag_text = text[i:details_open_end_pos]
             if not tag_text.rstrip().endswith("/>"):
                 hidden = "open" not in html_attributes(tag_text)
-                details_stack.append(hidden)
+                details_owner = pre_start if pre_html_block and not pre_close_line else None
+                details_stack.append((hidden, details_owner))
                 if hidden:
                     details_depth += 1
             out.append("\n" * tag_text.count("\n"))
@@ -822,7 +830,7 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
                 # summary だけは閉じた自分の details からは見える。ただし外側の details が
                 # 閉じている時は、その中の入れ子 details の summary まで見えない。
                 if details_stack:
-                    hidden_outside = details_depth - (1 if details_stack[-1] else 0)
+                    hidden_outside = details_depth - (1 if details_stack[-1][0] else 0)
                 else:
                     hidden_outside = details_depth
                 summary_visible = hidden_outside == 0
