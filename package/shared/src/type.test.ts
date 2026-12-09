@@ -78,6 +78,168 @@ describe("computeVerdict", () => {
     expect(result.rationale).toContain("weakest region region-1");
   });
 
+  it("Figma node 行の位置残差が閾値を超える場合は pass 条件でも fail を返す", () => {
+    const result = computeVerdict({
+      alignment: {
+        ...alignment,
+        regionResiduals: [{ regionId: "hero", residual: 0.151 }],
+      },
+      regionScores: [
+        createRegionScore({
+          regionId: "hero",
+          figmaNodeId: "hero",
+          structure: 0.99,
+          color: 1,
+        }),
+      ],
+      issues: [],
+    });
+
+    expect(result.verdict).toBe("fail");
+    expect(result.rationale).toContain("positional residual");
+    expect(result.rationale).toContain("hero");
+    expect(result.rationale).toContain("0.151");
+    expect(result.rationale).toContain("0.150");
+  });
+
+  it("位置残差が閾値ちょうどなら fail にしない", () => {
+    const result = computeVerdict({
+      alignment: {
+        ...alignment,
+        regionResiduals: [{ regionId: "hero", residual: 0.15 }],
+      },
+      regionScores: [
+        createRegionScore({
+          regionId: "hero",
+          figmaNodeId: "hero",
+          structure: 0.99,
+          color: 1,
+        }),
+      ],
+      issues: [],
+    });
+
+    expect(result.verdict).toBe("pass");
+  });
+
+  it("rasterization tolerance で証明済みの残差は合否へ入れず、strict では残す", () => {
+    const regionScores = [
+      createRegionScore({
+        regionId: "hero",
+        figmaNodeId: "hero",
+        structure: 0.99,
+        color: 1,
+        sameTokenRasterization: {
+          classification: "same-token-rasterization",
+          changedPixelCount: 20,
+          backgroundHex: "#ffffff",
+          foregroundHex: "#000000",
+          inkCoverageDelta: 0,
+          inkLimit: 0.1,
+        },
+      }),
+    ];
+    const report = {
+      alignment: {
+        ...alignment,
+        regionResiduals: [{ regionId: "hero", residual: 0.9 }],
+      },
+      regionScores,
+      issues: [],
+    };
+
+    expect(computeVerdict(report, true).verdict).toBe("pass");
+    expect(computeVerdict(report, false).verdict).toBe("fail");
+  });
+
+  it("説明済みの node 行だけなら root の残差を復活させない", () => {
+    const sameTokenRasterization = {
+      classification: "same-token-rasterization" as const,
+      changedPixelCount: 20,
+      backgroundHex: "#ffffff",
+      foregroundHex: "#000000",
+      inkCoverageDelta: 0,
+      inkLimit: 0.1,
+    };
+    const report = {
+      alignment: {
+        ...alignment,
+        regionResiduals: [
+          { regionId: "hero", residual: 0.9 },
+          { regionId: "whole-frame", residual: 0.9 },
+        ],
+      },
+      regionScores: [
+        createRegionScore({
+          regionId: "hero",
+          figmaNodeId: "hero",
+          structure: 0.99,
+          color: 1,
+          sameTokenRasterization,
+        }),
+        createRegionScore({
+          regionId: "whole-frame",
+          scope: "root",
+          structure: 0.99,
+          color: 1,
+        }),
+      ],
+      issues: [],
+    };
+
+    expect(computeVerdict(report, true).verdict).toBe("pass");
+    expect(computeVerdict(report, false).verdict).toBe("fail");
+  });
+
+  it("Figma node 行が無い比較では whole-frame の位置残差で fail を返す", () => {
+    const result = computeVerdict({
+      alignment: {
+        ...alignment,
+        regionResiduals: [{ regionId: "whole-frame", residual: 0.2 }],
+      },
+      regionScores: [
+        createRegionScore({
+          regionId: "whole-frame",
+          scope: "root",
+          structure: 0.99,
+          color: 1,
+        }),
+      ],
+      issues: [],
+    });
+
+    expect(result.verdict).toBe("fail");
+    expect(result.rationale).toContain("whole-frame");
+  });
+
+  it("差分クラスタ行の高い位置残差だけでは fail にしない", () => {
+    const result = computeVerdict({
+      alignment: {
+        ...alignment,
+        regionResiduals: [
+          { regionId: "diff-cluster-0-0-10-10", residual: 0.9 },
+          { regionId: "whole-frame", residual: 0 },
+        ],
+      },
+      regionScores: [
+        createRegionScore({
+          regionId: "diff-cluster-0-0-10-10",
+          structure: 0.99,
+          color: 1,
+        }),
+        createRegionScore({
+          regionId: "whole-frame",
+          scope: "root",
+          structure: 0.99,
+          color: 1,
+        }),
+      ],
+      issues: [],
+    });
+
+    expect(result.verdict).toBe("pass");
+  });
+
   it("5 region の weighted structure が fail 閾値を下回る場合は fail を返す", () => {
     const result = computeVerdict({
       alignment,

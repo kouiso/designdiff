@@ -34,6 +34,8 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ### Changed
 
+- `compare_design` now fails when a scoring region still has more than 15% positional residual after global alignment (#438). Figma-node rows are used preferentially, image-only comparisons fall back to `whole-frame`, diff-cluster rows are excluded because their bounds are derived from differing pixels, and residuals already explained by `localAlignment` or active rasterization-tolerance proofs do not fail. Uniform generated drifts keep their existing contract: 1px passes after alignment, while 2px fails through the critical global-shift issue.
+
 - Desktop live diff no longer pays for per-axis scale detection it never reads (#448). The live path passes `measureScale: false` through the desktop comparison stack to `resolveAlignment`; skipped runs report both `scaleStatus` axes as `unmeasured`, while translation, aligned pixels, and verdicts stay unchanged. Comparison pages and MCP measurements still detect scale by default.
 
 - Zod を 4.6.6 に更新し、5 ワークスペースのスキーマ依存を統一。
