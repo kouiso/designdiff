@@ -150,6 +150,43 @@ describe("collectScrollFrames 撮り始める前に上端へ戻す", () => {
     expect(collected.frames[0].data[0]).toBe(12);
   });
 
+  it("点滅する帯が写っていても、上端で位置が変わっていなければ戻しを打ち切る", async () => {
+    const base = createFakeDriver({ strip: longStrip(30), scrollRows: 6 });
+    let captureCount = 0;
+    const driver = {
+      scroll: base.scroll,
+      captureFrame: vi.fn(async () => {
+        const frame = await base.captureFrame();
+        captureCount += 1;
+        // 画面の下 20% を塞ぐトーストを再現する。位置ではなく表示色だけが変わるので、
+        // 同じ scroll 位置のままでも行単位の一致率は既定の 5% を超えて崩れる。
+        for (const y of [HEIGHT - 2, HEIGHT - 1]) {
+          for (let x = 0; x < WIDTH; x++) {
+            frame.data[(y * WIDTH + x) * 4] = captureCount % 2 === 0 ? 250 : 120;
+          }
+        }
+        return frame;
+      }),
+    };
+
+    const collected = await collectScrollFrames(driver, { settleMs: 0 });
+
+    expect(collected.startedAtTop).toBe(true);
+    const rewindCalls = base.scroll.mock.calls.filter(([options]) => options.distancePx < 0);
+    expect(rewindCalls).toHaveLength(1);
+    expect(collected.frames.length).toBeGreaterThan(1);
+  });
+
+  it("下端までの残りが浅くても、動いた分は撮ってから止まる", async () => {
+    const driver = createFakeDriver({ strip: longStrip(30), scrollRows: 6, initialOffset: 19 });
+
+    const collected = await collectScrollFrames(driver, { settleMs: 0, rewindToTop: false });
+
+    expect(collected.reachedBottom).toBe(true);
+    expect(collected.frames.length).toBeGreaterThanOrEqual(2);
+    expect(collected.frames[1].data[0]).toBe(20);
+  });
+
   it("戻し切れんかったら、その旨を残す", async () => {
     // 送り量より戻り量が小さいと、上限まで戻しても先頭に着かん画面を再現する。
     const driver = createFakeDriver({ strip: longStrip(400), scrollRows: 6, initialOffset: 390 });

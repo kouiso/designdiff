@@ -81,6 +81,11 @@ const BEST_EFFORT_BAND_ROWS = 32;
  */
 const ROW_AGREE_TOLERANCE = 8;
 
+// 固定位置で描画が変わる帯をどれくらい許すか。下端の大きなトーストは
+// 画面高の 2 割前後を覆うので、未変化の行が 7 割残っていれば位置判定の
+// 根拠にする。これを超えて画面全体が変わる物は、同じ位置と断言しない。
+const SAME_POSITION_MIN_UNCHANGED_ROW_RATIO = 0.7;
+
 function assertSameDimensions(frames: readonly RawImage[]): void {
   const [first] = frames;
   if (!first) return;
@@ -126,6 +131,29 @@ export function imagesNearlyIdentical(
     if (changedRows > allowedChangedRows) return false;
   }
   return true;
+}
+
+/**
+ * 2枚が同じ scroll 位置か。点滅する帯や時計で一部の行が変わっていても、
+ * それ以外の行が同じ縦位置に残っていれば同じ位置と見なす。
+ *
+ * 行一致の割合だけで見ると、画面下の大きなトーストが点滅しただけで
+ * 「動いた」と誤判定し、端末の上端で何度も余分に swipe してしまう。
+ * かといって変わった行を大きく許すだけだと、浅い残り送りを下端と
+ * 取り違える。scroll で動いた画面では同じ縦位置の行は広く入れ替わるので、
+ * 同じ行番号で保たれている行の割合を根拠にする。
+ */
+export function imagesAtSameScrollPosition(a: RawImage, b: RawImage): boolean {
+  if (a.width !== b.width || a.height !== b.height || a.data.length !== b.data.length) {
+    return false;
+  }
+  if (imagesNearlyIdentical(a, b)) return true;
+
+  let unchangedRows = 0;
+  for (let y = 0; y < a.height; y++) {
+    if (rowsEqual(a, y, b, y)) unchangedRows++;
+  }
+  return unchangedRows / a.height >= SAME_POSITION_MIN_UNCHANGED_ROW_RATIO;
 }
 
 export function imagesIdentical(a: RawImage, b: RawImage): boolean {
