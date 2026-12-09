@@ -959,13 +959,11 @@ test("upstream の HTML と同名小見出しの回帰を写しでも防ぐ", ()
   assert.deepEqual(caller.runFormatCheck(summary, "pr"), { ok: true, problems: [] });
 
   const pre =
-    "## 概要\n書いた\n\n## 変更内容\n<pre>\n```\nexample\n</pre>\n" +
-    "## 関連Issue\nRefs #428\n";
+    "## 概要\n書いた\n\n## 変更内容\n<pre>\n```\nexample\n</pre>\n" + "## 関連Issue\nRefs #428\n";
   assert.deepEqual(caller.runFormatCheck(pre, "pr"), { ok: true, problems: [] });
 
   const fencedPre =
-    "## 概要\n書いた\n\n## 変更内容\n```html\n<pre>\n```\n" +
-    "## 関連Issue\nRefs #428\n";
+    "## 概要\n書いた\n\n## 変更内容\n```html\n<pre>\n```\n" + "## 関連Issue\nRefs #428\n";
   assert.deepEqual(caller.runFormatCheck(fencedPre, "pr"), { ok: true, problems: [] });
 
   const nestedClosed =
