@@ -4,7 +4,7 @@
   "repo": "kouiso/brain",
   "issue": 110,
   "branch": "devin/text-checks-誤検知修正",
-  "commit": "f65c2071507eb6e11b2ac33e975b26d7c1924f31",
+  "commit": "ad626995f10029381765040512dfbcff33706fd0",
   "files": [
     {
       "path": ".github/scripts/text-check/example/README.md",
