@@ -884,6 +884,25 @@ describe("輪郭の少ない画面での倍率の検出", { timeout: 60_000 }, (
     };
   }
 
+  it("輪郭の位置が足りない軸は、倍率らしき山があっても測れなかったと返すこと", () => {
+    const scene: Scene = {
+      width: 192,
+      height: 300,
+      rects: [
+        { x: 20, y: 30, w: 50, h: 40, rgb: [220, 60, 40] },
+        { x: 110, y: 150, w: 45, h: 50, rgb: [60, 80, 230] },
+      ],
+      background: WHITE,
+    };
+    const design = renderScene(IDENTITY_TRANSFORM, scene);
+    const screenshot = renderScene({ sx: 1.1, sy: 1.1, ox: 0, oy: 0 }, scene);
+
+    const { alignment } = resolveAlignment(design, screenshot, 192, 300);
+
+    expect(alignment.scale).toEqual({ x: 1, y: 1 });
+    expect(alignment.scaleStatus).toEqual({ x: "unmeasured", y: "unmeasured" });
+  });
+
   it("矩形6枚の画面では、検出した倍率は 0.01 に収まり、足りない軸は測れなかったと返すこと", () => {
     let detectedAxes = 0;
     for (const { seed, scale } of SPARSE_CASES) {
