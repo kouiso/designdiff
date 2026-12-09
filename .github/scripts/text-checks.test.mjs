@@ -577,6 +577,14 @@ test("workflow の権限は issue コメントの upsert に必要な最小限�
   assert.doesNotMatch(permissions[1], /pull-requests:/);
 });
 
+test("workflow は既定ブランチの検査ファイルだけを資格情報なしで取り出す", () => {
+  assert.match(WORKFLOW, /actions\/checkout@[0-9a-f]{40} # v/);
+  assert.ok(WORKFLOW.includes("ref: $" + "{{ github.event.repository.default_branch }"));
+  assert.ok(WORKFLOW.includes("persist-credentials: false"));
+  assert.ok(!WORKFLOW.includes("github.event.pull_request.head.sha"));
+  assert.ok(!WORKFLOW.includes("github.event.pull_request.head.ref"));
+});
+
 test("workflow の起動条件: issue のラベルの付け外しと PR の下書き化・下書き解除で動く", () => {
   assert.match(WORKFLOW, /issues:\n\s+types: \[[^\]]*\blabeled\b[^\]]*\bunlabeled\b[^\]]*\]/);
   assert.match(WORKFLOW, /pull_request_target:\n\s+types: \[[^\]]*\bconverted_to_draft\b[^\]]*\]/);
