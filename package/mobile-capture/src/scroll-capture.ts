@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import { resolveCaptureOutputPath } from "./path.js";
 import {
   detectFixedBands,
-  imagesNearlyIdentical,
+  imagesAtSameScrollPosition,
   stitchScrollFrames,
   type RawImage,
 } from "./stitch.js";
@@ -114,7 +114,7 @@ export async function collectScrollFrames(
       await delay(settleMs);
       const rewound = await driver.captureFrame();
       assertSameSize(firstFrame, rewound);
-      const unchanged = imagesNearlyIdentical(rewound, firstFrame);
+      const unchanged = imagesAtSameScrollPosition(rewound, firstFrame);
       firstFrame = rewound;
       if (unchanged) {
         startedAtTop = true;
@@ -138,7 +138,7 @@ export async function collectScrollFrames(
     await delay(settleMs);
     const frame = await driver.captureFrame();
     assertSameSize(firstFrame, frame);
-    if (imagesNearlyIdentical(frame, frames[frames.length - 1])) {
+    if (imagesAtSameScrollPosition(frame, frames[frames.length - 1])) {
       reachedBottom = true;
       if (frames.length === 1) {
         didNotScroll = true;
@@ -178,6 +178,8 @@ export interface ScrollCaptureOutcome {
   viewportHeight: number;
   fixedHeaderHeight: number;
   fixedFooterHeight: number;
+  /** 各隣接ペアで捨てた重なり行数。実送り量が指令からずれた端末での切り分けに使う。 */
+  overlaps: number[];
   reachedBottom: boolean;
   truncatedAtCaptureLimit: boolean;
   /** 1回送っても画面が変わらんかったか。1画面ぶんしか撮れとらんことを意味する。 */
@@ -283,6 +285,7 @@ export async function captureDeviceScrollScreenshot(
     viewportHeight: viewport.height,
     fixedHeaderHeight: stitched.headerHeight,
     fixedFooterHeight: stitched.footerHeight,
+    overlaps: stitched.overlaps,
     reachedBottom: collected.reachedBottom,
     truncatedAtCaptureLimit: collected.truncatedAtCaptureLimit,
     didNotScroll: collected.didNotScroll,

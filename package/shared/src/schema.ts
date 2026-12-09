@@ -606,6 +606,8 @@ export const ScrollCaptureReportSchema = z.object({
   /** 全フレームで固定だった帯。繋いだ画像には1回だけ入っている。 */
   fixedHeaderHeight: z.number().int().nonnegative(),
   fixedFooterHeight: z.number().int().nonnegative(),
+  /** 各隣接ペアで捨てた重なり行数。fling で実送り量が指令からずれた時の切り分けに使う。 */
+  overlaps: z.array(z.number().int().nonnegative()),
   reachedBottom: z.boolean(),
   /** 撮影上限で打ち切ったか。true のとき繋いだ画像はコンテンツの途中まで。 */
   truncatedAtCaptureLimit: z.boolean(),

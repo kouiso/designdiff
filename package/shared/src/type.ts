@@ -459,6 +459,11 @@ export const effectiveRegionColor = (score: RegionScore, honorSameToken = false)
  */
 export const UNIMPLEMENTED_LAYOUT_SCORE = 0;
 
+// pass 期待の Gate1 実測では root 残差が最大 0.11938、局所 drift では section
+// 残差が最小 0.547 だった。ラスタライズ差を通さず、説明できない大きな位置差を
+// 落とす境界として 0.15 を置く。超えたときだけ fail にし、境界値は fail にしない。
+export const POSITION_RESIDUAL_FAIL_THRESHOLD = 0.15;
+
 /**
  * 1軸の倍率をどう決めたか。
  *
@@ -511,9 +516,9 @@ export interface Alignment {
   // 設計を動かして空いた縁の帯 (平行移動で説明済みの差) を数えない。
   // 測れる画素が無い行は載せない。
   // regionScores[].localAlignment とは併存させる。localAlignment は ±3px の
-  // 局所探索で救済できたかの診断で、合否 (effectiveStructure / effectiveColor) が
-  // 読む。こちらは全体の位置合わせが各領域でどれだけ説明できたかの計測で、
-  // 合否には使わない (合否へ入れる作業は別の課題)。
+  // 局所探索で救済できたかの診断で、effectiveStructure / effectiveColor が読む。
+  // こちらは全体の位置合わせが各領域でどれだけ説明できたかの計測で、
+  // 閾値を超えた行は computeVerdict が fail にする。
   regionResiduals?: { regionId: string; residual: number }[];
 }
 
@@ -575,6 +580,67 @@ const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 export const selectScoringRegions = (regionScores: RegionScore[]): RegionScore[] => {
   const sections = regionScores.filter((score) => score.scope !== "root");
   return sections.length > 0 ? sections : regionScores;
+};
+
+// 残差は画素の不一致率で、位置ずれだけを直接区別しない。既に許容・証明済みの
+// 行へ raw 残差を適用すると、rasterization tolerance の契約を打ち消してしまう。
+const hasExplainedPositionResidual = (score: RegionScore, honorSameToken: boolean): boolean => {
+  if (score.localAlignment !== undefined) {
+    return true;
+  }
+  return (
+    honorSameToken &&
+    (score.sameTokenRasterization !== undefined ||
+      score.textReflow !== undefined ||
+      score.textureResampling !== undefined ||
+      score.edgeStraddle !== undefined ||
+      score.localDisplacement?.alignedTokenMatch === true ||
+      isDiffClusterCoverageComplete(score))
+  );
+};
+
+const selectPositionResidualRows = (
+  report: Omit<DiffReport, "aggregateVerdict" | "rationale">,
+  honorSameToken: boolean,
+): { regionId: string; residual: number }[] => {
+  const residualByRegionId = new Map(
+    report.alignment.regionResiduals?.map((row) => [row.regionId, row.residual]) ?? [],
+  );
+  const measuredNodeRows = report.regionScores
+    .filter(
+      (score) =>
+        score.scope !== "root" &&
+        score.figmaNodeId !== undefined &&
+        !hasExplainedPositionResidual(score, honorSameToken),
+    )
+    .map((score) => ({
+      regionId: score.regionId,
+      residual: residualByRegionId.get(score.regionId),
+    }))
+    .filter((row): row is { regionId: string; residual: number } => row.residual !== undefined);
+  if (measuredNodeRows.length > 0) {
+    return measuredNodeRows;
+  }
+
+  // root は子の行と同じ画素を重ねて数える。説明済みの行だけで構成される比較で
+  // root へ逃げると、子で外したはずの残差を二重に復活させる。
+  const nonRootRows = report.regionScores.filter((score) => score.scope !== "root");
+  // 残差の行が無い node は、全面マスクや画面外で測っていない。測っていない行を
+  // 未説明に数えると、救済済みの差だけの比較でも root の残差を復活させる。
+  const hasUnexplainedNonRootRow = nonRootRows.some(
+    (score) =>
+      residualByRegionId.has(score.regionId) &&
+      !hasExplainedPositionResidual(score, honorSameToken),
+  );
+  if (nonRootRows.length > 0 && !hasUnexplainedNonRootRow) {
+    return [];
+  }
+
+  const rootRow = report.regionScores.find((score) => score.scope === "root");
+  const rootResidual = rootRow ? residualByRegionId.get(rootRow.regionId) : undefined;
+  return rootRow && rootResidual !== undefined
+    ? [{ regionId: rootRow.regionId, residual: rootResidual }]
+    : [];
 };
 
 const normalizeWeightedAggregate = (
@@ -676,6 +742,23 @@ export const computeVerdict = (
     return {
       verdict: "fail",
       rationale: `critical severity issue detected${worstRegionEvidenceSuffix}${textureRationaleSuffix}${glyphEdgeRationaleSuffix}`,
+      weightedAggregate,
+    };
+  }
+
+  const worstPositionalResidual = selectPositionResidualRows(report, honorSameToken).reduce<
+    { regionId: string; residual: number } | undefined
+  >(
+    (worst, row) => (worst === undefined || row.residual > worst.residual ? row : worst),
+    undefined,
+  );
+  if (
+    worstPositionalResidual !== undefined &&
+    worstPositionalResidual.residual > POSITION_RESIDUAL_FAIL_THRESHOLD
+  ) {
+    return {
+      verdict: "fail",
+      rationale: `positional residual ${worstPositionalResidual.residual.toFixed(3)} in region ${worstPositionalResidual.regionId} exceeds threshold ${POSITION_RESIDUAL_FAIL_THRESHOLD.toFixed(3)}${worstRegionEvidenceSuffix}${textureRationaleSuffix}${glyphEdgeRationaleSuffix}`,
       weightedAggregate,
     };
   }
