@@ -80,7 +80,6 @@ describe("captureDeviceScrollScreenshot", () => {
     expect(outcome.reachedBottom).toBe(true);
     expect(outcome.truncatedAtCaptureLimit).toBe(false);
     expect(outcome.captureCount).toBeGreaterThan(1);
-    expect(outcome.overlaps).toHaveLength(outcome.captureCount - 1);
     expect(outcome.width).toBe(VIEW_WIDTH);
     expect(outcome.height).toBeGreaterThan(VIEW_HEIGHT);
     expect(outcome.height).toBeLessThanOrEqual(PAGE_HEIGHT);

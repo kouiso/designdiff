@@ -356,34 +356,11 @@ await adb([
   "shell",
   "am",
   "start",
-  "-p",
-  "com.android.chrome",
   "-a",
   "android.intent.action.VIEW",
   "-d",
   pageUrl,
 ]);
-
-// X07 の失敗が「結合」なのか「Chrome が前面から退いた環境要因」なのかを
-// 分ける。swipe probe が launcher の app drawer を開いたまま残る個体では、
-// 縞の描画後に Chrome だけが落ちると撮影対象が launcher へ戻る。
-const readChromeFocus = async () => {
-  const [{ stdout: windowDump }, pidResult] = await Promise.all([
-    adb(["-s", scrollDevice.serial, "shell", "dumpsys", "window"]),
-    adb(["-s", scrollDevice.serial, "shell", "pidof", "com.android.chrome"]).catch((error) => ({
-      stdout: "",
-      stderr: error instanceof Error ? error.message : String(error),
-    })),
-  ]);
-  const focusLine = windowDump
-    .split(/\r?\n/)
-    .find((line) => line.includes("mCurrentFocus="))
-    ?.trim();
-  return {
-    focus: focusLine ?? null,
-    chromePid: String(pidResult.stdout ?? "").trim() || null,
-  };
-};
 // ブラウザ描画待ち。低速エミュレータでは固定時間待ちだとページ未描画のまま
 // scroll が走って1枚しか撮れないので、縞模様の彩色画素が出るまで待つ。
 // 判定は画面サイズ非依存の比率 + 既知 fixture 色で行う
@@ -440,22 +417,18 @@ if (!scrollGate.proceed) {
 // captureDir は X05 など他の撮影も共有する。辞書順の末尾を X07 の結合画像と
 // 決め打ちしないよう、撮影前の一覧を控えて差分から新規ファイルを特定する。
 const shotsBeforeScroll = new Set(await readdir(captureDir));
-const chromeFocusBeforeScroll = await readChromeFocus();
 const scrollResult = await call("compare_design", {
   design_source: designPath,
   capture_device: "android",
   capture_device_serial: scrollDevice.serial,
   capture_scroll: true,
 });
-const chromeFocusAfterScroll = await readChromeFocus();
 const scrollPayload = scrollResult.structuredContent ?? {};
 evidence.results.X07_android_scroll = {
   isError: scrollResult.isError === true,
   status: scrollResult.isError ? "FAIL" : "PASS",
   comparisonStatus: scrollPayload.status,
   scrollCapture: scrollPayload.scrollCapture,
-  chromeFocusBeforeScroll,
-  chromeFocusAfterScroll,
   ignoreRegionResolution: scrollPayload.ignoreRegionResolution
     ? {
         effectiveRegions: scrollPayload.ignoreRegionResolution.effectiveRegions,
