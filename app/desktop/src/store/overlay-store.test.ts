@@ -554,6 +554,7 @@ describe("useOverlayStore", () => {
       expect(liveDiff.computeLiveDiff).toHaveBeenCalledWith({
         designImageBase64: "design==",
         screenshotBase64: "captured==",
+        measureScale: false,
       });
     });
 

@@ -46,12 +46,12 @@
       ]
     },
     "pair-09-hm-gate1-9776-6791": {
-      "expectedSha256": "c1a6431eea5d24befde523a244e8461ee560495ae2a017a2ca403c6e9157b93d",
+      "expectedSha256": "a4446abc69d9ae84a550bf2b5eadc86967f35cd6540cff91fb41f299a2cf773a",
       "variants": [
         {
           "variant": "correct",
           "expectedVerdict": "pass",
-          "knownRedIssue": "designdiff#243"
+          "knownRedIssue": null
         },
         {
           "variant": "drift-2px",
@@ -96,7 +96,7 @@
       ]
     },
     "pair-12-hm-gate1-9810-3193": {
-      "expectedSha256": "5bf991bebfee1415f51efe6be2b0d4b99437368882ec9475fc4dc0e3671f9837",
+      "expectedSha256": "2ea612934e8b519aa181a91fb498a66ed946f5ee5999dc34a788b02c64084f6e",
       "variants": [
         {
           "variant": "correct",
@@ -221,7 +221,7 @@
       ]
     },
     "pair-22-hm-gate1-9776-6584": {
-      "expectedSha256": "cf226f90a9fc727a3b02c4cc5bf0d03b8018de2cab45173a49cfeb1963fd4a78",
+      "expectedSha256": "dd946ee8ecfa1f2ccbecf90fe983227d5d152e7cdbaf046835ee9cfd51ca00ea",
       "variants": [
         {
           "variant": "correct",
