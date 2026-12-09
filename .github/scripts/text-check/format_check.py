@@ -179,6 +179,17 @@ def scan_list_fences(text):
     """
     text = markdown_newlines(text)
     lines = markdown_lines(text)
+    line_offsets = []
+    position = 0
+    for line in lines:
+        line_offsets.append(position)
+        position += len(line) + 1
+    html_tag_spans = [
+        (match.start(), match.end())
+        for match in HTML_TAG.finditer(text)
+        if not re.search(r"\n[ \t]*\n", match.group(0))
+    ]
+    html_tag_starts = [start for start, _end in html_tag_spans]
     out = {}
     line_containers = {}
     line_section_containers = {}
@@ -208,6 +219,22 @@ def scan_list_fences(text):
         if not candidates:
             return 0
         return max(candidates)[1]
+
+    def inside_html_tag(pos):
+        index = bisect.bisect_right(html_tag_starts, pos) - 1
+        return index >= 0 and pos < html_tag_spans[index][1]
+
+    def comment_start_outside_html_tag(line_no, line, stripped):
+        search_from = 0
+        stripped_offset = len(line) - len(stripped)
+        while True:
+            found = stripped.find("<!--", search_from)
+            if found == -1:
+                return -1
+            absolute = line_offsets[line_no] + stripped_offset + found
+            if not inside_html_tag(absolute):
+                return found
+            search_from = found + 4
 
     for line_no, line in enumerate(lines):
         indent = indent_width(line)
@@ -247,7 +274,7 @@ def scan_list_fences(text):
                 html_block_comment = False
             else:
                 line_containers[line_no] = current_container()
-                comment_start = stripped.find("<!--")
+                comment_start = comment_start_outside_html_tag(line_no, line, stripped)
                 if comment_start != -1 and stripped.find("-->", comment_start + 4) == -1:
                     html_block_comment = True
                 can_lazy_continue = False

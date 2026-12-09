@@ -1039,4 +1039,13 @@ test("upstream の HTML と同名小見出しの回帰を写しでも防ぐ", ()
     "## 概要\n書いた\n\n## 変更内容\n直した\n\n## 関連Issue\n" +
     "- 例\n  <pre>\n  abc\n\n  ```html\n  a ``` b\n  <details>\n  ```\n  </pre>\n\n  Refs #428\n";
   assert.deepEqual(caller.runFormatCheck(detailsInsidePre, "pr"), { ok: true, problems: [] });
+
+  const htmlAttributeComment =
+    "## 概要\n書いた\n\n## 変更内容\n直した\n\n## 関連Issue\n" +
+    '<div>\n<span title="<!--">HTML の例</span>\n</div>\n\n```md\n## 関連Issue\nRefs #999\n```\n';
+  assert.ok(
+    caller
+      .runFormatCheck(htmlAttributeComment, "pr")
+      .problems.includes("「関連Issue」に #番号 か issue の URL がありません"),
+  );
 });
