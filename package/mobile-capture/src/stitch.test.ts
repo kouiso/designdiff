@@ -65,6 +65,53 @@ describe("imagesAtSameScrollPosition", () => {
 
     expect(imagesAtSameScrollPosition(before, after)).toBe(true);
   });
+
+  it("上下の固定バーが特徴的でも、本文が動けば同じ位置と判定しない", () => {
+    const header = [900, 901];
+    const footer = [800, 801];
+    const before = imageFromRows([
+      ...header,
+      1,
+      1,
+      1,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      4,
+      4,
+      4,
+      5,
+      5,
+      5,
+      6,
+      ...footer,
+    ]);
+    const after = imageFromRows([
+      ...header,
+      1,
+      1,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      4,
+      4,
+      4,
+      5,
+      5,
+      5,
+      6,
+      6,
+      ...footer,
+    ]);
+
+    expect(imagesAtSameScrollPosition(before, after)).toBe(false);
+  });
 });
 
 describe("detectFixedBands", () => {

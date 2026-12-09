@@ -165,13 +165,24 @@ interface WeightedPositionEvidence {
 function weightedPositionEvidence(a: RawImage, b: RawImage): WeightedPositionEvidence {
   const aHashes = rowHashes(a);
   const bHashes = rowHashes(b);
+  // 固定ヘッダー/フッターは、本文が動いても同じ位置へ残る。位置判定の
+  // 証拠に入れると、固定帯の一致だけで実際に動いた枠を捨てる。結合時と
+  // 同じ帯の判定をここでも使い、本文だけで動きを見る。
+  const fixedBands = detectFixedBands([a, b]);
+  const bodyStart = fixedBands.headerHeight;
+  const bodyEnd = Math.max(bodyStart, a.height - fixedBands.footerHeight);
+  const bodyHeight = bodyEnd - bodyStart;
+  if (bodyHeight === 0) {
+    return { samePositionScore: 0, bestShiftedScore: 0, distinctiveRowRatio: 0 };
+  }
+
   const aFrequency = new Map<number, number>();
-  for (const hash of aHashes) {
-    aFrequency.set(hash, (aFrequency.get(hash) ?? 0) + 1);
+  for (let y = bodyStart; y < bodyEnd; y++) {
+    aFrequency.set(aHashes[y], (aFrequency.get(aHashes[y]) ?? 0) + 1);
   }
   const aWeights = new Float64Array(a.height);
   let weightSum = 0;
-  for (let y = 0; y < a.height; y++) {
+  for (let y = bodyStart; y < bodyEnd; y++) {
     const weight = 1 / (aFrequency.get(aHashes[y]) ?? 1);
     aWeights[y] = weight;
     weightSum += weight;
@@ -184,11 +195,14 @@ function weightedPositionEvidence(a: RawImage, b: RawImage): WeightedPositionEvi
     else bRowsByHash.set(bHashes[y], [y]);
   }
 
-  const minOverlap = Math.max(1, Math.floor(a.height * SAME_POSITION_MIN_ALIGNMENT_OVERLAP_RATIO));
-  const minShift = -a.height + minOverlap;
-  const maxShift = a.height - minOverlap;
+  const minOverlap = Math.max(
+    1,
+    Math.floor(bodyHeight * SAME_POSITION_MIN_ALIGNMENT_OVERLAP_RATIO),
+  );
+  const minShift = -bodyHeight + minOverlap;
+  const maxShift = bodyHeight - minOverlap;
   const shiftMatches = new Map<number, number>();
-  for (let aY = 0; aY < a.height; aY++) {
+  for (let aY = bodyStart; aY < bodyEnd; aY++) {
     const weight = aWeights[aY];
     for (const bY of bRowsByHash.get(aHashes[aY]) ?? []) {
       const shift = bY - aY;
@@ -205,9 +219,9 @@ function weightedPositionEvidence(a: RawImage, b: RawImage): WeightedPositionEvi
   const weightPrefix = new Float64Array(a.height + 1);
   for (let y = 0; y < a.height; y++) weightPrefix[y + 1] = weightPrefix[y] + aWeights[y];
   const scoreAt = (shift: number): number => {
-    const aStart = shift < 0 ? -shift : 0;
-    const aEnd = shift > 0 ? a.height - shift : a.height;
-    const denominator = weightPrefix[aEnd] - weightPrefix[aStart];
+    const overlapStart = Math.max(bodyStart, shift < 0 ? -shift : 0);
+    const overlapEnd = Math.min(bodyEnd, shift > 0 ? a.height - shift : a.height);
+    const denominator = weightPrefix[overlapEnd] - weightPrefix[overlapStart];
     if (denominator <= 0) return 0;
     return (shiftMatches.get(shift) ?? 0) / denominator;
   };
@@ -221,7 +235,7 @@ function weightedPositionEvidence(a: RawImage, b: RawImage): WeightedPositionEvi
   return {
     samePositionScore: scoreAt(0),
     bestShiftedScore,
-    distinctiveRowRatio: weightSum / a.height,
+    distinctiveRowRatio: weightSum / bodyHeight,
   };
 }
 

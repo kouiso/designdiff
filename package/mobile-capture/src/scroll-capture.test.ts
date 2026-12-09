@@ -202,6 +202,31 @@ describe("collectScrollFrames 撮り始める前に上端へ戻す", () => {
     expect(second.data[(HEIGHT - 1) * WIDTH * 4]).toBe(101);
   });
 
+  it("特徴のある固定バーが写っていても、本文が動けば新しい枠を捨てない", async () => {
+    const strip = Array.from({ length: 40 }, (_, index) => Math.floor(index / 3) + 1);
+    const base = createFakeDriver({ strip, scrollRows: 1 });
+    const driver = {
+      scroll: base.scroll,
+      captureFrame: vi.fn(async () => {
+        const frame = await base.captureFrame();
+        // 上下 2 行はスクロールしない固定バー。細かい模様を持つので、
+        // 位置判定の重みでは本文の繰り返しより強く残る。
+        for (const y of [0, 1, HEIGHT - 2, HEIGHT - 1]) {
+          for (let x = 0; x < WIDTH; x++) {
+            frame.data[(y * WIDTH + x) * 4] = 200 + y + x;
+          }
+        }
+        return frame;
+      }),
+    };
+
+    const collected = await collectScrollFrames(driver, { settleMs: 0, rewindToTop: false });
+
+    expect(collected.frames.length).toBeGreaterThanOrEqual(2);
+    expect(collected.frames[1].data[2 * WIDTH * 4]).toBe(2);
+    expect(collected.frames[1].data[7 * WIDTH * 4]).toBe(3);
+  });
+
   it("戻し切れんかったら、その旨を残す", async () => {
     // 送り量より戻り量が小さいと、上限まで戻しても先頭に着かん画面を再現する。
     const driver = createFakeDriver({ strip: longStrip(400), scrollRows: 6, initialOffset: 390 });
