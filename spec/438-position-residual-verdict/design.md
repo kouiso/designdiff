@@ -22,9 +22,10 @@
 判定に使う行:
 
 1. `figmaNodeId` を持つ行。Figma ノードへ対応づいた広い採点単位で、残差は位置ずれの証拠になる。
-2. そうした行が無いときだけ `scope: "root"` の行。ノード木が無い比較でも、画面全体で説明できない大きな残差を拾う。
+2. そうした行が無いときだけ `scope: "root"` の行。ノード木が無い比較でも、画面全体で説明できない大きな残差を拾う。root の残差は whole-frame の採点と同じく contain-resize の比較対象外の余白を外して測る。
 3. `diff-cluster-` 行は使わない。クラスタ bbox は差分画素から作られるため、残差が高いのは構造的で、位置ずれとラスタライズ差を区別できない。
 4. `localAlignment` で救済済みの行、`rasterization_tolerance` が有効な比較で same-token / text-reflow / texture-resampling / edge-straddle / token-match 済み local displacement / 完全な cluster coverage を持つ行は除く。これらの残差は位置ずれではなく、既存の証明で説明済みのラスタライズ差または利用者が許容した局所ずれとして扱う。strict 比較では証明を合否へ効かせないので、残差ゲートにも残す。
+5. residual の行を持たない node は、全面マスクや画面外で測っていない行として未説明に数えない。測っていない行を未説明に数えると、救済済みの差だけの比較でも root の残差を二重に復活させる。
 
 残差ゲートは局所探索の許容を広げるものではない。既存の証明で説明できないまま、全体位置合わせ後に大きく残る差分を fail にする。critical issue は従来どおり先に fail へする。したがって pair-02 の大きな局所 drift のように critical な色差を伴う検体では、残差ゲートも verdict に効くが rationale は critical issue が先に出る。残差ゲート単体の rationale は shared の unit test で固定する。
 

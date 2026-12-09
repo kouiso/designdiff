@@ -191,6 +191,53 @@ describe("computeVerdict", () => {
     expect(computeVerdict(report, false).verdict).toBe("fail");
   });
 
+  it("測れない node 行だけでは root の残差を復活させない", () => {
+    const sameTokenRasterization = {
+      classification: "same-token-rasterization" as const,
+      changedPixelCount: 20,
+      backgroundHex: "#ffffff",
+      foregroundHex: "#000000",
+      inkCoverageDelta: 0,
+      inkLimit: 0.1,
+    };
+    const result = computeVerdict(
+      {
+        alignment: {
+          ...alignment,
+          regionResiduals: [
+            { regionId: "hero", residual: 0 },
+            { regionId: "whole-frame", residual: 0.9 },
+          ],
+        },
+        regionScores: [
+          createRegionScore({
+            regionId: "hero",
+            figmaNodeId: "hero",
+            structure: 0.99,
+            color: 1,
+            sameTokenRasterization,
+          }),
+          createRegionScore({
+            regionId: "masked-node",
+            figmaNodeId: "masked-node",
+            structure: 0.99,
+            color: 1,
+          }),
+          createRegionScore({
+            regionId: "whole-frame",
+            scope: "root",
+            structure: 0.99,
+            color: 1,
+          }),
+        ],
+        issues: [],
+      },
+      true,
+    );
+
+    expect(result.verdict).toBe("pass");
+  });
+
   it("Figma node 行が無い比較では whole-frame の位置残差で fail を返す", () => {
     const result = computeVerdict({
       alignment: {

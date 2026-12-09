@@ -34,7 +34,7 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ### Changed
 
-- `compare_design` now fails when a scoring region still has more than 15% positional residual after global alignment (#438). Figma-node rows are used preferentially, image-only comparisons fall back to `whole-frame`, diff-cluster rows are excluded because their bounds are derived from differing pixels, and residuals already explained by `localAlignment` or active rasterization-tolerance proofs do not fail. Uniform generated drifts keep their existing contract: 1px passes after alignment, while 2px fails through the critical global-shift issue.
+- `compare_design` now fails when a scoring region still has more than 15% positional residual after global alignment (#438). Figma-node rows are used preferentially, image-only comparisons fall back to `whole-frame` measured over the same content region as whole-frame scoring, diff-cluster rows are excluded because their bounds are derived from differing pixels, and residuals already explained by `localAlignment` or active rasterization-tolerance proofs do not fail. Rows with no measurable residual (fully masked or outside the canvas) no longer resurrect the root residual. Uniform generated drifts keep their existing contract: 1px passes after alignment, while 2px fails through the critical global-shift issue.
 
 - Desktop live diff no longer pays for per-axis scale detection it never reads (#448). The live path passes `measureScale: false` through the desktop comparison stack to `resolveAlignment`; skipped runs report both `scaleStatus` axes as `unmeasured`, while translation, aligned pixels, and verdicts stay unchanged. Comparison pages and MCP measurements still detect scale by default.
 

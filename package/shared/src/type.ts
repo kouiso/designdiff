@@ -626,8 +626,12 @@ const selectPositionResidualRows = (
   // root は子の行と同じ画素を重ねて数える。説明済みの行だけで構成される比較で
   // root へ逃げると、子で外したはずの残差を二重に復活させる。
   const nonRootRows = report.regionScores.filter((score) => score.scope !== "root");
+  // 残差の行が無い node は、全面マスクや画面外で測っていない。測っていない行を
+  // 未説明に数えると、救済済みの差だけの比較でも root の残差を復活させる。
   const hasUnexplainedNonRootRow = nonRootRows.some(
-    (score) => !hasExplainedPositionResidual(score, honorSameToken),
+    (score) =>
+      residualByRegionId.has(score.regionId) &&
+      !hasExplainedPositionResidual(score, honorSameToken),
   );
   if (nonRootRows.length > 0 && !hasUnexplainedNonRootRow) {
     return [];
