@@ -7,6 +7,7 @@ import {
   detectOverlap,
   imagesIdentical,
   imagesNearlyIdentical,
+  imagesAtSameScrollPosition,
   MAX_FIXED_BAND_RATIO,
   stitchScrollFrames,
   type RawImage,
@@ -57,6 +58,62 @@ describe("imagesIdentical", () => {
   });
 });
 
+describe("imagesAtSameScrollPosition", () => {
+  it("余白だけが揃う浅い重なりより、同じ位置に残る特徴のある行を優先する", () => {
+    const before = imageFromRows([1, 2, 3, 4, 5, 6, 7, 0, 0, 0]);
+    const after = imageFromRows([1, 2, 3, 4, 5, 6, 99, 0, 0, 0]);
+
+    expect(imagesAtSameScrollPosition(before, after)).toBe(true);
+  });
+
+  it("上下の固定バーが特徴的でも、本文が動けば同じ位置と判定しない", () => {
+    const header = [900, 901];
+    const footer = [800, 801];
+    const before = imageFromRows([
+      ...header,
+      1,
+      1,
+      1,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      4,
+      4,
+      4,
+      5,
+      5,
+      5,
+      6,
+      ...footer,
+    ]);
+    const after = imageFromRows([
+      ...header,
+      1,
+      1,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      4,
+      4,
+      4,
+      5,
+      5,
+      5,
+      6,
+      6,
+      ...footer,
+    ]);
+
+    expect(imagesAtSameScrollPosition(before, after)).toBe(false);
+  });
+});
+
 describe("detectFixedBands", () => {
   it("finds a sticky header and footer that repeat in every frame", () => {
     const header = [900, 901];
@@ -72,6 +129,21 @@ describe("detectFixedBands", () => {
     expect(bands.headerHeight).toBe(2);
     expect(bands.footerHeight).toBe(1);
     expect(bands.notes).toEqual([]);
+  });
+
+  it("時計の数画素だけ変わっても、ステータスバーを固定帯として拾う", () => {
+    // Android の時計・通知アイコンは system bar の中だけ変わる。行全体の完全一致を
+    // 求めるとそこで帯の判定が切れ、残りの UI 行が本文へ混ざって縫い目を狂わせる。
+    const header = sequence(900, 23);
+    const width = 100;
+    const first = imageFromRows([...header, ...sequence(0, 40)], width);
+    const second = imageFromRows([...header, ...sequence(40, 40)], width);
+    // 時計の字形のように、色自体は大きく変わっても画素の数は少ない状況を再現する。
+    second.data[(10 * second.width + 3) * 4] = 0x7f;
+
+    const bands = detectFixedBands([first, second]);
+
+    expect(bands.headerHeight).toBe(23);
   });
 
   it("reports zero bands when nothing is pinned", () => {
@@ -224,6 +296,43 @@ describe("detectOverlap", () => {
     });
 
     expect(result).toEqual({ overlap: 35, method: "best-effort" });
+  });
+
+  it("ブラウザの UI に浅い重なりが埋もれても、本文の行の一致から重なりを拾う", () => {
+    // Android Chrome は上のツールバーがスクロール量を食い、浅い重なりでは
+    // 本文の行が少数しか残らん。行平均の近似だとツールバーどうしの一致に
+    // 負けて重なりすぎの位置を選ぶので、本文の行が個別に指す位置を使う。
+    const viewportRows = 160;
+    const chromeRows = 48;
+    const period = 40;
+    let seed = 1;
+    const random = () => {
+      seed = (seed * 1103515245 + 12345) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const pageRows = Array.from({ length: 400 }, (_, index) => {
+      const dark = index % period >= period / 2;
+      const warm = Math.floor(index / period) % 2 === 0;
+      const base = dark ? [17, 17, 17] : warm ? [238, 51, 51] : [51, 238, 51];
+      const wobble = Math.floor(random() * 65) - 32;
+      const [r, g, b] = base.map((channel) => Math.max(0, Math.min(255, channel + wobble)));
+      return ((r << 16) | (g << 8) | b) >>> 0;
+    });
+    const capture = (start: number) => {
+      const rows = pageRows.slice(start, start + viewportRows);
+      for (let y = 0; y < chromeRows; y += 1) {
+        rows[y] = (0xfafafa + ((start + y) % 3)) >>> 0;
+      }
+      return imageFromRows(rows);
+    };
+
+    const result = detectOverlap(capture(0), capture(80), {
+      headerHeight: 0,
+      footerHeight: 0,
+      expectedOverlap: 64,
+    });
+
+    expect(result.overlap).toBe(80);
   });
 
   it("keeps a repeated exact match at half the expected overlap or deeper as exact", () => {
