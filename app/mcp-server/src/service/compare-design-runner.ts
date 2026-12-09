@@ -890,6 +890,7 @@ async function resolveScreenshotPath(
         viewportHeight: outcome.viewportHeight,
         fixedHeaderHeight: outcome.fixedHeaderHeight,
         fixedFooterHeight: outcome.fixedFooterHeight,
+        overlaps: outcome.overlaps,
         reachedBottom: outcome.reachedBottom,
         truncatedAtCaptureLimit: outcome.truncatedAtCaptureLimit,
         didNotScroll: outcome.didNotScroll,

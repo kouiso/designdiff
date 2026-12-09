@@ -178,6 +178,8 @@ export interface ScrollCaptureOutcome {
   viewportHeight: number;
   fixedHeaderHeight: number;
   fixedFooterHeight: number;
+  /** 各隣接ペアで捨てた重なり行数。実送り量が指令からずれた端末での切り分けに使う。 */
+  overlaps: number[];
   reachedBottom: boolean;
   truncatedAtCaptureLimit: boolean;
   /** 1回送っても画面が変わらんかったか。1画面ぶんしか撮れとらんことを意味する。 */
@@ -283,6 +285,7 @@ export async function captureDeviceScrollScreenshot(
     viewportHeight: viewport.height,
     fixedHeaderHeight: stitched.headerHeight,
     fixedFooterHeight: stitched.footerHeight,
+    overlaps: stitched.overlaps,
     reachedBottom: collected.reachedBottom,
     truncatedAtCaptureLimit: collected.truncatedAtCaptureLimit,
     didNotScroll: collected.didNotScroll,

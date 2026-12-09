@@ -286,6 +286,33 @@ function rowsEqual(a: RawImage, aY: number, b: RawImage, bY: number): boolean {
   return true;
 }
 
+// 時計や通知アイコンは固定帯の中で少数の画素だけ変わる。行全体の完全一致を
+// 求めると system bar の途中で帯の判定が切れ、残りが本文へ混ざって縫い目を狂わせる。
+// 許すのは局所差分だけにする。画素値の小さな差まで無視すると、単調に変わる本文の
+// 行まで固定帯へ誤認するので、1画素でも違えば数える。
+const FIXED_BAND_MAX_DIFFERING_PIXEL_RATIO = 0.05;
+
+function rowsEqualWithinFixedBandNoise(a: RawImage, aY: number, b: RawImage, bY: number): boolean {
+  const stride = a.width * 4;
+  const aStart = aY * stride;
+  const bStart = bY * stride;
+  const maxDifferingPixels = Math.floor(a.width * FIXED_BAND_MAX_DIFFERING_PIXEL_RATIO);
+  let differingPixels = 0;
+  for (let x = 0; x < a.width; x += 1) {
+    const offset = x * 4;
+    if (
+      a.data[aStart + offset] === b.data[bStart + offset] &&
+      a.data[aStart + offset + 1] === b.data[bStart + offset + 1] &&
+      a.data[aStart + offset + 2] === b.data[bStart + offset + 2]
+    ) {
+      continue;
+    }
+    differingPixels += 1;
+    if (differingPixels > maxDifferingPixels) return false;
+  }
+  return true;
+}
+
 /**
  * 次の画面の先頭 overlap 行の並びが、前の画面の本文の中で縫い目の位置
  * (本文の末尾) にしか現れないかを返す。別の位置にも現れるなら、その一致は
@@ -362,7 +389,7 @@ export function detectFixedBands(frames: readonly RawImage[]): FixedBands {
   // 比べる行を引数で渡す。ループ内で関数を作って外側の変数を掴むと、
   // 掴んだ時点の値かどうかが読みで分からんようになる。
   const allFramesShareRow = (row: number): boolean =>
-    frames.every((frame) => rowsEqual(frame, row, first, row));
+    frames.every((frame) => rowsEqualWithinFixedBandNoise(frame, row, first, row));
 
   let headerHeight = 0;
   while (headerHeight < height && allFramesShareRow(headerHeight)) {

@@ -131,6 +131,21 @@ describe("detectFixedBands", () => {
     expect(bands.notes).toEqual([]);
   });
 
+  it("時計の数画素だけ変わっても、ステータスバーを固定帯として拾う", () => {
+    // Android の時計・通知アイコンは system bar の中だけ変わる。行全体の完全一致を
+    // 求めるとそこで帯の判定が切れ、残りの UI 行が本文へ混ざって縫い目を狂わせる。
+    const header = sequence(900, 23);
+    const width = 100;
+    const first = imageFromRows([...header, ...sequence(0, 40)], width);
+    const second = imageFromRows([...header, ...sequence(40, 40)], width);
+    // 時計の字形のように、色自体は大きく変わっても画素の数は少ない状況を再現する。
+    second.data[(10 * second.width + 3) * 4] = 0x7f;
+
+    const bands = detectFixedBands([first, second]);
+
+    expect(bands.headerHeight).toBe(23);
+  });
+
   it("reports zero bands when nothing is pinned", () => {
     const frames = [imageFromRows(sequence(0, 10)), imageFromRows(sequence(4, 10))];
 
