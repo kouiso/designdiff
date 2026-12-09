@@ -81,10 +81,24 @@ const BEST_EFFORT_BAND_ROWS = 32;
  */
 const ROW_AGREE_TOLERANCE = 8;
 
-// 固定位置で描画が変わる帯をどれくらい許すか。下端の大きなトーストは
-// 画面高の 2 割前後を覆うので、未変化の行が 7 割残っていれば位置判定の
-// 根拠にする。これを超えて画面全体が変わる物は、同じ位置と断言しない。
+// 同じ位置の根拠にする加重一致率の下限。画面下の大きなトーストは
+// 画面高の 2 割前後を覆うので、特徴のある行の 7 割が同じ位置に残って
+// いれば位置判定の根拠にする。
 const SAME_POSITION_MIN_UNCHANGED_ROW_RATIO = 0.7;
+
+// 余白や繰り返しの行だけでは位置の根拠にならない。画面内で何度も現れる
+// 行ほど重みを下げ、特徴のある行が画面の 2 割未満しか無いときは、同じ
+// 位置と断言せず撮影を続ける。
+const SAME_POSITION_MIN_DISTINCTIVE_ROW_RATIO = 0.2;
+
+// 同じ位置よりずらした位置のほうが特徴のある行を説明できるなら、実際に
+// 動いた可能性が高い。点滅や再描画の揺れで少し上下しても移動と見なさ
+// ないよう、1 割の差を要求する。
+const SAME_POSITION_SHIFT_EVIDENCE_MARGIN = 0.1;
+
+// ずらし量の採点に使う重なりの下限。浅い重なりは少数の行の偶然一致で
+// 1 や 0 に振れるので、画面の 3 割未満は位置の根拠にしない。
+const SAME_POSITION_MIN_ALIGNMENT_OVERLAP_RATIO = 0.3;
 
 function assertSameDimensions(frames: readonly RawImage[]): void {
   const [first] = frames;
@@ -133,15 +147,93 @@ export function imagesNearlyIdentical(
   return true;
 }
 
+interface WeightedPositionEvidence {
+  samePositionScore: number;
+  bestShiftedScore: number;
+  distinctiveRowRatio: number;
+}
+
+/**
+ * 行の縦ずれごとの一致度を、画面内で繰り返さない行ほど強く数えて返す。
+ *
+ * 一様な余白は動いても動かなくても同じ位置で一致するので、生の行一致率は
+ * 位置の根拠にならない。逆に文字や図形を含む行は、実際に scroll した
+ * 画面では同じ縦位置から外れ、正しいずらし量でだけ揃う。繰り返し回数で
+ * 重み付けないと、余白が広い画面で「7割同じ」だけを根拠に移動した枠を
+ * 捨ててしまう。
+ */
+function weightedPositionEvidence(a: RawImage, b: RawImage): WeightedPositionEvidence {
+  const aHashes = rowHashes(a);
+  const bHashes = rowHashes(b);
+  const aFrequency = new Map<number, number>();
+  for (const hash of aHashes) {
+    aFrequency.set(hash, (aFrequency.get(hash) ?? 0) + 1);
+  }
+  const aWeights = new Float64Array(a.height);
+  let weightSum = 0;
+  for (let y = 0; y < a.height; y++) {
+    const weight = 1 / (aFrequency.get(aHashes[y]) ?? 1);
+    aWeights[y] = weight;
+    weightSum += weight;
+  }
+
+  const bRowsByHash = new Map<number, number[]>();
+  for (let y = 0; y < b.height; y++) {
+    const rows = bRowsByHash.get(bHashes[y]);
+    if (rows) rows.push(y);
+    else bRowsByHash.set(bHashes[y], [y]);
+  }
+
+  const minOverlap = Math.max(1, Math.floor(a.height * SAME_POSITION_MIN_ALIGNMENT_OVERLAP_RATIO));
+  const minShift = -a.height + minOverlap;
+  const maxShift = a.height - minOverlap;
+  const shiftMatches = new Map<number, number>();
+  for (let aY = 0; aY < a.height; aY++) {
+    const weight = aWeights[aY];
+    for (const bY of bRowsByHash.get(aHashes[aY]) ?? []) {
+      const shift = bY - aY;
+      if (shift < minShift || shift > maxShift) continue;
+      shiftMatches.set(shift, (shiftMatches.get(shift) ?? 0) + weight);
+    }
+  }
+
+  // shift は b の行番号 - a の行番号。分母はその重なりで a 側に残る
+  // 特徴量なので、送り量が大きい候補ほど分母が小さくなる。浅い重なりは
+  // 少数行の偶然一致で振れるため、候補自体を画面高の 3 割以上に限る。
+  // 固定帯の点滅は正しい shift でも一致しないが、動いた本文は正しい
+  // shift でだけ揃うので、同じ位置との差で点滅と移動を分けられる。
+  const weightPrefix = new Float64Array(a.height + 1);
+  for (let y = 0; y < a.height; y++) weightPrefix[y + 1] = weightPrefix[y] + aWeights[y];
+  const scoreAt = (shift: number): number => {
+    const aStart = shift < 0 ? -shift : 0;
+    const aEnd = shift > 0 ? a.height - shift : a.height;
+    const denominator = weightPrefix[aEnd] - weightPrefix[aStart];
+    if (denominator <= 0) return 0;
+    return (shiftMatches.get(shift) ?? 0) / denominator;
+  };
+
+  let bestShiftedScore = 0;
+  for (let shift = minShift; shift <= maxShift; shift++) {
+    if (shift === 0) continue;
+    bestShiftedScore = Math.max(bestShiftedScore, scoreAt(shift));
+  }
+
+  return {
+    samePositionScore: scoreAt(0),
+    bestShiftedScore,
+    distinctiveRowRatio: weightSum / a.height,
+  };
+}
+
 /**
  * 2枚が同じ scroll 位置か。点滅する帯や時計で一部の行が変わっていても、
- * それ以外の行が同じ縦位置に残っていれば同じ位置と見なす。
+ * 特徴のある行が同じ縦位置に残っていれば同じ位置と見なす。
  *
- * 行一致の割合だけで見ると、画面下の大きなトーストが点滅しただけで
- * 「動いた」と誤判定し、端末の上端で何度も余分に swipe してしまう。
- * かといって変わった行を大きく許すだけだと、浅い残り送りを下端と
- * 取り違える。scroll で動いた画面では同じ縦位置の行は広く入れ替わるので、
- * 同じ行番号で保たれている行の割合を根拠にする。
+ * 画面内で繰り返す余白だけを見ると、scroll 済みの画面でも同じ位置へ
+ * 高い割合で一致する。そこで同じ位置へ残った一致と、縦にずらした時の
+ * 一致を比べ、根拠が余白へ偏る画面では同じ位置と断言しない。根拠が
+ * 足りない時に false を返すのは、撮影上限まで余分に進む副作用より、
+ * 実際に動いた枠を捨てて末尾の内容を欠かす副作用のほうが重いため。
  */
 export function imagesAtSameScrollPosition(a: RawImage, b: RawImage): boolean {
   if (a.width !== b.width || a.height !== b.height || a.data.length !== b.data.length) {
@@ -149,11 +241,15 @@ export function imagesAtSameScrollPosition(a: RawImage, b: RawImage): boolean {
   }
   if (imagesNearlyIdentical(a, b)) return true;
 
-  let unchangedRows = 0;
-  for (let y = 0; y < a.height; y++) {
-    if (rowsEqual(a, y, b, y)) unchangedRows++;
+  const evidence = weightedPositionEvidence(a, b);
+  if (evidence.distinctiveRowRatio < SAME_POSITION_MIN_DISTINCTIVE_ROW_RATIO) return false;
+  if (
+    evidence.bestShiftedScore >=
+    evidence.samePositionScore + SAME_POSITION_SHIFT_EVIDENCE_MARGIN
+  ) {
+    return false;
   }
-  return unchangedRows / a.height >= SAME_POSITION_MIN_UNCHANGED_ROW_RATIO;
+  return evidence.samePositionScore >= SAME_POSITION_MIN_UNCHANGED_ROW_RATIO;
 }
 
 export function imagesIdentical(a: RawImage, b: RawImage): boolean {

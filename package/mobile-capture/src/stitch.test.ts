@@ -7,6 +7,7 @@ import {
   detectOverlap,
   imagesIdentical,
   imagesNearlyIdentical,
+  imagesAtSameScrollPosition,
   MAX_FIXED_BAND_RATIO,
   stitchScrollFrames,
   type RawImage,
@@ -54,6 +55,15 @@ describe("imagesIdentical", () => {
 
   it("returns false when the dimensions differ", () => {
     expect(imagesIdentical(imageFromRows([1, 2, 3]), imageFromRows([1, 2]))).toBe(false);
+  });
+});
+
+describe("imagesAtSameScrollPosition", () => {
+  it("余白だけが揃う浅い重なりより、同じ位置に残る特徴のある行を優先する", () => {
+    const before = imageFromRows([1, 2, 3, 4, 5, 6, 7, 0, 0, 0]);
+    const after = imageFromRows([1, 2, 3, 4, 5, 6, 99, 0, 0, 0]);
+
+    expect(imagesAtSameScrollPosition(before, after)).toBe(true);
   });
 });
 

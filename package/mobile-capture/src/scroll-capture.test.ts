@@ -187,6 +187,21 @@ describe("collectScrollFrames 撮り始める前に上端へ戻す", () => {
     expect(collected.frames[1].data[0]).toBe(20);
   });
 
+  it("余白が同じ位置に多く残っていても、実際に動けば新しい枠を捨てない", async () => {
+    const strip = [
+      ...Array.from({ length: 10 }, (_, index) => index + 1),
+      ...Array.from({ length: 15 }, () => 0),
+      ...Array.from({ length: 5 }, (_, index) => index + 101),
+    ];
+    const driver = createFakeDriver({ strip, scrollRows: 6, initialOffset: 10 });
+
+    const collected = await collectScrollFrames(driver, { settleMs: 0, rewindToTop: false });
+
+    expect(collected.frames.length).toBeGreaterThanOrEqual(2);
+    const second = collected.frames[1];
+    expect(second.data[(HEIGHT - 1) * WIDTH * 4]).toBe(101);
+  });
+
   it("戻し切れんかったら、その旨を残す", async () => {
     // 送り量より戻り量が小さいと、上限まで戻しても先頭に着かん画面を再現する。
     const driver = createFakeDriver({ strip: longStrip(400), scrollRows: 6, initialOffset: 390 });
