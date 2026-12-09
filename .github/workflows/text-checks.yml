@@ -19,7 +19,6 @@ on:
 permissions:
   contents: read
   issues: write
-  pull-requests: write
 
 concurrency:
   # 件名だけの編集は別の group に分ける。同じ group だと、本文の検査が走っている最中の件名編集に取り消される。
