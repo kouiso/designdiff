@@ -570,7 +570,7 @@ test("ラベルの付け外し・下書き化・下書き解除は本文の変�
 const WORKFLOW = readFileSync(path.join(ROOT, ".github/workflows/text-checks.yml"), "utf8");
 
 test("workflow の権限は issue コメントの upsert に必要な最小限にする", () => {
-  const permissions = WORKFLOW.match(/permissions:\n((?:  [^\n]+\n)+)/);
+  const permissions = WORKFLOW.match(/permissions:\n((?: {2}[^\n]+\n)+)/);
   assert.ok(permissions, "permissions ブロックがある");
   assert.match(permissions[1], /contents: read/);
   assert.match(permissions[1], /issues: write/);
