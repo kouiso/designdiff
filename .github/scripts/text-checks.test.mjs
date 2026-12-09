@@ -569,6 +569,14 @@ test("ラベルの付け外し・下書き化・下書き解除は本文の変�
 // workflow の YAML はテストから呼べないので、起動条件と concurrency の要点だけ文面で守る
 const WORKFLOW = readFileSync(path.join(ROOT, ".github/workflows/text-checks.yml"), "utf8");
 
+test("workflow の権限は issue コメントの upsert に必要な最小限にする", () => {
+  const permissions = WORKFLOW.match(/permissions:\n((?:  [^\n]+\n)+)/);
+  assert.ok(permissions, "permissions ブロックがある");
+  assert.match(permissions[1], /contents: read/);
+  assert.match(permissions[1], /issues: write/);
+  assert.doesNotMatch(permissions[1], /pull-requests:/);
+});
+
 test("workflow の起動条件: issue のラベルの付け外しと PR の下書き化・下書き解除で動く", () => {
   assert.match(WORKFLOW, /issues:\n\s+types: \[[^\]]*\blabeled\b[^\]]*\bunlabeled\b[^\]]*\]/);
   assert.match(WORKFLOW, /pull_request_target:\n\s+types: \[[^\]]*\bconverted_to_draft\b[^\]]*\]/);
