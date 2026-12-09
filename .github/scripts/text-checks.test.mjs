@@ -410,7 +410,7 @@ test("空白だけの行でもバッククォートの対を切る", () => {
 
 test("別名の親見出しの下の関連Issue小見出しにある参照を読む", () => {
   const body =
-    "## 概要\n書いた\n## 変更内容\n直した\n## 3, Issue リンク\n説明\n### 関連Issue（実装）\nRefs #428\n";
+    "## 概要\n書いた\n## 変更内容\n直した\n## 3, Issue リンク\n説明\n### 関連Issue（実装）\nRefs #428\n\n## スクリーンショット\nなし\n";
   assert.deepEqual(caller.runFormatCheck(body, "pr"), { ok: true, problems: [] });
   const unrelated =
     "## 概要\n書いた\n## 変更内容\n直した\n## 3, Issue リンク\n説明\n### メモ\nRefs #428\n";

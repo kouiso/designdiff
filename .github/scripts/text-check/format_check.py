@@ -1282,12 +1282,13 @@ def check(text, kind, config=None):
             for title in matching_titles:
                 if title in reference_titles:
                     continue
-                direct_lines = {
-                    line_no
-                    for group in direct_line_numbers.get(title, [])
-                    for line_no in group
-                    if line_no is not None
-                }
+                direct_lines = set()
+                for direct_body, line_numbers in zip(direct_found.get(title, []), direct_line_numbers.get(title, [])):
+                    # 行番号はコメント除去後の行へ付いている。末尾の空行は親の集約本文から落ちるため、
+                    # 所属の比較では空ではない行だけを使う。
+                    for line, line_no in zip(direct_body.split("\n"), line_numbers):
+                        if line_no is not None and line.strip():
+                            direct_lines.add(line_no)
                 # 別名の親欄の下へ、同じ欄を表す小見出しで参照を書く形がある。
                 # 無関係な小見出しの参照は入れないが、同じ欄名に合う子だけは親の一部として読む。
                 if direct_lines and any(direct_lines <= lines for lines in candidate_line_sets.values()):
