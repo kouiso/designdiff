@@ -35,7 +35,11 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import sharp from "sharp";
 
 import { STRIPE_COLORS, verifyStripeStitch } from "./lib/stripe-stitch-oracle.mjs";
-import { waitForPageRender, x07ScrollGate } from "./lib/page-render-oracle.mjs";
+import {
+  waitForFixtureHidden,
+  waitForPageRender,
+  x07ScrollGate,
+} from "./lib/page-render-oracle.mjs";
 
 const execFileAsync = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -347,9 +351,41 @@ evidence.results.scrollTarget = { serial: scrollDevice.serial, pageUrl };
 // cold boot 直後などは Chrome が古いタブの静止画を出したまま renderer が
 // 生きておらず swipe を受け付けない。force-stop してから開き直して
 // 確実に生きた renderer へ描画させる。
+const captureScreen = async () => {
+  const { stdout } = await adb(["-s", scrollDevice.serial, "exec-out", "screencap", "-p"], {
+    encoding: "buffer",
+    maxBuffer: 50 * 1024 * 1024,
+  });
+  return Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout);
+};
 await adb(["-s", scrollDevice.serial, "shell", "am", "force-stop", "com.android.chrome"]).catch(
   () => {},
 );
+// round 2 では round 1 の Chrome が fixture を表示したまま残る。force-stop 直後でも
+// 端末はアプリの最終フレームを短時間映すことがあり、その残像を新しい描画と
+// 取り違えると Chrome が foreground へ戻る前に scroll へ進んでホーム画面を撮る。
+// 先に fixture が消えたことを見てから開き直す (#444 Android API34 の round 2 失敗)。
+if (!process.env.ANDROID_PAGE_URL) {
+  const hideWait = await waitForFixtureHidden({
+    captureScreen,
+    deadlineMs: 10_000,
+    intervalMs: 500,
+  });
+  const { lastShot: staleShot, ...hideRecord } = hideWait;
+  evidence.results.chromeRelaunchStop = hideRecord;
+  if (!hideWait.hidden) {
+    if (staleShot)
+      await writeFile(join(evidenceDir, "chrome-relaunch-stale-fixture.png"), staleShot);
+    persistEvidence();
+    assert.fail(
+      "Chrome kept showing the previous stripe fixture after force-stop; relaunch was not safe",
+    );
+  }
+} else {
+  evidence.results.chromeRelaunchStop = {
+    note: "external ANDROID_PAGE_URL is not the stripe fixture; visual stale-frame wait skipped",
+  };
+}
 await adb([
   "-s",
   scrollDevice.serial,
@@ -386,13 +422,7 @@ const countToastRows = async (png) => {
   return rows;
 };
 const pageRenderWait = await waitForPageRender({
-  captureScreen: async () => {
-    const { stdout } = await adb(["-s", scrollDevice.serial, "exec-out", "screencap", "-p"], {
-      encoding: "buffer",
-      maxBuffer: 50 * 1024 * 1024,
-    });
-    return Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout);
-  },
+  captureScreen,
   // ANDROID_PAGE_URL 指定時は縞 fixture でないので彩色比率だけで判定する
   fixturePage: !process.env.ANDROID_PAGE_URL,
 });

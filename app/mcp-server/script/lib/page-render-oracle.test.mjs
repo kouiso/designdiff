@@ -1,7 +1,12 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
-import { judgePageRender, waitForPageRender, x07ScrollGate } from "./page-render-oracle.mjs";
+import {
+  judgePageRender,
+  waitForFixtureHidden,
+  waitForPageRender,
+  x07ScrollGate,
+} from "./page-render-oracle.mjs";
 import { STRIPE_COLORS } from "./stripe-stitch-oracle.mjs";
 
 const DARK = [0x11, 0x11, 0x11];
@@ -113,5 +118,48 @@ describe("waitForPageRender + x07ScrollGate", () => {
     const gate = x07ScrollGate(wait);
     expect(gate.proceed).toBe(false);
     expect(gate.record.status).toBe("NOT_RUN");
+  });
+});
+
+describe("waitForFixtureHidden", () => {
+  const toPng = (data, width, height) =>
+    sharp(data, { raw: { width, height, channels: 3 } })
+      .png()
+      .toBuffer();
+
+  it("最初から fixture でない画面 → hidden:true", async () => {
+    const blank = await toPng(solidScreen(320, 640, [0xff, 0xff, 0xff]), 320, 640);
+    const wait = await waitForFixtureHidden({
+      captureScreen: () => Promise.resolve(blank),
+      deadlineMs: 200,
+      intervalMs: 10,
+    });
+    expect(wait.hidden).toBe(true);
+    expect(wait.attempts).toBe(1);
+  });
+
+  it("fixture の残像が消えるまで待つ", async () => {
+    const fixture = await toPng(stripeScreen(320, 640), 320, 640);
+    const blank = await toPng(solidScreen(320, 640, [0xff, 0xff, 0xff]), 320, 640);
+    const shots = [fixture, blank];
+    const wait = await waitForFixtureHidden({
+      captureScreen: () => Promise.resolve(shots.shift() ?? blank),
+      deadlineMs: 500,
+      intervalMs: 10,
+    });
+    expect(wait.hidden).toBe(true);
+    expect(wait.attempts).toBe(2);
+  });
+
+  it("fixture が残り続ける → hidden:false で残像を evidence に残せる", async () => {
+    const fixture = await toPng(stripeScreen(320, 640), 320, 640);
+    const wait = await waitForFixtureHidden({
+      captureScreen: () => Promise.resolve(fixture),
+      deadlineMs: 60,
+      intervalMs: 10,
+    });
+    expect(wait.hidden).toBe(false);
+    expect(wait.lastShot).toBe(fixture);
+    expect(wait.attempts).toBeGreaterThanOrEqual(1);
   });
 });

@@ -118,6 +118,39 @@ export const waitForPageRender = async ({
   };
 };
 
+/**
+ * 再描画待ちの前に、前回表示していた fixture が画面から消えたことを確かめる。
+ * force-stop → start の直後は、端末がアプリの最終フレームを短時間表示し続ける
+ * ことがある。その残像を新しいページの描画と取り違えると、Chrome が foreground
+ * へ戻る前に scroll へ進み、ホーム画面やアプリ一覧を撮ってしまう (#444 の
+ * Android API34 round 2 で再現)。fixture 判定が一度でも落ちれば「残像ではない」
+ * とみなす。
+ */
+export const waitForFixtureHidden = async ({
+  captureScreen,
+  deadlineMs = 10_000,
+  intervalMs = 500,
+}) => {
+  const deadline = Date.now() + deadlineMs;
+  let attempts = 0;
+  let judgment = null;
+  let lastShot = null;
+  while (Date.now() < deadline) {
+    attempts += 1;
+    lastShot = await captureScreen();
+    const { data, info } = await sharp(lastShot).raw().toBuffer({ resolveWithObject: true });
+    judgment = judgePageRender(data, info, { fixturePage: true });
+    if (!judgment.rendered) return { hidden: true, attempts, lastShot, ...judgment };
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  return {
+    hidden: false,
+    attempts,
+    lastShot,
+    ...(judgment ?? { reason: "deadline elapsed before the first capture" }),
+  };
+};
+
 // 描画未確認のまま capture_scroll へ進ませないための門。進めない時の
 // 記録形をここで決めることで、描画待ちの失敗と X07 (製品の結合検証) の
 // 失敗が evidence 上で混ざらないようにする。
