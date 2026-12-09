@@ -408,6 +408,19 @@ test("空白だけの行でもバッククォートの対を切る", () => {
   assert.ok(r.problems.includes("見出し「変更内容」がありません"));
 });
 
+test("別名の親見出しの下の関連Issue小見出しにある参照を読む", () => {
+  const body =
+    "## 概要\n書いた\n## 変更内容\n直した\n## 3, Issue リンク\n説明\n### 関連Issue（実装）\nRefs #428\n";
+  assert.deepEqual(caller.runFormatCheck(body, "pr"), { ok: true, problems: [] });
+  const unrelated =
+    "## 概要\n書いた\n## 変更内容\n直した\n## 3, Issue リンク\n説明\n### メモ\nRefs #428\n";
+  assert.ok(
+    caller
+      .runFormatCheck(unrelated, "pr")
+      .problems.includes("「関連Issue」に #番号 か issue の URL がありません"),
+  );
+});
+
 test("正式な関連Issue見出しは補足の子見出しより先に使う", () => {
   const pr =
     "## 関連 Issue\n\nRefs #428\n\n### 関連 Issue の補足\n\n補足だけ\n\n## 概要・背景・妥協点\n\n書いた\n\n## やったこと\n\n- 直した\n";

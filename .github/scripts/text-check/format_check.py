@@ -1274,8 +1274,26 @@ def check(text, kind, config=None):
             problems.append(f"見出し「{label}」がありません")
         elif kind == "pr" and label == "関連Issue":
             strict = bool(((cfg or {}).get("pr") or {}).get("require_issue_link_keyword"))
+            reference_titles = list(candidate_titles)
+            candidate_line_sets = {
+                title: {line_no for line_no in aggregate_line_numbers.get(title, []) if line_no is not None}
+                for title in candidate_titles
+            }
+            for title in matching_titles:
+                if title in reference_titles:
+                    continue
+                direct_lines = {
+                    line_no
+                    for group in direct_line_numbers.get(title, [])
+                    for line_no in group
+                    if line_no is not None
+                }
+                # 別名の親欄の下へ、同じ欄を表す小見出しで参照を書く形がある。
+                # 無関係な小見出しの参照は入れないが、同じ欄名に合う子だけは親の一部として読む。
+                if direct_lines and any(direct_lines <= lines for lines in candidate_line_sets.values()):
+                    reference_titles.append(title)
             ref_bodies = []
-            for title in candidate_titles:
+            for title in reference_titles:
                 direct_bodies = direct_found.get(title, [])
                 line_number_groups = direct_line_numbers.get(title, [])
                 for direct_body, line_numbers in zip(direct_bodies, line_number_groups):
