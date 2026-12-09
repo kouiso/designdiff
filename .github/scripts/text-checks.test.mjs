@@ -999,4 +999,30 @@ test("upstream の HTML と同名小見出しの回帰を写しでも防ぐ", ()
       .runFormatCheck(outsideOnly, "pr")
       .problems.includes("「関連Issue」に #番号 か issue の URL がありません"),
   );
+
+  const openDetailsPre =
+    "## 概要\n書いた\n\n## 変更内容\n直した\n\n## 関連Issue\n" +
+    "<details open>\n<summary>例</summary>\n<pre>\nRefs #428\n</pre>\n</details>\n";
+  assert.ok(
+    caller
+      .runFormatCheck(openDetailsPre, "pr")
+      .problems.includes("「関連Issue」に #番号 か issue の URL がありません"),
+  );
+
+  const openDetailsPreReal =
+    "## 概要\n書いた\n\n## 変更内容\n直した\n\n## 関連Issue\n" +
+    "<details open>\n<summary>例</summary>\n<pre>\nabc\n\n## 関連Issue\nRefs #999\n</pre>\n</details>\nRefs #428\n";
+  assert.deepEqual(caller.runFormatCheck(openDetailsPreReal, "pr"), { ok: true, problems: [] });
+
+  const commentedPre =
+    "## 概要\n書いた\n\n## 変更内容\n" +
+    "<div>\n説明 <!-- HTMLで転記する際のタグ：\n<pre>\n-->\n</div>\n\n```md\n## 関連Issue\nRefs #999\n```\n";
+  assert.ok(
+    caller.runFormatCheck(commentedPre, "pr").problems.includes("見出し「関連Issue」がありません"),
+  );
+
+  const listPreFence =
+    "## 概要\n書いた\n\n## 変更内容\n直した\n\n## 関連Issue\n" +
+    "- 例\n  <pre>\n  abc\n\n  ```html\n  a ``` b\n  <details>\n  ```\n  </pre>\n\n  Refs #428\n";
+  assert.deepEqual(caller.runFormatCheck(listPreFence, "pr"), { ok: true, problems: [] });
 });
