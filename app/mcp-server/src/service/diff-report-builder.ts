@@ -872,6 +872,21 @@ function toWholeFrameRegion(width: number, height: number): DiffBoundingBox {
   return { x: 0, y: 0, w: width, h: height };
 }
 
+const buildOutsideContentBoxes = (
+  width: number,
+  height: number,
+  content: DiffBoundingBox,
+): DiffBoundingBox[] => {
+  const contentRight = content.x + content.w;
+  const contentBottom = content.y + content.h;
+  return [
+    { x: 0, y: 0, w: content.x, h: height },
+    { x: contentRight, y: 0, w: width - contentRight, h: height },
+    { x: 0, y: 0, w: width, h: content.y },
+    { x: 0, y: contentBottom, w: width, h: height - contentBottom },
+  ].filter((box) => box.w > 0 && box.h > 0);
+};
+
 /**
  * whole-frame の SSIM / 色差を計算する対象矩形を返す。
  * contain-resize の余白 (上下の透明帯) は比較対象でないため、paddingMask が
@@ -1882,6 +1897,19 @@ export function buildDiffReport(options: BuildDiffReportOptions): DiffReport {
   // 行の id と画素を regionScores と揃える。揃えないと、どの行の採点が全体の
   // 位置合わせでどれだけ説明できたかを突き合わせられない。適用した平行移動を
   // 渡し、設計を動かして空いた縁の帯 (平行移動で説明済みの差) を数えさせない。
+  // whole-frame の採点は content rect だけを見る。位置残差も同じ範囲にしないと、
+  // contain-resize の比較対象外の余白だけで合格が fail へ倒れる。
+  const positionalContent = toContentRegion(width, height, paddingMask);
+  const positionalResidualMask = paddingMask
+    ? buildResidualMask(
+        width,
+        height,
+        options.ignoreMask,
+        [],
+        undefined,
+        buildOutsideContentBoxes(width, height, positionalContent),
+      )
+    : options.ignoreMask;
   const reportAlignment = {
     ...alignment,
     regionResiduals: computeRegionResiduals(
@@ -1890,7 +1918,7 @@ export function buildDiffReport(options: BuildDiffReportOptions): DiffReport {
       width,
       height,
       regionScores,
-      options.ignoreMask,
+      positionalResidualMask,
       alignmentApplied ? alignment.translation : undefined,
     ),
   };

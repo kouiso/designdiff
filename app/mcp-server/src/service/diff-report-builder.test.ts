@@ -725,6 +725,8 @@ describe("buildDiffReport coordinate-space fixes", () => {
     expect(withMask.regionScores[0].structure).toBeCloseTo(1, 6);
     expect(withMask.regionScores[0].color).toBe(0);
     expect(withoutMask.regionScores[0].color).toBeGreaterThan(0);
+    expect(withMask.alignment.regionResiduals).toEqual([{ regionId: "whole-frame", residual: 0 }]);
+    expect(withMask.aggregateVerdict).toBe("pass");
   });
 
   it("cropRegion を渡すと section 写像が crop 原点ぶんシフトすること (finding 2)", async () => {
