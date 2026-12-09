@@ -182,6 +182,11 @@ if is_uint "$width" && is_uint "$height"; then
   else
     echo "swipe_probe_failed=$swipe_rc" >>"$evidence_dir/runner-host.txt"
   fi
+  # launcher の上で上向き probe を打つと app drawer が開いたまま残る。
+  # その状態で Chrome が落ちると X07 は launcher を撮ってしまうので、
+  # 計測の副作用は round へ入る前に消す。
+  adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
+  sleep 2
 fi
 
 status=0
