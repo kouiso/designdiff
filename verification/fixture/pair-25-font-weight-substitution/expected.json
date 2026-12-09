@@ -20,7 +20,9 @@
       "image": "impl-bold.png",
       "expectedVerdict": "fail",
       "expectedKinds": [],
-      "expectedIssueKinds": ["color"],
+      "expectedIssueKinds": [
+        "color"
+      ],
       "rasterizationTolerance": true,
       "independentPixelDiffRatio": {
         "against": "figma",
