@@ -951,3 +951,54 @@ test("自分の検査結果コメントは再検査しないが、人の引用�
   );
   assert.equal(caller.isOwnReportComment("普通のコメント", config, "someone"), false);
 });
+
+test("upstream の HTML と同名小見出しの回帰を写しでも防ぐ", () => {
+  const summary =
+    "## 概要\n<details>\n<summary>画面の違いを直した</summary>\n詳細\n</details>\n\n" +
+    "## 変更内容\n直した\n\n## 関連Issue\nRefs #428\n";
+  assert.deepEqual(caller.runFormatCheck(summary, "pr"), { ok: true, problems: [] });
+
+  const pre =
+    "## 概要\n書いた\n\n## 変更内容\n<pre>\n```\nexample\n</pre>\n" +
+    "## 関連Issue\nRefs #428\n";
+  assert.deepEqual(caller.runFormatCheck(pre, "pr"), { ok: true, problems: [] });
+
+  const fencedPre =
+    "## 概要\n書いた\n\n## 変更内容\n```html\n<pre>\n```\n" +
+    "## 関連Issue\nRefs #428\n";
+  assert.deepEqual(caller.runFormatCheck(fencedPre, "pr"), { ok: true, problems: [] });
+
+  const nestedClosed =
+    "## 概要\n書いた\n\n## 変更内容\n直した\n\n## 関連Issue\n" +
+    "<details>\n<summary>外</summary>\n<details>\n<summary>Refs #428</summary>\n内側\n</details>\n</details>\n";
+  assert.ok(
+    caller
+      .runFormatCheck(nestedClosed, "pr")
+      .problems.includes("「関連Issue」に #番号 か issue の URL がありません"),
+  );
+
+  const listPre =
+    "## 概要\n書いた\n\n## 変更内容\n直した\n\n## 関連Issue\n" +
+    "- item\n\n<pre>\ncode\n</pre>\n    Refs #428\n";
+  assert.ok(
+    caller
+      .runFormatCheck(listPre, "pr")
+      .problems.includes("「関連Issue」に #番号 か issue の URL がありません"),
+  );
+
+  const valid =
+    "## 概要\n書いた\n\n## 変更内容\n直した\n" +
+    "## 関連Issue\n説明\n### 関連Issue（実装）\nRefs #428\n" +
+    "## 補足\n### 関連Issue（実装）\n関連メモ\n";
+  assert.deepEqual(caller.runFormatCheck(valid, "pr"), { ok: true, problems: [] });
+
+  const outsideOnly =
+    "## 概要\n書いた\n\n## 変更内容\n直した\n" +
+    "## 関連Issue\n説明\n### 関連Issue（実装）\n関連メモ\n" +
+    "## 補足\n### 関連Issue（実装）\nRefs #428\n";
+  assert.ok(
+    caller
+      .runFormatCheck(outsideOnly, "pr")
+      .problems.includes("「関連Issue」に #番号 か issue の URL がありません"),
+  );
+});
