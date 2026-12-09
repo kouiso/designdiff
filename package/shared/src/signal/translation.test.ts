@@ -862,9 +862,9 @@ describe("白地の画面での拡大縮小の検出", { timeout: 60_000 }, () =
   });
 });
 
-// 矩形6枚の輪郭の少ない画面では、192px の軸の倍率が 0.01 を超えて外れる検体がある。
-// 0.01 を保証と書いた版 (9cee34a2) への反証で見つかった。外れ幅を文書の値に固定し、
-// 「0.01 は輪郭の多い画面の目安」であることを保つ。
+// 矩形6枚の輪郭の少ない画面では、192px の軸の倍率が 0.01 を超えて外れる検体があった。
+// 外れは整数画素だけの移動探索と輪郭不足から来るので、検出した値は 0.01 に収め、
+// 手がかりの足りない軸は unmeasured にする契約を固定する。
 describe("輪郭の少ない画面での倍率の検出", { timeout: 60_000 }, () => {
   const SPARSE_CASES = [
     { seed: 8200, scale: 1.1 },
@@ -884,33 +884,90 @@ describe("輪郭の少ない画面での倍率の検出", { timeout: 60_000 }, (
     };
   }
 
-  it("矩形6枚の画面は検出でき、誤差は文書の疎な画面の幅に収まること", () => {
-    for (const { seed, scale } of SPARSE_CASES) {
-      const { alignment, x, y } = errorsFor(seed, scale);
-      expect({ seed, scale, status: alignment.scaleStatus }).toEqual({
-        seed,
-        scale,
-        status: { x: "detected", y: "detected" },
-      });
-      expect({ seed, scale, within: x <= SCALE_SPARSE_SCENE_TOLERANCE }).toEqual({
-        seed,
-        scale,
-        within: true,
-      });
-      expect({ seed, scale, within: y <= SCALE_SPARSE_SCENE_TOLERANCE }).toEqual({
-        seed,
-        scale,
-        within: true,
-      });
-    }
+  it("輪郭の位置が足りない軸は、倍率らしき山があっても測れなかったと返すこと", () => {
+    const scene: Scene = {
+      width: 192,
+      height: 300,
+      rects: [
+        { x: 20, y: 30, w: 50, h: 40, rgb: [220, 60, 40] },
+        { x: 110, y: 150, w: 45, h: 50, rgb: [60, 80, 230] },
+      ],
+      background: WHITE,
+    };
+    const design = renderScene(IDENTITY_TRANSFORM, scene);
+    const screenshot = renderScene({ sx: 1.1, sy: 1.1, ox: 0, oy: 0 }, scene);
+
+    const { alignment } = resolveAlignment(design, screenshot, 192, 300);
+
+    expect(alignment.scale).toEqual({ x: 1, y: 1 });
+    expect(alignment.scaleStatus).toEqual({ x: "unmeasured", y: "unmeasured" });
   });
 
-  it("疎な画面の幅は、輪郭の多い画面の 0.01 より広いこと", () => {
-    // 0.01 が疎な画面にも効くと読まれないよう、外れる検体が残る間は幅を分けておく。
-    // 推定が良くなってこの検体が 0.01 に収まったら、文書の幅を狭めてこの検査を外す。
-    const worst = Math.max(...SPARSE_CASES.map(({ seed, scale }) => errorsFor(seed, scale).x));
-    expect(worst).toBeGreaterThan(SCALE_DETECTION_TOLERANCE);
-    expect(SCALE_SPARSE_SCENE_TOLERANCE).toBeGreaterThan(SCALE_DETECTION_TOLERANCE);
+  it("矩形6枚の画面では、検出した倍率は 0.01 に収まり、足りない軸は測れなかったと返すこと", () => {
+    let detectedAxes = 0;
+    for (const { seed, scale } of SPARSE_CASES) {
+      const { alignment, x, y } = errorsFor(seed, scale);
+      for (const [axis, error] of [
+        ["x", x],
+        ["y", y],
+      ] as const) {
+        const status = alignment.scaleStatus?.[axis];
+        if (status === "detected") {
+          detectedAxes++;
+          expect({ seed, scale, axis, error, within: error <= SCALE_DETECTION_TOLERANCE }).toEqual({
+            seed,
+            scale,
+            axis,
+            error,
+            within: true,
+          });
+        } else {
+          expect({ seed, scale, axis, status, scaleValue: alignment.scale[axis] }).toEqual({
+            seed,
+            scale,
+            axis,
+            status: "unmeasured",
+            scaleValue: 1,
+          });
+        }
+      }
+    }
+    // 疎な画面を全部測らない判断にすると、輪郭のある画面で使える報告まで消える。
+    expect(detectedAxes).toBeGreaterThan(0);
+  });
+
+  it.each([
+    { seed: 8200, width: 192, height: 300, scale: 1.1, axis: "x" as const },
+    { seed: 8203, width: 192, height: 300, scale: 1.2, axis: "x" as const },
+    { seed: 8200, width: 192, height: 300, scale: 0.82, axis: "x" as const },
+    { seed: 8208, width: 400, height: 300, scale: 1.05, axis: "y" as const },
+  ])("輪郭の少ない画面で 0.01 を超えて外れる倍率は、測れなかったと返すこと (seed=$seed scale=$scale axis=$axis)", ({
+    seed,
+    width,
+    height,
+    scale,
+    axis,
+  }) => {
+    const scene = randomScene(seed, width, height, 6);
+    const design = renderScene(IDENTITY_TRANSFORM, scene);
+    const screenshot = renderScene({ sx: scale, sy: scale, ox: 0, oy: 0 }, scene);
+    const { alignment } = resolveAlignment(design, screenshot, width, height);
+    const error = Math.abs(alignment.scale[axis] - scale);
+    const accepted =
+      alignment.scaleStatus?.[axis] === "unmeasured" || error <= SCALE_DETECTION_TOLERANCE;
+
+    expect({ seed, scale, axis, status: alignment.scaleStatus, error, accepted }).toEqual({
+      seed,
+      scale,
+      axis,
+      status: alignment.scaleStatus,
+      error,
+      accepted: true,
+    });
+  });
+
+  it("疎な画面の幅は、輪郭の多い画面と同じ 0.01 へ戻すこと", () => {
+    expect(SCALE_SPARSE_SCENE_TOLERANCE).toBe(SCALE_DETECTION_TOLERANCE);
   });
 });
 

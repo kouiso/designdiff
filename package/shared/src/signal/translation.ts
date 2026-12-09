@@ -400,11 +400,18 @@ export const SCALE_MIN_AXIS_LENGTH = 192;
 // 軸で測った値に対する目安で、保証ではない。短い軸は測らない (scaleStatus が
 // "unmeasured" になる)。
 export const SCALE_DETECTION_TOLERANCE = 0.01;
-// 輪郭の少ない画面 (矩形6枚の検体) で見た最大の誤差に余裕を足した幅。輪郭の位置は
-// 画素の整数の位置で突き合わせるので、輪郭が少ないと1本の位置ずれが倍率にそのまま出る。
-// 192x300 の白地で最大 0.0207、400x300 で 0.0106 だった。相関の山の高さと輪郭の数では、
-// 外れた検体と合った検体を分けられなかったので、検出を止める門にはしていない。
-export const SCALE_SPARSE_SCENE_TOLERANCE = 0.025;
+// 輪郭の少ない画面でも、検出した値は輪郭の多い画面と同じ幅で読む。足りない軸は
+// SCALE_MIN_EDGE_POSITIONS の門で unmeasured にするので、疎な画面専用の広い幅は残さない。
+// 名前は公開済みなので残し、値は SCALE_DETECTION_TOLERANCE と同じにする。
+export const SCALE_SPARSE_SCENE_TOLERANCE = SCALE_DETECTION_TOLERANCE;
+// 倍率の信頼できる山を作るには、軸の中に輪郭の位置が十分に要る。矩形6枚の疎な検体で
+// 0.01 を超えて外れた物は 35個以下で、矩形30枚の密な検体では最短の軸でも 103個以上あった。
+// 外れた検体と密な検体の間を取って、足りない軸は検出せず測れなかったと返す。
+const SCALE_MIN_EDGE_POSITIONS = 36;
+// 移動量の粗い探索は画素単位でも、中心原点へ換算した移動は小数になる。整数のままだと
+// 半画素までのずれを倍率側が埋め合わせて、疎な画面では 0.02 ほど外れた。細かい探索の
+// 移動量だけ 0.25px 刻みで追い直す。
+const SCALE_FINE_SHIFT_STEP = 0.25;
 
 // 粗い探索で縮める輪郭の並びの長さ。8000px の縦長画面を1px刻みで全候補と
 // 突き合わせると終わらないので、まず束ねた並びで当たりを付ける。
@@ -528,11 +535,16 @@ function searchAxis(
   logScales: readonly number[],
   shiftCenter: number,
   shiftRange: number,
+  shiftStep = 1,
 ): AxisSearchResult | undefined {
   let best: AxisSearchResult | undefined;
   for (const logScale of logScales) {
     const scale = Math.exp(logScale);
-    for (let shift = shiftCenter - shiftRange; shift <= shiftCenter + shiftRange; shift++) {
+    for (
+      let shift = shiftCenter - shiftRange;
+      shift <= shiftCenter + shiftRange + shiftStep / 2;
+      shift += shiftStep
+    ) {
       const score = scoreAxisCandidate(design, screenshot, scale, shift);
       // 同点なら先に見た候補を残す。並びは倍率1・移動0に近い順にしてあるので、
       // 手がかりの無い並びでは恒等が残る。
@@ -576,6 +588,11 @@ function estimateAxisScale(
 ): AxisScaleEstimate | undefined {
   const length = screenshotProfile.length;
   if (length < SCALE_MIN_AXIS_LENGTH) return undefined;
+  let edgePositions = 0;
+  for (const strength of screenshotProfile) {
+    if (strength > 0) edgePositions++;
+  }
+  if (edgePositions < SCALE_MIN_EDGE_POSITIONS) return undefined;
 
   const minLogScale = Math.log(SCALE_SEARCH_MIN);
   const maxLogScale = Math.log(SCALE_SEARCH_MAX);
@@ -614,12 +631,21 @@ function estimateAxisScale(
   const fineLogScales = stepsNearestFirst(fineSpan, fineSpan)
     .map((step) => coarse.logScale + step * SCALE_FINE_LOG_STEP)
     .filter((logScale) => logScale >= minLogScale && logScale <= maxLogScale);
-  const fine = searchAxis(
+  const integerFine = searchAxis(
     designProfile,
     screenshotProfile,
     fineLogScales,
     coarse.centeredShift * binSize,
     binSize + 2,
+  );
+  if (!integerFine) return undefined;
+  const fine = searchAxis(
+    designProfile,
+    screenshotProfile,
+    fineLogScales,
+    integerFine.centeredShift,
+    1,
+    SCALE_FINE_SHIFT_STEP,
   );
   if (!fine) return undefined;
 
