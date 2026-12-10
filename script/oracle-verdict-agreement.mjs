@@ -88,84 +88,112 @@ const matchesIndependentTranslation = (base, shifted, dx, dy) => {
   return true;
 };
 
+const evaluatePixelDiffEvidence = async (dir, expected, variant) => {
+  const rule = variant.independentPixelDiffRatio;
+  const referenceFile = rule.against === "figma" ? expected.figmaFrame : "impl-correct.png";
+  const [variantRgb, referenceRgb] = await Promise.all([
+    loadRgbRaw(path.join(dir, variant.image)),
+    loadRgbRaw(path.join(dir, referenceFile)),
+  ]);
+  const ratio = strongPixelDiffRatio(variantRgb, referenceRgb);
+  const inRange =
+    (rule.min === undefined || ratio >= rule.min) && (rule.max === undefined || ratio <= rule.max);
+  return {
+    kind: "pixelDiffRatio",
+    ok: inRange,
+    detail: `${referenceFile} との強差分率 ${ratio.toFixed(6)} が宣言範囲 ${rule.min ?? 0}..${rule.max ?? 1}`,
+  };
+};
+
+const evaluateTranslationEvidence = async (dir, variant) => {
+  const [base, shifted] = await Promise.all([
+    loadRgbRaw(path.join(dir, "impl-correct.png")),
+    loadRgbRaw(path.join(dir, variant.image)),
+  ]);
+  const { dx, dy } = variant.independentTranslation;
+  return {
+    kind: "translation",
+    ok: matchesIndependentTranslation(base, shifted, dx, dy),
+    detail: `impl-correct の (${dx},${dy}) 平行移動とraw画素が一致`,
+  };
+};
+
+const buildIgnoredMask = (width, height, regions) => {
+  const ignored = new Uint8Array(width * height);
+  for (const region of regions) {
+    const left = Math.max(0, Math.floor(region.x));
+    const top = Math.max(0, Math.floor(region.y));
+    const right = Math.min(width, Math.floor(region.x + region.width));
+    const bottom = Math.min(height, Math.floor(region.y + region.height));
+    for (let y = top; y < bottom; y += 1) ignored.fill(1, y * width + left, y * width + right);
+  }
+  return ignored;
+};
+
+const measureSystemUiAlignment = (design, screenshot, translation, regions) => {
+  const width = design.width;
+  const height = design.height;
+  const ignored = buildIgnoredMask(width, height, regions);
+  let evaluated = 0;
+  let diff = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (ignored[y * width + x] === 1) continue;
+      evaluated += 1;
+      const sourceX = x - translation.x;
+      const sourceY = y - translation.y;
+      const targetOffset = (y * width + x) * 3;
+      const inBounds = sourceX >= 0 && sourceX < width && sourceY >= 0 && sourceY < height;
+      if (!inBounds) {
+        diff += 1;
+        continue;
+      }
+      const sourceOffset = (sourceY * width + sourceX) * 3;
+      if (
+        design.data[sourceOffset] !== screenshot.data[targetOffset] ||
+        design.data[sourceOffset + 1] !== screenshot.data[targetOffset + 1] ||
+        design.data[sourceOffset + 2] !== screenshot.data[targetOffset + 2]
+      ) {
+        diff += 1;
+      }
+    }
+  }
+  return {
+    diff,
+    matchRate: evaluated === 0 ? 0 : Math.round((100 * (evaluated - diff) * 100) / evaluated) / 100,
+  };
+};
+
+const evaluateSystemUiEvidence = async (dir, expected, variant) => {
+  const expectation = variant.independentSystemUiAlignment;
+  const [design, screenshot] = await Promise.all([
+    loadRgbRaw(path.join(dir, expected.figmaFrame)),
+    loadRgbRaw(path.join(dir, variant.image)),
+  ]);
+  const measured = measureSystemUiAlignment(
+    design,
+    screenshot,
+    expectation.translation,
+    variant.ignoreRegions ?? [],
+  );
+  return {
+    kind: "systemUiAlignment",
+    ok:
+      measured.matchRate === expectation.matchRate && measured.diff === expectation.diffPixelCount,
+    detail: `system UI 除外後の一致率 ${measured.matchRate}%・差分 ${measured.diff} 画素`,
+  };
+};
+
 const evaluateIndependentEvidence = async (dir, expected, variant) => {
   const checks = [];
   if (variant.independentPixelDiffRatio) {
-    const rule = variant.independentPixelDiffRatio;
-    const referenceFile = rule.against === "figma" ? expected.figmaFrame : "impl-correct.png";
-    const [variantRgb, referenceRgb] = await Promise.all([
-      loadRgbRaw(path.join(dir, variant.image)),
-      loadRgbRaw(path.join(dir, referenceFile)),
-    ]);
-    const ratio = strongPixelDiffRatio(variantRgb, referenceRgb);
-    const inRange =
-      (rule.min === undefined || ratio >= rule.min) &&
-      (rule.max === undefined || ratio <= rule.max);
-    checks.push({
-      kind: "pixelDiffRatio",
-      ok: inRange,
-      detail: `${referenceFile} との強差分率 ${ratio.toFixed(6)} が宣言範囲 ${rule.min ?? 0}..${rule.max ?? 1}`,
-    });
+    checks.push(await evaluatePixelDiffEvidence(dir, expected, variant));
   }
   if (variant.independentTranslation) {
-    const [base, shifted] = await Promise.all([
-      loadRgbRaw(path.join(dir, "impl-correct.png")),
-      loadRgbRaw(path.join(dir, variant.image)),
-    ]);
-    const { dx, dy } = variant.independentTranslation;
-    checks.push({
-      kind: "translation",
-      ok: matchesIndependentTranslation(base, shifted, dx, dy),
-      detail: `impl-correct の (${dx},${dy}) 平行移動とraw画素が一致`,
-    });
+    checks.push(await evaluateTranslationEvidence(dir, variant));
   }
   if (variant.independentSystemUiAlignment) {
-    const expectation = variant.independentSystemUiAlignment;
-    const [design, screenshot] = await Promise.all([
-      loadRgbRaw(path.join(dir, expected.figmaFrame)),
-      loadRgbRaw(path.join(dir, variant.image)),
-    ]);
-    const width = design.width;
-    const height = design.height;
-    const ignored = new Uint8Array(width * height);
-    for (const region of variant.ignoreRegions ?? []) {
-      const left = Math.max(0, Math.floor(region.x));
-      const top = Math.max(0, Math.floor(region.y));
-      const right = Math.min(width, Math.floor(region.x + region.width));
-      const bottom = Math.min(height, Math.floor(region.y + region.height));
-      for (let y = top; y < bottom; y += 1) ignored.fill(1, y * width + left, y * width + right);
-    }
-    let evaluated = 0;
-    let diff = 0;
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        if (ignored[y * width + x] === 1) continue;
-        evaluated += 1;
-        const sourceX = x - expectation.translation.x;
-        const sourceY = y - expectation.translation.y;
-        const targetOffset = (y * width + x) * 3;
-        const inBounds = sourceX >= 0 && sourceX < width && sourceY >= 0 && sourceY < height;
-        if (!inBounds) {
-          diff += 1;
-          continue;
-        }
-        const sourceOffset = (sourceY * width + sourceX) * 3;
-        if (
-          design.data[sourceOffset] !== screenshot.data[targetOffset] ||
-          design.data[sourceOffset + 1] !== screenshot.data[targetOffset + 1] ||
-          design.data[sourceOffset + 2] !== screenshot.data[targetOffset + 2]
-        ) {
-          diff += 1;
-        }
-      }
-    }
-    const matchRate =
-      evaluated === 0 ? 0 : Math.round((100 * (evaluated - diff) * 100) / evaluated) / 100;
-    checks.push({
-      kind: "systemUiAlignment",
-      ok: matchRate === expectation.matchRate && diff === expectation.diffPixelCount,
-      detail: `system UI 除外後の一致率 ${matchRate}%・差分 ${diff} 画素`,
-    });
+    checks.push(await evaluateSystemUiEvidence(dir, expected, variant));
   }
   if (checks.length === 0) return { status: "missing", checks };
   return {
