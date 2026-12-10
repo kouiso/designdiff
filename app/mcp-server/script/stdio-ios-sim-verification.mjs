@@ -72,12 +72,24 @@ const transport = new StdioClientTransport({
   },
   stderr: "pipe",
 });
-transport.stderr?.resume();
+let serverStderrTail = "";
+transport.stderr?.on("data", (chunk) => {
+  serverStderrTail = `${serverStderrTail}${chunk}`.slice(-4096);
+});
 const client = new Client({ name: "ios-sim-verify", version: "1.0.0" });
 client.onerror = (error) => protocolErrors.push(error.message);
 await client.connect(transport);
-const call = (name, args) =>
-  client.callTool({ name, arguments: args }, undefined, { timeout: 120_000 });
+const call = async (name, args, timeout = 120_000) => {
+  try {
+    return await client.callTool({ name, arguments: args }, undefined, { timeout });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `${message}\nMCP server stderr tail:\n${serverStderrTail.trim() || "(empty)"}`,
+      { cause: error },
+    );
+  }
+};
 const text = (result) =>
   result.content
     .filter((item) => item.type === "text")
@@ -98,10 +110,18 @@ await sharp({
   .png()
   .toFile(designPath);
 
-const captureResult = await call("compare_design", {
-  design_source: designPath,
-  capture_device: "ios-sim",
-});
+const captureStartedAt = Date.now();
+// 初回は simulator・sharp・Node の cache が冷たく、GitHub macOS runner では
+// 120 秒を超える。測定を緩めるのではなく、冷機でも完走する上限へ揃える。
+// server はこの呼び出しで温まるので、後続の scroll 拒否は従来の上限のままにする。
+const captureResult = await call(
+  "compare_design",
+  {
+    design_source: designPath,
+    capture_device: "ios-sim",
+  },
+  300_000,
+);
 const payload = captureResult.structuredContent ?? {};
 evidence.results.X06_ios_sim_capture = {
   isError: captureResult.isError === true,
@@ -116,6 +136,7 @@ evidence.results.X06_ios_sim_capture = {
   ignoreRegionResolution: payload.ignoreRegionResolution,
   toastBandCandidates: payload.toastBandCandidates,
   comparisonConditions: payload.comparisonConditions,
+  durationMs: Date.now() - captureStartedAt,
 };
 assert.ok(!captureResult.isError, `capture via ios-sim failed: ${text(captureResult)}`);
 // 撮影画像は mobile-capture が homedir 側 (~/.figdiff/cache/capture) に

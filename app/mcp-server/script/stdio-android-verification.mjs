@@ -40,6 +40,7 @@ import {
   waitForPageRender,
   x07ScrollGate,
 } from "./lib/page-render-oracle.mjs";
+import { waitForPackageFocus, waitForProcessExit } from "./lib/chrome-relaunch.mjs";
 
 const execFileAsync = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -358,9 +359,50 @@ const captureScreen = async () => {
   });
   return Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout);
 };
+const readChromePid = async () => {
+  const result = await adb([
+    "-s",
+    scrollDevice.serial,
+    "shell",
+    "pidof",
+    "com.android.chrome",
+  ]).catch((error) => ({
+    stdout: "",
+    stderr: error instanceof Error ? error.message : String(error),
+  }));
+  return String(result.stdout ?? "");
+};
+// X07 の失敗が「結合」なのか「Chrome が前面から退いた環境要因」なのかを
+// 分ける。swipe probe が launcher の app drawer を開いたまま残る個体では、
+// 縞の描画後に Chrome だけが落ちると撮影対象が launcher へ戻る。
+const readChromeFocus = async () => {
+  const [{ stdout: windowDump }, pidResult] = await Promise.all([
+    adb(["-s", scrollDevice.serial, "shell", "dumpsys", "window"]),
+    adb(["-s", scrollDevice.serial, "shell", "pidof", "com.android.chrome"]).catch((error) => ({
+      stdout: "",
+      stderr: error instanceof Error ? error.message : String(error),
+    })),
+  ]);
+  const focusLine = windowDump
+    .split(/\r?\n/)
+    .find((line) => line.includes("mCurrentFocus="))
+    ?.trim();
+  return {
+    focus: focusLine ?? null,
+    chromePid: String(pidResult.stdout ?? "").trim() || null,
+  };
+};
 await adb(["-s", scrollDevice.serial, "shell", "am", "force-stop", "com.android.chrome"]).catch(
   () => {},
 );
+// force-stop は非同期で、停止中の package への start は端末に落とされることがある。
+// 画面が launcher へ戻っただけでは停止完了を証明できないので、pid が消えるまで待つ。
+const processStop = await waitForProcessExit({ readPid: readChromePid });
+evidence.results.chromeProcessStop = processStop;
+if (!processStop.stopped) {
+  persistEvidence();
+  assert.fail("Chrome process did not stop before relaunch");
+}
 // round 2 では round 1 の Chrome が fixture を表示したまま残る。force-stop 直後でも
 // 端末はアプリの最終フレームを短時間映すことがあり、その残像を新しい描画と
 // 取り違えると Chrome が foreground へ戻る前に scroll へ進んでホーム画面を撮る。
@@ -386,7 +428,7 @@ if (!process.env.ANDROID_PAGE_URL) {
     note: "external ANDROID_PAGE_URL is not the stripe fixture; visual stale-frame wait skipped",
   };
 }
-await adb([
+const chromeLaunch = await adb([
   "-s",
   scrollDevice.serial,
   "shell",
@@ -399,27 +441,21 @@ await adb([
   "-d",
   pageUrl,
 ]);
-
-// X07 の失敗が「結合」なのか「Chrome が前面から退いた環境要因」なのかを
-// 分ける。swipe probe が launcher の app drawer を開いたまま残る個体では、
-// 縞の描画後に Chrome だけが落ちると撮影対象が launcher へ戻る。
-const readChromeFocus = async () => {
-  const [{ stdout: windowDump }, pidResult] = await Promise.all([
-    adb(["-s", scrollDevice.serial, "shell", "dumpsys", "window"]),
-    adb(["-s", scrollDevice.serial, "shell", "pidof", "com.android.chrome"]).catch((error) => ({
-      stdout: "",
-      stderr: error instanceof Error ? error.message : String(error),
-    })),
-  ]);
-  const focusLine = windowDump
-    .split(/\r?\n/)
-    .find((line) => line.includes("mCurrentFocus="))
-    ?.trim();
-  return {
-    focus: focusLine ?? null,
-    chromePid: String(pidResult.stdout ?? "").trim() || null,
-  };
+evidence.results.chromeLaunch = {
+  stdout: String(chromeLaunch.stdout ?? "").trim(),
+  stderr: String(chromeLaunch.stderr ?? "").trim(),
 };
+// am start は exit 0 でも端末側で落とされると launcher のまま残る。描画待ちへ進む前に、
+// window focus が Chrome へ移ったことを別途確かめる。
+const focusWait = await waitForPackageFocus({
+  readFocus: async () => (await readChromeFocus()).focus,
+  packageName: "com.android.chrome",
+});
+evidence.results.chromeFocusWait = focusWait;
+if (!focusWait.focused) {
+  persistEvidence();
+  assert.fail("Chrome did not come to the foreground after relaunch");
+}
 // ブラウザ描画待ち。低速エミュレータでは固定時間待ちだとページ未描画のまま
 // scroll が走って1枚しか撮れないので、縞模様の彩色画素が出るまで待つ。
 // 判定は画面サイズ非依存の比率 + 既知 fixture 色で行う
