@@ -647,6 +647,13 @@ test("注意だけで通す形は結果の文に規則名と行番号だけで�
   assert.ok(!report.includes("/Users/example/work"));
 });
 
+test("sha256 の公開証跡は止めず、注意だけで人の判断へ残す", () => {
+  const r = caller.runPublicCheck(`sha256: ${"a".repeat(64)}`);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.hits, []);
+  assert.ok(r.notices.some((n) => n.rule === "注意: 64字以上の16進" && n.line === 1));
+});
+
 test("注意は規則ごとにまとめ、行番号は20件までに制限する", () => {
   const notices = Array.from({ length: 25 }, (_, i) => ({
     rule: "注意: パス",
