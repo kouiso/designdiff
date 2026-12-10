@@ -83,6 +83,18 @@ describe("judgePageRender", () => {
     expect(judgePageRender(data, info3(360, 800), { fixturePage: false }).rendered).toBe(true);
     expect(judgePageRender(data, info3(360, 800), { fixturePage: true }).rendered).toBe(false);
   });
+
+  it("縞色に近い無彩色の壁紙は fixture と判定しない", () => {
+    const data = solidScreen(360, 800, [0x66, 0x66, 0x66]);
+    const result = judgePageRender(data, info3(360, 800));
+    expect(result.rendered).toBe(false);
+  });
+
+  it("縞色だけの無地画面は帯の並びが無いので fixture と判定しない", () => {
+    const data = solidScreen(360, 800, STRIPE_COLORS[0]);
+    const result = judgePageRender(data, info3(360, 800));
+    expect(result.rendered).toBe(false);
+  });
 });
 
 describe("waitForPageRender + x07ScrollGate", () => {
@@ -126,13 +138,25 @@ describe("waitForFixtureHidden", () => {
     sharp(data, { raw: { width, height, channels: 3 } })
       .png()
       .toBuffer();
+  const fakeTimer = () => {
+    let current = 0;
+    return {
+      now: () => current,
+      sleep: (ms) => {
+        current += ms;
+        return Promise.resolve();
+      },
+    };
+  };
 
   it("最初から fixture でない画面 → hidden:true", async () => {
     const blank = await toPng(solidScreen(320, 640, [0xff, 0xff, 0xff]), 320, 640);
+    const timer = fakeTimer();
     const wait = await waitForFixtureHidden({
       captureScreen: () => Promise.resolve(blank),
       deadlineMs: 200,
       intervalMs: 10,
+      ...timer,
     });
     expect(wait.hidden).toBe(true);
     expect(wait.attempts).toBe(1);
@@ -142,10 +166,12 @@ describe("waitForFixtureHidden", () => {
     const fixture = await toPng(stripeScreen(320, 640), 320, 640);
     const blank = await toPng(solidScreen(320, 640, [0xff, 0xff, 0xff]), 320, 640);
     const shots = [fixture, blank];
+    const timer = fakeTimer();
     const wait = await waitForFixtureHidden({
       captureScreen: () => Promise.resolve(shots.shift() ?? blank),
       deadlineMs: 500,
       intervalMs: 10,
+      ...timer,
     });
     expect(wait.hidden).toBe(true);
     expect(wait.attempts).toBe(2);
@@ -153,13 +179,15 @@ describe("waitForFixtureHidden", () => {
 
   it("fixture が残り続ける → hidden:false で残像を evidence に残せる", async () => {
     const fixture = await toPng(stripeScreen(320, 640), 320, 640);
+    const timer = fakeTimer();
     const wait = await waitForFixtureHidden({
       captureScreen: () => Promise.resolve(fixture),
       deadlineMs: 60,
       intervalMs: 10,
+      ...timer,
     });
     expect(wait.hidden).toBe(false);
     expect(wait.lastShot).toBe(fixture);
-    expect(wait.attempts).toBeGreaterThanOrEqual(1);
+    expect(wait.attempts).toBe(6);
   });
 });

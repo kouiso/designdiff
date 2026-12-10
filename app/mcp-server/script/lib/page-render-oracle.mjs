@@ -12,6 +12,11 @@ import { STRIPE_COLORS } from "./stripe-stitch-oracle.mjs";
 // 検証ページの縞間の暗帯色。ドライバの tallHtml と揃える。
 const DARK_BAND = [0x11, 0x11, 0x11];
 const COLOR_DISTANCE = 60;
+// 縞色は彩度が高い。無彩色の壁紙が茶色や青色の縞へ近い距離でも、
+// 彩度の無い画素を縞と取り違えない。
+const MIN_STRIPE_CHROMA_SPREAD = 40;
+// 画面の一部分だけが見えていても帯の交互を確かめられる最低回数。
+const MIN_STRIPE_BAND_TRANSITIONS = 2;
 // 1検体あたりの標本数の目安。画素数から間引き間隔を決めて揃える。
 const TARGET_SAMPLES = 4096;
 // 描画済み fixture は色帯と暗帯がページ領域をほぼ埋める。ブラウザ UI や
@@ -38,6 +43,14 @@ export const judgePageRender = (data, info, { fixturePage = true } = {}) => {
   let darkBand = 0;
   let chromatic = 0;
   const stripeColorsSeen = new Set();
+  const classifyFixturePixel = (r, g, b) => {
+    if (distanceTo(r, g, b, DARK_BAND) <= COLOR_DISTANCE) return "dark";
+    if (Math.max(r, g, b) - Math.min(r, g, b) < MIN_STRIPE_CHROMA_SPREAD) return null;
+    for (let id = 0; id < STRIPE_COLORS.length; id += 1) {
+      if (distanceTo(r, g, b, STRIPE_COLORS[id]) <= COLOR_DISTANCE) return id;
+    }
+    return null;
+  };
   for (let p = 0; p < pixels; p += stride) {
     const i = p * info.channels;
     const r = data[i];
@@ -45,36 +58,59 @@ export const judgePageRender = (data, info, { fixturePage = true } = {}) => {
     const b = data[i + 2];
     sampleCount += 1;
     if (Math.max(Math.abs(r - g), Math.abs(g - b), Math.abs(r - b)) > 60) chromatic += 1;
-    if (distanceTo(r, g, b, DARK_BAND) <= COLOR_DISTANCE) {
+    const fixtureClass = classifyFixturePixel(r, g, b);
+    if (fixtureClass === "dark") {
       darkBand += 1;
+    } else if (fixtureClass !== null) {
+      stripe += 1;
+      stripeColorsSeen.add(fixtureClass);
+    }
+  }
+  const columns = [0.25, 0.5, 0.75].map((ratio) => Math.floor(info.width * ratio));
+  const rowStep = Math.max(1, Math.floor(info.height / 400));
+  let bandType = null;
+  let bandRows = 0;
+  let stripeBandTransitions = 0;
+  for (let y = 0; y < info.height; y += rowStep) {
+    let stripeVotes = 0;
+    let darkVotes = 0;
+    for (const x of columns) {
+      const i = (y * info.width + x) * info.channels;
+      const fixtureClass = classifyFixturePixel(data[i], data[i + 1], data[i + 2]);
+      if (fixtureClass === "dark") darkVotes += 1;
+      else if (fixtureClass !== null) stripeVotes += 1;
+    }
+    const rowType = stripeVotes >= 2 ? "stripe" : darkVotes >= 2 ? "dark" : null;
+    if (rowType === null) continue;
+    if (rowType === bandType) {
+      bandRows += 1;
       continue;
     }
-    for (let id = 0; id < STRIPE_COLORS.length; id += 1) {
-      if (distanceTo(r, g, b, STRIPE_COLORS[id]) <= COLOR_DISTANCE) {
-        stripe += 1;
-        stripeColorsSeen.add(id);
-        break;
-      }
-    }
+    if (bandType !== null && bandRows >= 2) stripeBandTransitions += 1;
+    bandType = rowType;
+    bandRows = 1;
   }
   const stripeRatio = stripe / sampleCount;
   const fixtureRatio = (stripe + darkBand) / sampleCount;
   const chromaticRatio = chromatic / sampleCount;
+  const hasStripeBandStructure = stripeBandTransitions >= MIN_STRIPE_BAND_TRANSITIONS;
   const base = {
     sampleCount,
     stripeRatio,
     fixtureRatio,
     chromaticRatio,
     stripeColorsSeen: stripeColorsSeen.size,
+    stripeBandTransitions,
   };
   if (fixturePage) {
-    const rendered = stripeRatio >= MIN_STRIPE_RATIO && fixtureRatio >= MIN_FIXTURE_RATIO;
+    const rendered =
+      stripeRatio >= MIN_STRIPE_RATIO && fixtureRatio >= MIN_FIXTURE_RATIO && hasStripeBandStructure;
     return {
       ...base,
       rendered,
       reason: rendered
         ? "stripe fixture colors fill the content area"
-        : `stripeRatio ${stripeRatio.toFixed(3)} / fixtureRatio ${fixtureRatio.toFixed(3)} below threshold`,
+        : `stripeRatio ${stripeRatio.toFixed(3)} / fixtureRatio ${fixtureRatio.toFixed(3)} / bandTransitions ${stripeBandTransitions} below threshold`,
     };
   }
   const rendered = chromaticRatio >= MIN_CHROMATIC_RATIO;
@@ -130,18 +166,20 @@ export const waitForFixtureHidden = async ({
   captureScreen,
   deadlineMs = 10_000,
   intervalMs = 500,
+  now = () => Date.now(),
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
 }) => {
-  const deadline = Date.now() + deadlineMs;
+  const deadline = now() + deadlineMs;
   let attempts = 0;
   let judgment = null;
   let lastShot = null;
-  while (Date.now() < deadline) {
+  while (now() < deadline) {
     attempts += 1;
     lastShot = await captureScreen();
     const { data, info } = await sharp(lastShot).raw().toBuffer({ resolveWithObject: true });
     judgment = judgePageRender(data, info, { fixturePage: true });
     if (!judgment.rendered) return { hidden: true, attempts, lastShot, ...judgment };
-    await new Promise((r) => setTimeout(r, intervalMs));
+    await sleep(intervalMs);
   }
   return {
     hidden: false,
