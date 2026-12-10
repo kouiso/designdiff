@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -16,6 +17,7 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import process from "node:process";
 import test from "node:test";
 
 const require = createRequire(import.meta.url);
@@ -570,11 +572,14 @@ test("ラベルの付け外し・下書き化・下書き解除は本文の変�
 const WORKFLOW = readFileSync(path.join(ROOT, ".github/workflows/text-checks.yml"), "utf8");
 
 test("workflow の権限は issue コメントの upsert に必要な最小限にする", () => {
-  const permissions = WORKFLOW.match(/permissions:\n((?: {2}[^\n]+\n)+)/);
+  const permissionKeys = [...WORKFLOW.matchAll(/^ *permissions:\s*$/gm)];
+  assert.equal(permissionKeys.length, 1, "job 単位の permissions を足しても検知できるよう個数を固定する");
+  const permissions = WORKFLOW.match(/^permissions:\n((?: {2}[^\n]+\n)+)/m);
   assert.ok(permissions, "permissions ブロックがある");
   assert.match(permissions[1], /contents: read/);
   assert.match(permissions[1], /issues: write/);
-  assert.doesNotMatch(permissions[1], /pull-requests:/);
+  assert.match(permissions[1], /pull-requests: write/);
+  assert.doesNotMatch(permissions[1], /pull-requests: admin/);
 });
 
 test("workflow は既定ブランチの検査ファイルだけを資格情報なしで取り出す", () => {
@@ -672,8 +677,11 @@ test("子プロセスの出力容量は本文上限いっぱいの注意を受�
 test("workflow はコメント作成・編集でも公開内容チェックを動かし、通知はコメントIDごとに分ける", () => {
   assert.match(WORKFLOW, /issue_comment:\n\s+types: \[created, edited\]/);
   assert.match(WORKFLOW, /pull_request_review_comment:\n\s+types: \[created, edited\]/);
-  assert.match(WORKFLOW, /public-comment-\$\{target\.commentId\}/);
-  assert.match(WORKFLOW, /target\.kind === 'comment'/);
+  assert.match(WORKFLOW, /checks\.runEventChecks/);
+  assert.equal(
+    caller.formatReport("public", { ok: true, hits: [], notices: [] }, config, "public-comment-10").split("\n")[0],
+    `${config.marker}:public-comment-10`,
+  );
 });
 
 test("対象外: ボット・下書き PR・アラート系ラベルは書き方チェックを飛ばす", () => {
@@ -905,17 +913,46 @@ test("sparse-checkout の行は caller の使うファイルを全部含み、�
 });
 
 test("導入直後だけ bootstrap を省き、運用中に caller が無ければ fail-closed", () => {
-  assert.match(WORKFLOW, /- name: Detect first-run bootstrap\n\s+id: bootstrap\n\s+run: \|/);
-  assert.ok(WORKFLOW.includes('if [ -f "$caller" ]; then'));
-  assert.ok(WORKFLOW.includes('if [ ! -f "$workflow" ]; then'));
-  assert.ok(
-    WORKFLOW.includes(
-      'echo "::error::text checks の workflow は既定ブランチにあるのに caller がありません"',
-    ),
-  );
+  assert.ok(WORKFLOW.includes("run: bash .github/scripts/text-checks-bootstrap.sh"));
+  assert.ok(WORKFLOW.includes(".github/scripts/text-checks-bootstrap.sh"));
   assert.ok(WORKFLOW.includes("if: steps.bootstrap.outputs.skip != 'true'"));
-  assert.ok(WORKFLOW.includes("checks.executePlan"));
-  assert.ok(WORKFLOW.includes("通知コメントを書けません"));
+  assert.ok(WORKFLOW.includes("checks.runEventChecks"));
+});
+
+test("bootstrap の3分岐を実際に実行する", (t) => {
+  const script = path.join(ROOT, ".github/scripts/text-checks-bootstrap.sh");
+  const run = (files) => {
+    const dir = mkdtempSync(path.join(tmpdir(), "text-checks-bootstrap-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    mkdirSync(path.join(dir, ".github/scripts"), { recursive: true });
+    mkdirSync(path.join(dir, ".github/workflows"), { recursive: true });
+    if (files.caller) writeFileSync(path.join(dir, ".github/scripts/text-checks-caller.cjs"), "");
+    if (files.workflow) writeFileSync(path.join(dir, ".github/workflows/text-checks.yml"), "");
+    const output = path.join(dir, "github-output");
+    writeFileSync(output, "");
+    return {
+      dir,
+      output,
+      result: childProcess.spawnSync("bash", [script], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_OUTPUT: output },
+      }),
+    };
+  };
+
+  const normal = run({ caller: true, workflow: true });
+  assert.equal(normal.result.status, 0, normal.result.stderr);
+  assert.match(readFileSync(normal.output, "utf8"), /skip=false/);
+
+  const firstRun = run({ caller: false, workflow: false });
+  assert.equal(firstRun.result.status, 0, firstRun.result.stderr);
+  assert.match(readFileSync(firstRun.output, "utf8"), /skip=true/);
+  assert.match(firstRun.result.stdout, /導入PR/);
+
+  const broken = run({ caller: false, workflow: true });
+  assert.notEqual(broken.result.status, 0);
+  assert.match(broken.result.stdout, /caller がありません/);
 });
 
 test("issue フォームの必須見出しは headings.json の別名とそろっている", () => {
@@ -966,6 +1003,18 @@ test("自分の検査結果コメントは再検査しないが、人の引用�
     false,
   );
   assert.equal(caller.isOwnReportComment("普通のコメント", config, "someone"), false);
+  assert.equal(
+    caller.isOwnReportComment("<!-- text-checks:428 -->:public-body\n投稿者不明", config),
+    false,
+  );
+  assert.equal(
+    caller.isOwnReportComment(
+      "引用の下に目印がある\n<!-- text-checks:428 -->:public-body\n結果",
+      config,
+      "github-actions[bot]",
+    ),
+    false,
+  );
 });
 
 test("upstream の HTML と同名小見出しの回帰を写しでも防ぐ", () => {
@@ -1064,4 +1113,289 @@ test("upstream の HTML と同名小見出しの回帰を写しでも防ぐ", ()
       .runFormatCheck(htmlAttributeComment, "pr")
       .problems.includes("「関連Issue」に #番号 か issue の URL がありません"),
   );
+});
+
+test("コメント経路: 人が目印を真似したコメントでも公開内容を検査し、赤なら失敗を返す", async () => {
+  const plans = [];
+  const infos = [];
+  const core = {
+    info: (message) => infos.push(message),
+    warning: () => undefined,
+  };
+  let scanned = "";
+  const result = await caller.checkCommentTarget({
+    target: {
+      kind: "comment",
+      number: 1,
+      body: `${config.marker}:public-comment-10\n${FAKE["秘密の値(よくある鍵の形)"]}`,
+      author: "someone",
+      commentId: 10,
+      commentUrl: "https://example.test/comment/10",
+    },
+    existing: [],
+    config,
+    extraFile: null,
+    execute: async (plan) => plans.push(plan),
+    core,
+    runPublicCheckImpl: (text) => {
+      scanned = text;
+      return {
+        ok: false,
+        hits: [{ rule: "秘密の値(よくある鍵の形)", line: 2, count: 1 }],
+        notices: [],
+      };
+    },
+  });
+
+  assert.equal(result.skipped, false);
+  assert.equal(scanned.includes("EXAMPLEONLY0000"), true);
+  assert.deepEqual(result.failures, ["公開内容チェック: 秘密の値(よくある鍵の形)"]);
+  assert.equal(plans[0]?.action, "create");
+  assert.equal(infos.length, 0);
+});
+
+test("コメント経路: 通知を書けなくても失敗を返し、緑なら失敗にしない", async () => {
+  const warnings = [];
+  const core = {
+    info: () => undefined,
+    warning: (message) => warnings.push(message),
+  };
+  const target = {
+    kind: "comment",
+    number: 1,
+    body: "普通のコメント",
+    author: "someone",
+    commentId: 11,
+    commentUrl: "https://example.test/comment/11",
+  };
+  const failedWrite = await caller.checkCommentTarget({
+    target,
+    existing: [],
+    config,
+    extraFile: null,
+    execute: async () => {
+      const error = new Error("forbidden");
+      error.status = 403;
+      throw error;
+    },
+    core,
+    runPublicCheckImpl: () => ({ ok: false, hits: [{ rule: "秘密", line: 1, count: 1 }], notices: [] }),
+  });
+  assert.deepEqual(failedWrite.failures, ["通知コメントを書けません", "公開内容チェック: 秘密"]);
+  assert.match(warnings[0], /通知コメントを書けませんでした/);
+
+  const pass = await caller.checkCommentTarget({
+    target,
+    existing: [],
+    config,
+    extraFile: null,
+    execute: async () => undefined,
+    core,
+    runPublicCheckImpl: () => ({ ok: true, hits: [], notices: [] }),
+  });
+  assert.deepEqual(pass.failures, []);
+});
+
+test("本文経路: 公開内容と書き方の失敗を両方返し、通知失敗も落とさない", async () => {
+  const core = { info: () => undefined, warning: () => undefined };
+  const result = await caller.checkBodyTarget({
+    target: {
+      kind: "pull_request",
+      number: 2,
+      body: "本文",
+      author: "someone",
+      labels: [],
+      draft: false,
+    },
+    existing: [],
+    config,
+    extraFile: null,
+    execute: async () => undefined,
+    core,
+    runPublicCheckImpl: () => ({
+      ok: false,
+      hits: [{ rule: "秘密", line: 1, count: 1 }],
+      notices: [],
+    }),
+    runFormatCheckImpl: () => ({ ok: false, problems: ["見出しがありません"] }),
+  });
+
+  assert.deepEqual(result.failures, ["公開内容チェック: 秘密", "書き方チェック: 1件不足"]);
+
+  const writeFailure = await caller.checkBodyTarget({
+    target: {
+      kind: "issue",
+      number: 3,
+      body: "本文",
+      author: "someone",
+      labels: [],
+      draft: false,
+    },
+    existing: [],
+    config,
+    extraFile: null,
+    execute: async () => {
+      throw new Error("forbidden");
+    },
+    core,
+    runPublicCheckImpl: () => ({ ok: true, hits: [], notices: [] }),
+    runFormatCheckImpl: () => ({ ok: true, problems: [] }),
+  });
+  assert.deepEqual(writeFailure.failures, [
+    "公開内容の通知コメントを書けません",
+    "書き方の通知コメントを書けません",
+  ]);
+});
+
+test("verify-text-check-source: 上流ディレクトリ経路の成功と読めないファイルの失敗を確かめる", (t) => {
+  const script = path.join(ROOT, "script/verify-text-check-source.mjs");
+  const makeUpstream = (omitSource = null) => {
+    const upstream = mkdtempSync(path.join(tmpdir(), "text-checks-upstream-"));
+    t.after(() => rmSync(upstream, { recursive: true, force: true }));
+    for (const file of source.files) {
+      if (file.source === omitSource) continue;
+      const target = path.join(upstream, file.source);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, readFileSync(path.join(ROOT, file.path)));
+    }
+    return upstream;
+  };
+  const run = (upstream) =>
+    childProcess.spawnSync("node", [script], {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: { ...process.env, TEXT_CHECKS_UPSTREAM_DIR: upstream },
+    });
+
+  const pass = run(makeUpstream());
+  assert.equal(pass.status, 0, pass.stderr);
+  assert.match(pass.stdout, /OK: 13 ファイル/);
+
+  const missing = run(makeUpstream("script/checks/public_text_check.py"));
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /上流を読めません/);
+});
+
+
+function fakeGithub(existing) {
+  const calls = [];
+  return {
+    calls,
+    github: {
+      paginate: async (_method, args) => {
+        calls.push(["paginate", args]);
+        return existing;
+      },
+      rest: {
+        issues: {
+          listComments: {},
+          updateComment: async (args) => calls.push(["updateComment", args]),
+          createComment: async (args) => calls.push(["createComment", args]),
+        },
+      },
+    },
+  };
+}
+
+function fakeCore() {
+  const infos = [];
+  const warnings = [];
+  const failures = [];
+  return {
+    infos,
+    warnings,
+    failures,
+    core: {
+      info: (message) => infos.push(message),
+      warning: (message) => warnings.push(message),
+      setFailed: (message) => failures.push(message),
+    },
+  };
+}
+
+test("runEventChecks: コメント経路の upsert と setFailed を実際に配線する", async () => {
+  const { github, calls } = fakeGithub([]);
+  const { core, failures } = fakeCore();
+  const result = await caller.runEventChecks({
+    github,
+    context: {
+      repo: { owner: "kouiso", repo: "designdiff" },
+      payload: {
+        action: "created",
+        issue: { number: 11 },
+        comment: {
+          body: "人のコメント",
+          user: { login: "someone" },
+          id: 99,
+          html_url: "https://example.test/comment/99",
+        },
+      },
+    },
+    core,
+    config,
+    processEnv: { PUBLIC_TEXT_EXTRA: "", RUNNER_TEMP: tmpdir() },
+    runPublicCheckImpl: () => ({ ok: false, hits: [{ rule: "秘密", line: 1, count: 1 }], notices: [] }),
+  });
+
+  assert.equal(result.skipped, false);
+  assert.deepEqual(failures, ["公開内容チェック: 秘密"]);
+  assert.equal(calls[0][0], "paginate");
+  assert.equal(calls[1][0], "createComment");
+  assert.match(calls[1][1].body, /公開内容チェック: 要確認/);
+  assert.equal(calls[1][1].issue_number, 11);
+});
+
+test("runEventChecks: 件名だけの編集は API を読まず、自分の結果コメントは再検査しない", async () => {
+  const title = fakeGithub([]);
+  const titleCore = fakeCore();
+  const titleOnly = await caller.runEventChecks({
+    github: title.github,
+    context: {
+      repo: { owner: "kouiso", repo: "designdiff" },
+      payload: {
+        action: "edited",
+        changes: {},
+        pull_request: {
+          number: 12,
+          body: "本文",
+          user: { login: "someone" },
+          draft: false,
+        },
+      },
+    },
+    core: titleCore.core,
+    config,
+    processEnv: { PUBLIC_TEXT_EXTRA: "", RUNNER_TEMP: tmpdir() },
+  });
+  assert.deepEqual(titleOnly, { skipped: true, reason: "title-only", failures: [] });
+  assert.equal(title.calls.length, 0);
+  assert.deepEqual(titleCore.failures, []);
+
+  const own = fakeGithub([]);
+  const ownCore = fakeCore();
+  const skipped = await caller.runEventChecks({
+    github: own.github,
+    context: {
+      repo: { owner: "kouiso", repo: "designdiff" },
+      payload: {
+        action: "created",
+        issue: { number: 13 },
+        comment: {
+          body: `${config.marker}:public-comment-1\n公開内容チェック: OK`,
+          user: { login: "github-actions[bot]" },
+          id: 100,
+          html_url: "https://example.test/comment/100",
+        },
+      },
+    },
+    core: ownCore.core,
+    config,
+    processEnv: { PUBLIC_TEXT_EXTRA: "", RUNNER_TEMP: tmpdir() },
+    runPublicCheckImpl: () => {
+      throw new Error("再検査しない");
+    },
+  });
+  assert.equal(skipped.skipped, true);
+  assert.deepEqual(ownCore.failures, []);
+  assert.equal(own.calls.filter(([name]) => name === "createComment").length, 0);
 });

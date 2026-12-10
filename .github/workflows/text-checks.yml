@@ -5,6 +5,8 @@ name: Text Checks
 # .github/text-checks.source.json）。呼び出しと知らせる文は .github/scripts/text-checks-caller.cjs、設定は .github/text-checks.config.json。
 # 本文の自動編集・自動削除はしない。目印つきのコメントを検査の種類ごとに1つ作り、直れば同じコメントを更新する。
 # 公開内容チェックは起こしたのが誰でも必ず動く。ボットを飛ばすのは書き方チェックと、注意だけの通知を新しく作るかの判断だけ。
+# ただし pull_request_review_comment では PR の merge ref にある workflow 定義が使われる。このファイルを消す・書き換える PR は
+# 自分へのレビューコメントを検査から外せるため、CODEOWNERS の `@kouiso` レビューで止める前提にする。
 # pull_request_target でも PR 側のコードは取り出さない（checkout は既定ブランチのまま）。
 on:
   issues:
@@ -19,6 +21,8 @@ on:
 permissions:
   contents: read
   issues: write
+  # issue コメントAPIは PR 上では pull-requests 権限も必要。write が無いと一覧の取得自体が 403 になる。
+  pull-requests: write
 
 concurrency:
   # 件名だけの編集は別の group に分ける。同じ group だと、本文の検査が走っている最中の件名編集に取り消される。
@@ -40,27 +44,14 @@ jobs:
             .github/scripts/text-check/public_text_check.py
             .github/scripts/text-check/format_check.py
             .github/scripts/text-checks-caller.cjs
+            .github/scripts/text-checks-bootstrap.sh
             .github/text-checks.config.json
             .github/text-checks.headings.json
             .github/workflows/text-checks.yml
           sparse-checkout-cone-mode: false
       - name: Detect first-run bootstrap
         id: bootstrap
-        run: |
-          set -eu
-          caller=.github/scripts/text-checks-caller.cjs
-          workflow=.github/workflows/text-checks.yml
-          if [ -f "$caller" ]; then
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ ! -f "$workflow" ]; then
-            echo "::notice::既定ブランチに text checks が無い導入PRなので、このworkflow自身の検査だけはマージ後から有効になります"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "::error::text checks の workflow は既定ブランチにあるのに caller がありません"
-          exit 1
+        run: bash .github/scripts/text-checks-bootstrap.sh
       - name: Run checks
         if: steps.bootstrap.outputs.skip != 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -72,96 +63,4 @@ jobs:
           script: |
             const checks = require('./.github/scripts/text-checks-caller.cjs');
             const config = require('./.github/text-checks.config.json');
-            const extraFile = checks.writeExtraFile(process.env.PUBLIC_TEXT_EXTRA, process.env.RUNNER_TEMP);
-            const p = context.payload;
-            const target = checks.eventTarget(p);
-
-            if (!checks.hasBodyChange(p.action, p.changes)) {
-              core.info('件名だけの編集なので、本文の検査はしません。');
-              return;
-            }
-
-            const existing = await github.paginate(github.rest.issues.listComments, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: target.number,
-              per_page: 100,
-            });
-            async function execute(plan) {
-              if (plan.action === 'update') {
-                await github.rest.issues.updateComment({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  comment_id: plan.commentId,
-                  body: plan.body,
-                });
-              } else if (plan.action === 'create') {
-                await github.rest.issues.createComment({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: target.number,
-                  body: plan.body,
-                });
-              }
-            }
-
-            if (target.kind === 'comment') {
-              if (checks.isOwnReportComment(target.body, config, target.author)) {
-                core.info('検査結果のコメントなので、再検査しません。');
-                return;
-              }
-              const pub = checks.runPublicCheck(target.body, { extraFile });
-              const pubKey = `public-comment-${target.commentId}`;
-              const report = checks.formatReport('public', pub, config, pubKey, { sourceUrl: target.commentUrl });
-              const needsNew = checks.needsNewComment(pub, { author: target.author, config });
-              const written = await checks.executePlan({
-                execute,
-                plan: checks.planUpsert(existing, `${config.marker}:${pubKey}`, report, needsNew),
-                core,
-                report,
-              });
-              if (!written || !pub.ok) {
-                const found = pub.ok ? [] : [`公開内容チェック: ${checks.groupHits(pub.hits).map((g) => g.rule).join(', ')}`];
-                core.setFailed([...found, ...(!written ? ['通知コメントを書けません'] : [])].join(' / '));
-              } else core.info('Comment public text check passed.');
-              return;
-            }
-
-            const failures = [];
-            const pub = checks.runPublicCheck(target.body, { extraFile });
-            const pubKey = 'public-body';
-            const pubReport = checks.formatReport('public', pub, config, pubKey);
-            const publicWritten = await checks.executePlan({
-              execute,
-              plan: checks.planUpsert(existing, `${config.marker}:${pubKey}`, pubReport, checks.needsNewComment(pub)),
-              core,
-              report: pubReport,
-            });
-            if (!publicWritten) failures.push('公開内容の通知コメントを書けません');
-            if (!pub.ok) failures.push(`公開内容チェック: ${checks.groupHits(pub.hits).map((g) => g.rule).join(', ')}`);
-
-            if (!checks.shouldSkipFormat(target, config)) {
-              const fmt = checks.runFormatCheck(target.body, target.kind === 'issue' ? 'issue' : 'pr');
-              const fmtReport = checks.formatReport('format', fmt, config);
-              const formatWritten = await checks.executePlan({
-                execute,
-                plan: checks.planUpsert(existing, `${config.marker}:format`, fmtReport, checks.needsNewComment(fmt)),
-                core,
-                report: fmtReport,
-              });
-              if (!formatWritten) failures.push('書き方の通知コメントを書けません');
-              if (!fmt.ok) failures.push(`書き方チェック: ${fmt.problems.length}件不足`);
-            } else {
-              // 対象外でも upsert は通す。対象になる前の指摘コメントが残り続けるのを防ぐため
-              const skipped = `${config.marker}:format\n書き方チェック: 対象外（ボット・下書き・対象外ラベルのため検査していません）`;
-              const skipWritten = await checks.executePlan({
-                execute,
-                plan: checks.planUpsert(existing, `${config.marker}:format`, skipped, false),
-                core,
-                report: skipped,
-              });
-              if (!skipWritten) failures.push('対象外通知のコメントを書けません');
-            }
-
-            if (failures.length > 0) core.setFailed(failures.join(' / '));
-            else core.info('All text checks passed.');
+            await checks.runEventChecks({ github, context, core, config, processEnv: process.env });

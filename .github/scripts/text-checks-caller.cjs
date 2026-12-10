@@ -60,10 +60,10 @@ function buildChildEnv(baseEnv, extraFile) {
 // 結果のコメントを新しく作るか。違反がある時は必ず作る。
 // 注意だけの時は、ボットの長いコメントごとに通知が増えないよう、人のコメントだけに作る。
 function isOwnReportComment(body, config, author = null) {
-  if (!config || !(body || "").includes(`${config.marker}:`)) return false;
-  // 人が検査結果を引用しても再検査を止めない。目印だけで飛ばすと、引用の中に
-  // 違反を書いたコメントまで未検査になるため。
-  return author ? author === "github-actions[bot]" : true;
+  if (!config || !(body || "").startsWith(`${config.marker}:`)) return false;
+  // 投稿者が分からない時は自分の結果と断定せず再検査する。逆にすると、人が目印を真似た
+  // コメントへ違反を書いた時に検査を素通りするため。
+  return author === "github-actions[bot]";
 }
 
 function needsNewComment(result, { author = null, config = null } = {}) {
@@ -241,6 +241,173 @@ function planUpsert(comments, marker, text, needsNew) {
   return { action: "none", reason: "not-needed" };
 }
 
+// workflow の github-script へ分岐を埋めず、通知失敗と検査失敗の両方で job を赤くする
+// 条件を実行できるようにする。GitHub API だけは execute へ閉じ込め、ここは注入して試験する。
+async function checkCommentTarget({
+  target,
+  existing,
+  config,
+  extraFile,
+  execute,
+  core,
+  runPublicCheckImpl = runPublicCheck,
+}) {
+  if (isOwnReportComment(target.body, config, target.author)) {
+    core.info("検査結果のコメントなので、再検査しません。");
+    return { skipped: true, failures: [] };
+  }
+  const pub = runPublicCheckImpl(target.body, { extraFile });
+  const pubKey = `public-comment-${target.commentId}`;
+  const report = formatReport("public", pub, config, pubKey, { sourceUrl: target.commentUrl });
+  const needsNew = needsNewComment(pub, { author: target.author, config });
+  const written = await executePlan({
+    execute,
+    plan: planUpsert(existing, `${config.marker}:${pubKey}`, report, needsNew),
+    core,
+    report,
+  });
+  const failures = [];
+  if (!written) failures.push("通知コメントを書けません");
+  if (!pub.ok) {
+    failures.push(`公開内容チェック: ${groupHits(pub.hits).map((g) => g.rule).join(", ")}`);
+  }
+  return { skipped: false, failures, report, written, result: pub };
+}
+
+async function checkBodyTarget({
+  target,
+  existing,
+  config,
+  extraFile,
+  execute,
+  core,
+  runPublicCheckImpl = runPublicCheck,
+  runFormatCheckImpl = runFormatCheck,
+}) {
+  const failures = [];
+  const pub = runPublicCheckImpl(target.body, { extraFile });
+  const pubKey = "public-body";
+  const pubReport = formatReport("public", pub, config, pubKey);
+  const publicWritten = await executePlan({
+    execute,
+    plan: planUpsert(existing, `${config.marker}:${pubKey}`, pubReport, needsNewComment(pub)),
+    core,
+    report: pubReport,
+  });
+  if (!publicWritten) failures.push("公開内容の通知コメントを書けません");
+  if (!pub.ok) failures.push(`公開内容チェック: ${groupHits(pub.hits).map((g) => g.rule).join(", ")}`);
+
+  let formatReportText = null;
+  let formatWritten = true;
+  if (!shouldSkipFormat(target, config)) {
+    const fmt = runFormatCheckImpl(target.body, target.kind === "issue" ? "issue" : "pr");
+    formatReportText = formatReport("format", fmt, config);
+    formatWritten = await executePlan({
+      execute,
+      plan: planUpsert(existing, `${config.marker}:format`, formatReportText, needsNewComment(fmt)),
+      core,
+      report: formatReportText,
+    });
+    if (!formatWritten) failures.push("書き方の通知コメントを書けません");
+    if (!fmt.ok) failures.push(`書き方チェック: ${fmt.problems.length}件不足`);
+  } else {
+    // 対象外でも upsert は通す。対象になる前の指摘コメントが残り続けるのを防ぐため
+    formatReportText = `${config.marker}:format\n書き方チェック: 対象外（ボット・下書き・対象外ラベルのため検査していません）`;
+    formatWritten = await executePlan({
+      execute,
+      plan: planUpsert(existing, `${config.marker}:format`, formatReportText, false),
+      core,
+      report: formatReportText,
+    });
+    if (!formatWritten) failures.push("対象外通知のコメントを書けません");
+  }
+
+  return {
+    failures,
+    publicReport: pubReport,
+    formatReport: formatReportText,
+    publicWritten,
+    formatWritten,
+    publicResult: pub,
+  };
+}
+
+// workflow のイベント処理全体。YAML の中へ分岐を書くと文字列を見るだけの試験に留まるので、
+// github/context/core だけを注入して、件名だけの編集・コメント・本文の分岐を実行で確かめる。
+async function runEventChecks({
+  github,
+  context,
+  core,
+  config,
+  processEnv = process.env,
+  runPublicCheckImpl = runPublicCheck,
+  runFormatCheckImpl = runFormatCheck,
+}) {
+  const extraFile = writeExtraFile(processEnv.PUBLIC_TEXT_EXTRA, processEnv.RUNNER_TEMP);
+  const p = context.payload;
+  const target = eventTarget(p);
+
+  if (!hasBodyChange(p.action, p.changes)) {
+    core.info("件名だけの編集なので、本文の検査はしません。");
+    return { skipped: true, reason: "title-only", failures: [] };
+  }
+
+  const existing = await github.paginate(github.rest.issues.listComments, {
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    issue_number: target.number,
+    per_page: 100,
+  });
+  async function execute(plan) {
+    if (plan.action === "update") {
+      await github.rest.issues.updateComment({
+        owner: context.repo.owner,
+        repo: context.repo.repo,
+        comment_id: plan.commentId,
+        body: plan.body,
+      });
+    } else if (plan.action === "create") {
+      await github.rest.issues.createComment({
+        owner: context.repo.owner,
+        repo: context.repo.repo,
+        issue_number: target.number,
+        body: plan.body,
+      });
+    }
+  }
+
+  if (target.kind === "comment") {
+    const result = await checkCommentTarget({
+      target,
+      existing,
+      config,
+      extraFile,
+      execute,
+      core,
+      runPublicCheckImpl,
+    });
+    if (!result.skipped) {
+      if (result.failures.length > 0) core.setFailed(result.failures.join(" / "));
+      else core.info("Comment public text check passed.");
+    }
+    return result;
+  }
+
+  const result = await checkBodyTarget({
+    target,
+    existing,
+    config,
+    extraFile,
+    execute,
+    core,
+    runPublicCheckImpl,
+    runFormatCheckImpl,
+  });
+  if (result.failures.length > 0) core.setFailed(result.failures.join(" / "));
+  else core.info("All text checks passed.");
+  return result;
+}
+
 module.exports = {
   isOwnReportComment,
   CHECKS_DIR,
@@ -263,4 +430,7 @@ module.exports = {
   eventTarget,
   planUpsert,
   executePlan,
+  checkCommentTarget,
+  checkBodyTarget,
+  runEventChecks,
 };

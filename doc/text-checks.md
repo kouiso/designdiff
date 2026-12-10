@@ -17,3 +17,9 @@ brain は private なので、`kouiso/brain` を読める GitHub 認証を `gh` 
 - 追加の禁止語は公開リポに置かない。secret `PUBLIC_TEXT_EXTRA` に1行1語で入れると、runner の一時ファイル経由で本体へ渡す。
 
 公開内容チェックはボットの投稿でも動く。通知コメントを新しく作らないのは、ボットのコメントで注意だけの場合だけ。違反（秘密・メール・金額など）がある時はボットでも通知する。
+
+通知の upsert には `issues: write` と `pull-requests: write` の両方が要る。issue コメント API は PR 上では `pull-requests` 権限も見るため、`pull-requests` を外すと一覧の取得自体が 403 になる。どちらも通知対象そのものへコメントを書く最小限の権限として使う。
+
+## 自己書き換えへの防御
+
+`pull_request_review_comment` では、GitHub の仕様で PR の merge ref にある workflow 定義が使われる。`text-checks.yml` を消すか検査を弱く書き換える PR は、その PR 自身のレビューコメントへ検査が掛からない。`.github/CODEOWNERS` は `* @kouiso` で workflow と判定部品を含む全ファイルを覆っているので、この抜け道はレビューで止める。CODEOWNERS を外す変更は、この検査の防御を弱める変更として扱う。

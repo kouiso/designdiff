@@ -637,14 +637,14 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
             pre_started_html_block = False
             pre_close_line = False
             pre_start = None
-        if at_line_start and not in_comment and code_ticks == 0 and not html_block_active and i in code_line_starts:
+        if at_line_start and not in_comment and code_ticks == 0 and not html_block_active and not pre_html_block and i in code_line_starts:
             line_end = text.find("\n", i)
             end = end_of_text if line_end == -1 else line_end + 1
             emit_chunk(text[i:end])
             i = end
             at_line_start = True
             continue
-        if at_line_start and not in_comment and code_ticks == 0 and not html_block_active:
+        if at_line_start and not in_comment and code_ticks == 0 and not html_block_active and not pre_html_block:
             line_end = text.find("\n", i)
             line_end = end_of_text if line_end == -1 else line_end
             line = text[i:line_end]
@@ -784,7 +784,7 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
                 pre_start = None
         if html_block_active and html_block_container > 0 and not details_depth and top_level_heading_start(i):
             html_block_active = False
-        if not html_block_active and html_block_line_start(text, i):
+        if not html_block_active and not pre_html_block and html_block_line_start(text, i):
             html_block_lines.add(line_number(i))
             html_block_active = True
             html_block_container = line_container_starts.get(text.rfind("\n", 0, i) + 1, 0)
@@ -881,7 +881,7 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
             at_line_start = False
             line_blank = False
             continue
-        if ch == "`" and backslashes % 2 == 0 and not html_block_active:
+        if ch == "`" and backslashes % 2 == 0 and not html_block_active and not pre_html_block:
             line_start = text.rfind("\n", 0, i) + 1
             leading = text[line_start:i]
             container = line_container_starts.get(line_start, 0)
@@ -907,7 +907,9 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
         if ch == "\n":
             if html_block_active:
                 html_block_lines.add(line_number(i))
-            if line_blank and not pre_html_block:
+            if line_blank and (not pre_html_block or not pre_started_html_block):
+                # pre 自身が外側の HTML ブロックなら空行では終わらない。details などの内側の pre では、
+                # 空行で外側のブロックだけ終わり、pre は閉じタグまで例の中身として読み続ける。
                 html_block_active = False
             if pre_close_line:
                 if pre_started_html_block:
