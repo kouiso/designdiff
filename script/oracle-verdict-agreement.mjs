@@ -277,9 +277,10 @@ for (const dir of collectPairs()) {
     );
     // rasterizationTolerance の pass 検体は、別レンダラ同士のラスタライズ差を許して
     // はじめて pass になる。pixelmatch の残差だけではその差と本物の差を分けられない。
-    // expected.json の独立計測は宣言があれば rasterizationTolerance の有無に関係なく
-    // 再検査する。system UI のように pixelmatch では分からない配置条件を、宣言だけで
-    // 通ったことにしないためである。
+    // そのため expected.json の独立計測 (raw 強差分率・raw 平行移動・system UI 帯) を
+    // ここで再検査し、裏付けが無いものだけ unjudged として失敗にする。
+    // system UI 帯の宣言はラスタライズ差の有無に関係なく実画像へ成り立つ条件なので、
+    // rasterizationTolerance を持たない検体でも宣言どおりかを必ず確かめる。
     const rasterizationOnly =
       variant.rasterizationTolerance === true && variant.expectedVerdict === "pass";
     let verdict = pixelOracleVerdict;
@@ -302,6 +303,13 @@ for (const dir of collectPairs()) {
         verdict = null;
         note = "ラスタライズ差を許す pass 検体に独立裏付けが無い";
       }
+    } else if (variant.independentSystemUiAlignment) {
+      note = [
+        pixelOracleNote,
+        `system UI の独立計測を確認 (${evidence.checks.map((check) => check.detail).join("; ")})`,
+      ]
+        .filter(Boolean)
+        .join("; ");
     }
     const unjudged = verdict === null;
     const agrees = unjudged ? null : verdict === variant.expectedVerdict;
