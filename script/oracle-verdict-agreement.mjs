@@ -279,28 +279,39 @@ for (const dir of collectPairs()) {
     // はじめて pass になる。pixelmatch の残差だけではその差と本物の差を分けられない。
     // そのため expected.json の独立計測 (raw 強差分率・raw 平行移動・system UI 帯) を
     // ここで再検査し、裏付けが無いものだけ unjudged として失敗にする。
+    // system UI 帯の宣言はラスタライズ差の有無に関係なく実画像へ成り立つ条件なので、
+    // rasterizationTolerance を持たない検体でも宣言どおりかを必ず確かめる。
     const rasterizationOnly =
       variant.rasterizationTolerance === true && variant.expectedVerdict === "pass";
     let verdict = pixelOracleVerdict;
     let note = pixelOracleNote;
     let evidenceChecks = [];
-    if (rasterizationOnly) {
+    if (rasterizationOnly || variant.independentSystemUiAlignment) {
       const evidence = await evaluateIndependentEvidence(dir, expected, variant);
       evidenceChecks = evidence.checks;
-      if (evidence.status === "backed") {
-        // pixelmatch の残差だけでは別レンダラ差と本物の差を分けられない。
-        // expected.json に宣言した raw 画素の裏付けが通った時だけ、pass を独立に判定する。
-        verdict = "pass";
-        note = `raw画素の独立裏付けあり (${evidence.checks.map((check) => check.detail).join("; ")})`;
-      } else if (evidence.status === "contradicted") {
+      if (evidence.status === "contradicted") {
         verdict = "fail";
         note = `raw画素の独立裏付けに反する (${evidence.checks
           .filter((check) => !check.ok)
           .map((check) => check.detail)
           .join("; ")})`;
+      } else if (rasterizationOnly) {
+        if (evidence.status === "backed") {
+          // pixelmatch の残差だけでは別レンダラ差と本物の差を分けられない。
+          // expected.json に宣言した raw 画素の裏付けが通った時だけ、pass を独立に判定する。
+          verdict = "pass";
+          note = `raw画素の独立裏付けあり (${evidence.checks.map((check) => check.detail).join("; ")})`;
+        } else {
+          verdict = null;
+          note = "ラスタライズ差を許す pass 検体に独立裏付けが無い";
+        }
       } else {
-        verdict = null;
-        note = "ラスタライズ差を許す pass 検体に独立裏付けが無い";
+        note = [
+          pixelOracleNote,
+          `system UI の独立計測を確認 (${evidence.checks.map((check) => check.detail).join("; ")})`,
+        ]
+          .filter(Boolean)
+          .join("; ");
       }
     }
     const unjudged = verdict === null;

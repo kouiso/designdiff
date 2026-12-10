@@ -224,6 +224,53 @@ test("independentTranslation は派生画像のraw画素が一致すれば pass 
   assert.equal(summary.rows[0].evidenceChecks[0].ok, true);
 });
 
+test("independentSystemUiAlignment は rasterizationTolerance が無くても再計測する", async (context) => {
+  const root = await createPair([
+    {
+      name: "system-ui-aligned",
+      image: "same.png",
+      expectedVerdict: "pass",
+      independentSystemUiAlignment: {
+        matchRate: 100,
+        diffPixelCount: 0,
+        translation: { x: 0, y: 0 },
+      },
+    },
+  ]);
+  context.after(() => rm(root, { recursive: true, force: true }));
+
+  const { status, stderr, summary } = run(root);
+
+  assert.equal(status, 0, stderr);
+  assert.equal(summary.rows[0].oracle, "pass");
+  assert.equal(summary.rows[0].evidenceChecks[0].kind, "systemUiAlignment");
+  assert.equal(summary.rows[0].evidenceChecks[0].ok, true);
+});
+
+test("independentSystemUiAlignment の期待値と違えば、通常の残差が pass でも照合を失敗させる", async (context) => {
+  const root = await createPair([
+    {
+      name: "system-ui-wrong-expectation",
+      image: "same.png",
+      expectedVerdict: "pass",
+      independentSystemUiAlignment: {
+        matchRate: 100,
+        diffPixelCount: 1,
+        translation: { x: 0, y: 0 },
+      },
+    },
+  ]);
+  context.after(() => rm(root, { recursive: true, force: true }));
+
+  const { status, summary } = run(root);
+
+  assert.equal(status, 1);
+  assert.equal(summary.rows[0].pixelOracle, "pass");
+  assert.equal(summary.rows[0].oracle, "fail");
+  assert.equal(summary.rows[0].evidenceChecks[0].ok, false);
+  assert.equal(summary.rows[0].agrees, false);
+});
+
 test("検体が 1 件も無いときは、場所の取り違えとして失敗する", async (context) => {
   const root = await mkdtemp(join(tmpdir(), "figdiff-oracle-agreement-empty-"));
   context.after(() => rm(root, { recursive: true, force: true }));
