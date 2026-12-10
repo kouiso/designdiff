@@ -15,6 +15,7 @@
 
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,13 +24,162 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_ROOT =
   process.env.FIGDIFF_ORACLE_FIXTURE_ROOT ?? path.join(__dirname, "../verification/fixture");
 const ORACLE = path.join(__dirname, "oracle-compare.mjs");
+// fixture-runner.test.ts と同じく、FigDiff ではない生画素の裏付けを使う。
+// ここでも FigDiff 本体のコードは読まず、画像のdecodeだけ sharp に任せる。
+const sharp = createRequire(path.join(__dirname, "../app/mcp-server/package.json"))("sharp");
+const rgbCache = new Map();
+
+const loadRgbRaw = async (filePath) => {
+  if (!rgbCache.has(filePath)) {
+    rgbCache.set(
+      filePath,
+      sharp(filePath)
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true })
+        .then(({ data, info }) => {
+          const rgb = Buffer.alloc(info.width * info.height * 3);
+          for (let i = 0; i < info.width * info.height; i += 1) {
+            if (data[i * 4 + 3] !== 255) {
+              throw new Error(`${filePath}: non-opaque pixel at index ${i}`);
+            }
+            data.copy(rgb, i * 3, i * 4, i * 4 + 3);
+          }
+          return { data: rgb, width: info.width, height: info.height };
+        }),
+    );
+  }
+  return rgbCache.get(filePath);
+};
+
+const strongPixelDiffRatio = (left, right) => {
+  if (left.width !== right.width || left.height !== right.height) return 1;
+  let diff = 0;
+  const total = left.width * left.height;
+  for (let i = 0; i < total; i += 1) {
+    const offset = i * 3;
+    const delta = Math.max(
+      Math.abs(left.data[offset] - right.data[offset]),
+      Math.abs(left.data[offset + 1] - right.data[offset + 1]),
+      Math.abs(left.data[offset + 2] - right.data[offset + 2]),
+    );
+    if (delta > 40) diff += 1;
+  }
+  return diff / total;
+};
+
+const matchesIndependentTranslation = (base, shifted, dx, dy) => {
+  if (base.width !== shifted.width || base.height !== shifted.height) return false;
+  for (let y = 0; y < shifted.height; y += 1) {
+    const sourceY = Math.min(Math.max(y - dy, 0), base.height - 1);
+    for (let x = 0; x < shifted.width; x += 1) {
+      const sourceX = Math.min(Math.max(x - dx, 0), base.width - 1);
+      const targetOffset = (y * shifted.width + x) * 3;
+      const sourceOffset = (sourceY * base.width + sourceX) * 3;
+      if (
+        shifted.data[targetOffset] !== base.data[sourceOffset] ||
+        shifted.data[targetOffset + 1] !== base.data[sourceOffset + 1] ||
+        shifted.data[targetOffset + 2] !== base.data[sourceOffset + 2]
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+};
+
+const evaluateIndependentEvidence = async (dir, expected, variant) => {
+  const checks = [];
+  if (variant.independentPixelDiffRatio) {
+    const rule = variant.independentPixelDiffRatio;
+    const referenceFile = rule.against === "figma" ? expected.figmaFrame : "impl-correct.png";
+    const [variantRgb, referenceRgb] = await Promise.all([
+      loadRgbRaw(path.join(dir, variant.image)),
+      loadRgbRaw(path.join(dir, referenceFile)),
+    ]);
+    const ratio = strongPixelDiffRatio(variantRgb, referenceRgb);
+    const inRange =
+      (rule.min === undefined || ratio >= rule.min) &&
+      (rule.max === undefined || ratio <= rule.max);
+    checks.push({
+      kind: "pixelDiffRatio",
+      ok: inRange,
+      detail: `${referenceFile} との強差分率 ${ratio.toFixed(6)} が宣言範囲 ${rule.min ?? 0}..${rule.max ?? 1}`,
+    });
+  }
+  if (variant.independentTranslation) {
+    const [base, shifted] = await Promise.all([
+      loadRgbRaw(path.join(dir, "impl-correct.png")),
+      loadRgbRaw(path.join(dir, variant.image)),
+    ]);
+    const { dx, dy } = variant.independentTranslation;
+    checks.push({
+      kind: "translation",
+      ok: matchesIndependentTranslation(base, shifted, dx, dy),
+      detail: `impl-correct の (${dx},${dy}) 平行移動とraw画素が一致`,
+    });
+  }
+  if (variant.independentSystemUiAlignment) {
+    const expectation = variant.independentSystemUiAlignment;
+    const [design, screenshot] = await Promise.all([
+      loadRgbRaw(path.join(dir, expected.figmaFrame)),
+      loadRgbRaw(path.join(dir, variant.image)),
+    ]);
+    const width = design.width;
+    const height = design.height;
+    const ignored = new Uint8Array(width * height);
+    for (const region of variant.ignoreRegions ?? []) {
+      const left = Math.max(0, Math.floor(region.x));
+      const top = Math.max(0, Math.floor(region.y));
+      const right = Math.min(width, Math.floor(region.x + region.width));
+      const bottom = Math.min(height, Math.floor(region.y + region.height));
+      for (let y = top; y < bottom; y += 1) ignored.fill(1, y * width + left, y * width + right);
+    }
+    let evaluated = 0;
+    let diff = 0;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (ignored[y * width + x] === 1) continue;
+        evaluated += 1;
+        const sourceX = x - expectation.translation.x;
+        const sourceY = y - expectation.translation.y;
+        const targetOffset = (y * width + x) * 3;
+        const inBounds = sourceX >= 0 && sourceX < width && sourceY >= 0 && sourceY < height;
+        if (!inBounds) {
+          diff += 1;
+          continue;
+        }
+        const sourceOffset = (sourceY * width + sourceX) * 3;
+        if (
+          design.data[sourceOffset] !== screenshot.data[targetOffset] ||
+          design.data[sourceOffset + 1] !== screenshot.data[targetOffset + 1] ||
+          design.data[sourceOffset + 2] !== screenshot.data[targetOffset + 2]
+        ) {
+          diff += 1;
+        }
+      }
+    }
+    const matchRate =
+      evaluated === 0 ? 0 : Math.round((100 * (evaluated - diff) * 100) / evaluated) / 100;
+    checks.push({
+      kind: "systemUiAlignment",
+      ok: matchRate === expectation.matchRate && diff === expectation.diffPixelCount,
+      detail: `system UI 除外後の一致率 ${matchRate}%・差分 ${diff} 画素`,
+    });
+  }
+  if (checks.length === 0) return { status: "missing", checks };
+  return {
+    status: checks.every((check) => check.ok) ? "backed" : "contradicted",
+    checks,
+  };
+};
 
 import { RESIDUAL_FAIL_THRESHOLD } from "./oracle-threshold.mjs";
 
 // しきい値は1箇所に置く。ここと収束の判定で別々に持つと、黙って
 // 別々の「正解」を持つことになる。
 
-function oracleVerdict(designPath, screenshotPath, ignoreRegions) {
+function oracleVerdict(designPath, screenshotPath, ignoreRegions, strictStrongDiff) {
   const oracleArgs = [ORACLE, "compare", designPath, screenshotPath, ""];
   if (ignoreRegions && ignoreRegions.length > 0) {
     oracleArgs.push(JSON.stringify(ignoreRegions));
@@ -54,10 +204,16 @@ function oracleVerdict(designPath, screenshotPath, ignoreRegions) {
   // (例: システム UI マスク検体)を無条件に fail 扱いしてしまい、
   // 独立確認として成立しない。
   const residual = result.correctedResidualRate;
+  // pixelmatch の知覚しきい値は、文字を太くしただけの小さい強差分を残差へ
+  // 載せられない。合成検体では correct がバイト一致なので、captureDevice を持たない
+  // 検体では白合成後の強差分 1 画素でも fail とする。実機結込み検体は描画差があり、
+  // 通常の残差と system UI 専用の独立計測で見る。
+  const strongDiff = strictStrongDiff && result.correctedStrongDiffRatio > 0;
   return {
-    verdict: residual > RESIDUAL_FAIL_THRESHOLD ? "fail" : "pass",
+    verdict: residual > RESIDUAL_FAIL_THRESHOLD || strongDiff ? "fail" : "pass",
     residual,
-    note: "",
+    strongDiffRatio: result.correctedStrongDiffRatio,
+    note: strongDiff ? "白合成後の強差分がある" : "",
   };
 }
 
@@ -80,20 +236,46 @@ for (const dir of collectPairs()) {
     emptyPairs.push(expected.pairId ?? path.basename(dir));
   }
   for (const variant of expected.variants) {
-    const { verdict, residual, note } = oracleVerdict(
+    const {
+      verdict: pixelOracleVerdict,
+      residual,
+      strongDiffRatio,
+      note: pixelOracleNote,
+    } = oracleVerdict(
       designPath,
       path.join(dir, variant.image),
       variant.ignoreRegions,
+      variant.captureDevice === undefined,
     );
     // rasterizationTolerance の pass 検体は、別レンダラ同士のラスタライズ差を許して
-    // はじめて pass になる。この物差しのしきい値は同じ描画経路の合成検体向け
-    // (oracle-threshold.mjs) で、その差を許さないので、合否を判定できない。
-    // 判定できないものは「一致」とも「食い違い」とも数えず、判定できなかった
-    // 検体 (unjudged) として分けて出す。ただし独立した裏付けが無いまま通すことは
-    // しないので、unjudged が 1 件でもあれば失敗にする。
+    // はじめて pass になる。pixelmatch の残差だけではその差と本物の差を分けられない。
+    // そのため expected.json の独立計測 (raw 強差分率・raw 平行移動・system UI 帯) を
+    // ここで再検査し、裏付けが無いものだけ unjudged として失敗にする。
     const rasterizationOnly =
       variant.rasterizationTolerance === true && variant.expectedVerdict === "pass";
-    const unjudged = verdict === null || rasterizationOnly;
+    let verdict = pixelOracleVerdict;
+    let note = pixelOracleNote;
+    let evidenceChecks = [];
+    if (rasterizationOnly) {
+      const evidence = await evaluateIndependentEvidence(dir, expected, variant);
+      evidenceChecks = evidence.checks;
+      if (evidence.status === "backed") {
+        // pixelmatch の残差だけでは別レンダラ差と本物の差を分けられない。
+        // expected.json に宣言した raw 画素の裏付けが通った時だけ、pass を独立に判定する。
+        verdict = "pass";
+        note = `raw画素の独立裏付けあり (${evidence.checks.map((check) => check.detail).join("; ")})`;
+      } else if (evidence.status === "contradicted") {
+        verdict = "fail";
+        note = `raw画素の独立裏付けに反する (${evidence.checks
+          .filter((check) => !check.ok)
+          .map((check) => check.detail)
+          .join("; ")})`;
+      } else {
+        verdict = null;
+        note = "ラスタライズ差を許す pass 検体に独立裏付けが無い";
+      }
+    }
+    const unjudged = verdict === null;
     const agrees = unjudged ? null : verdict === variant.expectedVerdict;
     if (agrees === false) {
       disagreements += 1;
@@ -103,11 +285,12 @@ for (const dir of collectPairs()) {
       variant: variant.name,
       expected: variant.expectedVerdict,
       oracle: verdict,
+      pixelOracle: pixelOracleVerdict,
       residual,
+      strongDiffRatio,
+      evidenceChecks,
       agrees,
-      note: rasterizationOnly
-        ? "ラスタライズ差を許す pass 検体のため、この物差しでは判定できない"
-        : note,
+      note,
     });
   }
 }

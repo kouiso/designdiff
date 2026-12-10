@@ -49,6 +49,10 @@
 - `variants[].rasterizationTolerance`: 任意。`true` で、別レンダラ同士 (Figma正本 vs Flutter/Skia キャプチャ) のラスタライズ差を verdict から外す。strict のままだと同一内容の `correct` も fail するため、`fail` 期待の対照検体 (drift / linewidth) にも同じ値を付ける。付けないと、tolerance が本物のずれまで吸収するように壊れても対照が緑のままになる
 - `variants[].knownRedIssue`: 任意。`expectedVerdict` は `pass` (あるべき姿) のまま、推定器が未修正で `fail` を返している既知 RED に、原因 Issue を書く。runner はこの検体だけ `fail` を明示的に assert する。推定器が直ると落ちるので、このフィールドを外して通常の `pass` 検体に戻す
 - `variants[].knownRedIssueKinds`: 任意。`knownRedIssue` の検体が現在発火している IssueKind を宣言し、既知 RED の失敗モードを固定する。`expectedIssueKinds` を pass 検体に書くと矛盾するため別フィールドに分離している。推定器修正時に `knownRedIssue` と一緒に外す
+- `variants[].independentPixelDiffRatio`: 任意。FigDiff を通さない生画素の強差分率（1チャンネル差 40 超）が `min`/`max` の範囲にあることを宣言する。`against` は `figma` か `impl-correct`
+- `variants[].independentTranslation`: 任意。派生画像が `impl-correct.png` の `(dx,dy)` 平行移動（端は端画素の複製）と全画素一致することを宣言する
+- `variants[].independentSystemUiAlignment`: 任意。system UI の ignore region を外し、宣言した translation で再配置した時の一致率と差分画素数を宣言する
+- `rasterizationTolerance` を付けた `pass` 検体は、pixelmatch 残差だけではラスタライズ差と本物の差を分けられない。独立オラクル agreement で unjudged にせず pass を裏付けるには、上の independent 系フィールドのどれかが要る
 - `figmaRootNode`: 任意。P2 以降の section-aware DiffReport 用に top-level Figma section を埋め込めます
 - `variants[].expectedWeightedStructureMin/Max`: 任意。weighted aggregate の期待レンジ
 - `variants[].expectedRegionStructure`: 任意。`figmaNodeId` ごとの structure 期待レンジ

@@ -17,6 +17,11 @@ const solid = (file, background) =>
     .png()
     .toFile(file);
 
+const writeRgbPng = (file, width, height, pixels) =>
+  sharp(pixels, { raw: { width, height, channels: 3 } })
+    .png()
+    .toFile(file);
+
 const createPair = async (variants) => {
   const root = await mkdtemp(join(tmpdir(), "figdiff-oracle-agreement-"));
   const pair = join(root, "pair-test");
@@ -108,7 +113,7 @@ test("全件をこの物差しで判定でき、期待合否と一致すれば�
   assert.equal(summary.disagreements, 0);
 });
 
-test("ラスタライズ差を許す pass 検体は、オラクルが pass でも一致と数えない", async (context) => {
+test("ラスタライズ差を許す pass 検体は、独立裏付けが無ければオラクルが pass でも一致と数えない", async (context) => {
   const root = await createPair([
     {
       name: "rt-pass-same",
@@ -123,8 +128,100 @@ test("ラスタライズ差を許す pass 検体は、オラクルが pass で�
 
   assert.equal(status, 1);
   assert.equal(summary.unjudged, 1);
-  assert.equal(summary.rows[0].oracle, "pass");
+  assert.equal(summary.rows[0].oracle, null);
+  assert.equal(summary.rows[0].pixelOracle, "pass");
   assert.equal(summary.rows[0].agrees, null);
+});
+
+test("ラスタライズ差を許す pass 検体は、raw画素の独立裏付けが通れば判定できる", async (context) => {
+  const root = await createPair([
+    {
+      name: "rt-pass-same",
+      image: "same.png",
+      expectedVerdict: "pass",
+      rasterizationTolerance: true,
+      independentPixelDiffRatio: { against: "figma", min: 0, max: 0 },
+    },
+  ]);
+  context.after(() => rm(root, { recursive: true, force: true }));
+
+  const { status, stderr, summary } = run(root);
+
+  assert.equal(status, 0, stderr);
+  assert.equal(summary.unjudged, 0);
+  assert.equal(summary.rows[0].oracle, "pass");
+  assert.equal(summary.rows[0].agrees, true);
+  assert.equal(summary.rows[0].evidenceChecks[0].ok, true);
+});
+
+test("ラスタライズ差を許す pass 検体は、raw画素の独立裏付けに反すれば食い違いにする", async (context) => {
+  const root = await createPair([
+    {
+      name: "rt-pass-other",
+      image: "other.png",
+      expectedVerdict: "pass",
+      rasterizationTolerance: true,
+      independentPixelDiffRatio: { against: "figma", min: 0, max: 0 },
+    },
+  ]);
+  context.after(() => rm(root, { recursive: true, force: true }));
+
+  const { status, summary } = run(root);
+
+  assert.equal(status, 1);
+  assert.equal(summary.disagreements, 1);
+  assert.equal(summary.rows[0].oracle, "fail");
+  assert.equal(summary.rows[0].agrees, false);
+});
+
+test("independentTranslation は派生画像のraw画素が一致すれば pass を裏付ける", async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "figdiff-oracle-agreement-translation-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const pair = join(root, "pair-translation");
+  await mkdir(pair);
+  const width = 8;
+  const height = 8;
+  const base = Buffer.alloc(width * height * 3);
+  for (let i = 0; i < width * height; i += 1) {
+    base[i * 3] = (i * 17) % 251;
+    base[i * 3 + 1] = (i * 29) % 251;
+    base[i * 3 + 2] = (i * 43) % 251;
+  }
+  const shifted = Buffer.alloc(width * height * 3);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const sourceX = Math.max(x - 1, 0);
+      const sourceOffset = (y * width + sourceX) * 3;
+      const targetOffset = (y * width + x) * 3;
+      base.copy(shifted, targetOffset, sourceOffset, sourceOffset + 3);
+    }
+  }
+  await writeRgbPng(join(pair, "figma.png"), width, height, base);
+  await writeRgbPng(join(pair, "impl-correct.png"), width, height, base);
+  await writeRgbPng(join(pair, "shifted.png"), width, height, shifted);
+  await writeFile(
+    join(pair, "expected.json"),
+    JSON.stringify({
+      pairId: "pair-translation",
+      figmaFrame: "figma.png",
+      variants: [
+        {
+          name: "shifted",
+          image: "shifted.png",
+          expectedVerdict: "pass",
+          rasterizationTolerance: true,
+          independentTranslation: { dx: 1, dy: 0 },
+        },
+      ],
+    }),
+  );
+
+  const { status, stderr, summary } = run(root);
+
+  assert.equal(status, 0, stderr);
+  assert.equal(summary.rows[0].oracle, "pass");
+  assert.equal(summary.rows[0].evidenceChecks[0].kind, "translation");
+  assert.equal(summary.rows[0].evidenceChecks[0].ok, true);
 });
 
 test("検体が 1 件も無いときは、場所の取り違えとして失敗する", async (context) => {
@@ -265,6 +362,9 @@ test("重なった ignoreRegions は同じ画素を二度数えず、残差を�
           name: "twice",
           image: "spot.png",
           expectedVerdict: "pass",
+          // 実機由来の検体として、合成検体向けの強差分 0 要求からは外す。
+          // ここで見たいのは強差分ではなく、重なったマスクを二度引いた時の残差分母。
+          captureDevice: "android",
           ignoreRegions: [region, region],
         },
       ],
@@ -275,4 +375,37 @@ test("重なった ignoreRegions は同じ画素を二度数えず、残差を�
 
   assert.equal(status, 0, stderr);
   assert.equal(summary.rows[0].oracle, "pass");
+});
+
+test("合成検体の小さい強差分は pixelmatch 残差がしきい値未満でも fail にする", async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "figdiff-oracle-agreement-strong-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const pair = join(root, "pair-strong");
+  await mkdir(pair);
+  const white = { width: 100, height: 100, channels: 3, background: "white" };
+  await sharp({ create: white }).png().toFile(join(pair, "figma.png"));
+  await sharp({ create: white })
+    .composite([
+      {
+        input: { create: { width: 1, height: 1, channels: 3, background: "black" } },
+        left: 50,
+        top: 50,
+      },
+    ])
+    .png()
+    .toFile(join(pair, "one-pixel.png"));
+  await writeFile(
+    join(pair, "expected.json"),
+    JSON.stringify({
+      pairId: "pair-strong",
+      figmaFrame: "figma.png",
+      variants: [{ name: "one-pixel", image: "one-pixel.png", expectedVerdict: "fail" }],
+    }),
+  );
+
+  const { status, stderr, summary } = run(root);
+
+  assert.equal(status, 0, stderr);
+  assert.equal(summary.rows[0].oracle, "fail");
+  assert.equal(summary.rows[0].strongDiffRatio > 0, true);
 });
