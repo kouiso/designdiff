@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -926,10 +927,59 @@ test("sparse-checkout の行は caller の使うファイルを全部含み、�
 });
 
 test("導入直後だけ bootstrap を省き、運用中に caller が無ければ fail-closed", () => {
-  assert.ok(WORKFLOW.includes("run: bash .github/scripts/text-checks-bootstrap.sh"));
-  assert.ok(WORKFLOW.includes(".github/scripts/text-checks-bootstrap.sh"));
+  assert.ok(WORKFLOW.includes("if [ -f .github/scripts/text-checks-bootstrap.sh ]; then"));
+  assert.ok(WORKFLOW.includes("bash .github/scripts/text-checks-bootstrap.sh"));
+  assert.ok(WORKFLOW.includes("bootstrap がありません"));
   assert.ok(WORKFLOW.includes("if: steps.bootstrap.outputs.skip != 'true'"));
   assert.ok(WORKFLOW.includes("checks.runEventChecks"));
+});
+
+test("workflow に埋めた bootstrap 入口の3分岐を実際に実行する", (t) => {
+  const block = WORKFLOW.match(
+    /- name: Detect first-run bootstrap\n\s+id: bootstrap\n\s+run: \|\n((?: {10}[^\n]*\n)+)/,
+  );
+  assert.ok(block, "workflow の bootstrap run ブロックを取り出せる");
+  const entrypoint = block[1]
+    .split("\n")
+    .map((line) => line.replace(/^ {10}/, ""))
+    .join("\n");
+  const run = (files) => {
+    const dir = mkdtempSync(path.join(tmpdir(), "text-checks-entrypoint-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    mkdirSync(path.join(dir, ".github/scripts"), { recursive: true });
+    mkdirSync(path.join(dir, ".github/workflows"), { recursive: true });
+    if (files.bootstrap) {
+      copyFileSync(
+        path.join(ROOT, ".github/scripts/text-checks-bootstrap.sh"),
+        path.join(dir, ".github/scripts/text-checks-bootstrap.sh"),
+      );
+    }
+    if (files.caller) writeFileSync(path.join(dir, ".github/scripts/text-checks-caller.cjs"), "");
+    if (files.workflow) writeFileSync(path.join(dir, ".github/workflows/text-checks.yml"), "");
+    const output = path.join(dir, "github-output");
+    writeFileSync(output, "");
+    return {
+      output,
+      result: childProcess.spawnSync("bash", ["-c", entrypoint], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_OUTPUT: output },
+      }),
+    };
+  };
+
+  const normal = run({ bootstrap: true, caller: true, workflow: true });
+  assert.equal(normal.result.status, 0, normal.result.stderr);
+  assert.match(readFileSync(normal.output, "utf8"), /skip=false/);
+
+  const firstRun = run({ bootstrap: false, caller: false, workflow: false });
+  assert.equal(firstRun.result.status, 0, firstRun.result.stderr);
+  assert.match(readFileSync(firstRun.output, "utf8"), /skip=true/);
+  assert.match(firstRun.result.stdout, /導入PR/);
+
+  const broken = run({ bootstrap: false, caller: false, workflow: true });
+  assert.notEqual(broken.result.status, 0);
+  assert.match(broken.result.stdout, /bootstrap がありません/);
 });
 
 test("bootstrap の3分岐を実際に実行する", (t) => {

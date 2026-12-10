@@ -51,7 +51,19 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Detect first-run bootstrap
         id: bootstrap
-        run: bash .github/scripts/text-checks-bootstrap.sh
+        run: |
+          # 導入PRでは bootstrap script 自体が既定ブランチへ未マージなので、ここだけは
+          # 存在確認を workflow へ残す。script へ丸ごと任せると No such file で落ち、
+          # 導入PR自身が通らない。script がある通常時は必ず本体へ委譲する。
+          if [ -f .github/scripts/text-checks-bootstrap.sh ]; then
+            bash .github/scripts/text-checks-bootstrap.sh
+          elif [ ! -f .github/workflows/text-checks.yml ]; then
+            echo "::notice::既定ブランチに text checks が無い導入PRなので、このworkflow自身の検査だけはマージ後から有効になります"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::text checks の workflow は既定ブランチにあるのに bootstrap がありません"
+            exit 1
+          fi
       - name: Run checks
         if: steps.bootstrap.outputs.skip != 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
