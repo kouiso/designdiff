@@ -174,7 +174,10 @@ test("ラスタライズ差を許す pass 検体は、raw画素の独立裏付�
   assert.equal(summary.rows[0].agrees, false);
 });
 
-test("independentTranslation は派生画像のraw画素が一致すれば pass を裏付ける", async (context) => {
+const writeTranslationFixture = async (
+  context,
+  { declaredDx, rasterizationTolerance, captureDevice },
+) => {
   const root = await mkdtemp(join(tmpdir(), "figdiff-oracle-agreement-translation-"));
   context.after(() => rm(root, { recursive: true, force: true }));
   const pair = join(root, "pair-translation");
@@ -209,12 +212,23 @@ test("independentTranslation は派生画像のraw画素が一致すれば pass 
           name: "shifted",
           image: "shifted.png",
           expectedVerdict: "pass",
-          rasterizationTolerance: true,
-          independentTranslation: { dx: 1, dy: 0 },
+          ...(rasterizationTolerance ? { rasterizationTolerance: true } : {}),
+          ...(captureDevice ? { captureDevice: "android" } : {}),
+          ignoreRegions: [{ x: 0, y: 0, width: 1, height, label: "parallel-edge" }],
+          independentTranslation: { dx: declaredDx, dy: 0 },
         },
       ],
     }),
   );
+  return root;
+};
+
+test("independentTranslation は派生画像のraw画素が一致すれば pass を裏付ける", async (context) => {
+  const root = await writeTranslationFixture(context, {
+    declaredDx: 1,
+    rasterizationTolerance: true,
+    captureDevice: false,
+  });
 
   const { status, stderr, summary } = run(root);
 
@@ -222,6 +236,23 @@ test("independentTranslation は派生画像のraw画素が一致すれば pass 
   assert.equal(summary.rows[0].oracle, "pass");
   assert.equal(summary.rows[0].evidenceChecks[0].kind, "translation");
   assert.equal(summary.rows[0].evidenceChecks[0].ok, true);
+});
+
+test("independentTranslation は rasterizationTolerance が無くても矛盾すれば fail にする", async (context) => {
+  const root = await writeTranslationFixture(context, {
+    declaredDx: 2,
+    rasterizationTolerance: false,
+    captureDevice: true,
+  });
+
+  const { status, summary } = run(root);
+
+  assert.equal(status, 1);
+  assert.equal(summary.disagreements, 1);
+  assert.equal(summary.rows[0].oracle, "fail");
+  assert.equal(summary.rows[0].pixelOracle, "pass");
+  assert.equal(summary.rows[0].evidenceChecks[0].kind, "translation");
+  assert.equal(summary.rows[0].evidenceChecks[0].ok, false);
 });
 
 test("検体が 1 件も無いときは、場所の取り違えとして失敗する", async (context) => {

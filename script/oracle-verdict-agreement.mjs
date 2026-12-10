@@ -277,27 +277,27 @@ for (const dir of collectPairs()) {
     );
     // rasterizationTolerance の pass 検体は、別レンダラ同士のラスタライズ差を許して
     // はじめて pass になる。pixelmatch の残差だけではその差と本物の差を分けられない。
-    // そのため expected.json の独立計測 (raw 強差分率・raw 平行移動・system UI 帯) を
-    // ここで再検査し、裏付けが無いものだけ unjudged として失敗にする。
+    // expected.json の独立計測は宣言があれば rasterizationTolerance の有無に関係なく
+    // 再検査する。system UI のように pixelmatch では分からない配置条件を、宣言だけで
+    // 通ったことにしないためである。
     const rasterizationOnly =
       variant.rasterizationTolerance === true && variant.expectedVerdict === "pass";
     let verdict = pixelOracleVerdict;
     let note = pixelOracleNote;
-    let evidenceChecks = [];
-    if (rasterizationOnly) {
-      const evidence = await evaluateIndependentEvidence(dir, expected, variant);
-      evidenceChecks = evidence.checks;
+    const evidence = await evaluateIndependentEvidence(dir, expected, variant);
+    const evidenceChecks = evidence.checks;
+    if (evidence.status === "contradicted") {
+      verdict = "fail";
+      note = `raw画素の独立裏付けに反する (${evidence.checks
+        .filter((check) => !check.ok)
+        .map((check) => check.detail)
+        .join("; ")})`;
+    } else if (rasterizationOnly) {
       if (evidence.status === "backed") {
         // pixelmatch の残差だけでは別レンダラ差と本物の差を分けられない。
         // expected.json に宣言した raw 画素の裏付けが通った時だけ、pass を独立に判定する。
         verdict = "pass";
         note = `raw画素の独立裏付けあり (${evidence.checks.map((check) => check.detail).join("; ")})`;
-      } else if (evidence.status === "contradicted") {
-        verdict = "fail";
-        note = `raw画素の独立裏付けに反する (${evidence.checks
-          .filter((check) => !check.ok)
-          .map((check) => check.detail)
-          .join("; ")})`;
       } else {
         verdict = null;
         note = "ラスタライズ差を許す pass 検体に独立裏付けが無い";
