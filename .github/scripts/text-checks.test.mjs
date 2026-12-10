@@ -573,7 +573,11 @@ const WORKFLOW = readFileSync(path.join(ROOT, ".github/workflows/text-checks.yml
 
 test("workflow の権限は issue コメントの upsert に必要な最小限にする", () => {
   const permissionKeys = [...WORKFLOW.matchAll(/^ *permissions:\s*$/gm)];
-  assert.equal(permissionKeys.length, 1, "job 単位の permissions を足しても検知できるよう個数を固定する");
+  assert.equal(
+    permissionKeys.length,
+    1,
+    "job 単位の permissions を足しても検知できるよう個数を固定する",
+  );
   const permissions = WORKFLOW.match(/^permissions:\n((?: {2}[^\n]+\n)+)/m);
   assert.ok(permissions, "permissions ブロックがある");
   assert.match(permissions[1], /contents: read/);
@@ -686,7 +690,9 @@ test("workflow はコメント作成・編集でも公開内容チェックを�
   assert.match(WORKFLOW, /pull_request_review_comment:\n\s+types: \[created, edited\]/);
   assert.match(WORKFLOW, /checks\.runEventChecks/);
   assert.equal(
-    caller.formatReport("public", { ok: true, hits: [], notices: [] }, config, "public-comment-10").split("\n")[0],
+    caller
+      .formatReport("public", { ok: true, hits: [], notices: [] }, config, "public-comment-10")
+      .split("\n")[0],
     `${config.marker}:public-comment-10`,
   );
 });
@@ -1186,7 +1192,11 @@ test("コメント経路: 通知を書けなくても失敗を返し、緑なら
       throw error;
     },
     core,
-    runPublicCheckImpl: () => ({ ok: false, hits: [{ rule: "秘密", line: 1, count: 1 }], notices: [] }),
+    runPublicCheckImpl: () => ({
+      ok: false,
+      hits: [{ rule: "秘密", line: 1, count: 1 }],
+      notices: [],
+    }),
   });
   assert.deepEqual(failedWrite.failures, ["通知コメントを書けません", "公開内容チェック: 秘密"]);
   assert.match(warnings[0], /通知コメントを書けませんでした/);
@@ -1283,7 +1293,6 @@ test("verify-text-check-source: 上流ディレクトリ経路の成功と読め
   assert.match(missing.stderr, /上流を読めません/);
 });
 
-
 function fakeGithub(existing) {
   const calls = [];
   return {
@@ -1341,7 +1350,11 @@ test("runEventChecks: コメント経路の upsert と setFailed を実際に配
     core,
     config,
     processEnv: { PUBLIC_TEXT_EXTRA: "", RUNNER_TEMP: tmpdir() },
-    runPublicCheckImpl: () => ({ ok: false, hits: [{ rule: "秘密", line: 1, count: 1 }], notices: [] }),
+    runPublicCheckImpl: () => ({
+      ok: false,
+      hits: [{ rule: "秘密", line: 1, count: 1 }],
+      notices: [],
+    }),
   });
 
   assert.equal(result.skipped, false);

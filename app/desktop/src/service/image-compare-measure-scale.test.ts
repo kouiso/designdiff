@@ -4,10 +4,6 @@ import { buildDesktopDiffAnalysis } from "@/service/diff-report";
 
 import { compareImages } from "./image-compare";
 
-vi.mock("pixelmatch", () => ({
-  default: vi.fn().mockReturnValue(0),
-}));
-
 vi.mock("@/util/canvas-image", () => {
   const makeImageData = (w: number, h: number) => {
     const data = new Uint8ClampedArray(w * h * 4);

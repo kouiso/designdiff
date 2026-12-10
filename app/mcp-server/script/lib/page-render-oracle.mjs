@@ -104,7 +104,9 @@ export const judgePageRender = (data, info, { fixturePage = true } = {}) => {
   };
   if (fixturePage) {
     const rendered =
-      stripeRatio >= MIN_STRIPE_RATIO && fixtureRatio >= MIN_FIXTURE_RATIO && hasStripeBandStructure;
+      stripeRatio >= MIN_STRIPE_RATIO &&
+      fixtureRatio >= MIN_FIXTURE_RATIO &&
+      hasStripeBandStructure;
     return {
       ...base,
       rendered,

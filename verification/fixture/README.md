@@ -14,6 +14,8 @@
 
 ## `expected.json` スキーマ
 
+`expected.json` は gate1 の receipt が sha256 をバイト列で固定するため、Biome の整形対象から外しています。意味が同じ JSON でも空白や改行を動かすと証跡の hash とずれるためです。
+
 ```json
 {
   "pairId": "pair-01-simple-static-lp",

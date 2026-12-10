@@ -1,5 +1,7 @@
 name: CI
 
+# runner の ubuntu-latest は 26.04 へ進み、Playwright 1.60 が chromium の依存解決を拒否する。
+# 対応版が出るまで CI は明示した 24.04 で固定する。browser を使わない他 workflow までは縮めない。
 on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
@@ -15,7 +17,7 @@ concurrency:
 jobs:
   build-artifact:
     name: Shared Linux build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     if: github.event.pull_request.draft != true
     steps:
@@ -40,7 +42,7 @@ jobs:
   node:
     needs: build-artifact
     name: Node (${{ matrix.check-type }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     if: always() && !cancelled() && github.event.pull_request.draft != true
     strategy:
@@ -93,7 +95,7 @@ jobs:
   e2e:
     needs: build-artifact
     name: E2E (Playwright)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     if: always() && !cancelled() && github.event.pull_request.draft != true
     steps:
@@ -142,7 +144,7 @@ jobs:
   figma-plugin-e2e:
     needs: build-artifact
     name: Figma plugin host E2E
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     if: always() && !cancelled() && github.event.pull_request.draft != true
     steps:
@@ -193,7 +195,7 @@ jobs:
   electron-smoke:
     needs: build-artifact
     name: Electron IPC smoke
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     if: always() && !cancelled() && github.event.pull_request.draft != true
     steps:
@@ -245,7 +247,7 @@ jobs:
   chrome-ext-e2e:
     needs: build-artifact
     name: Chrome extension E2E
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     if: always() && !cancelled() && github.event.pull_request.draft != true
     steps:
@@ -311,7 +313,7 @@ jobs:
 
   naming:
     name: Naming and action pins
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     if: github.event.pull_request.draft != true
     steps:
@@ -335,7 +337,7 @@ jobs:
   # 独立した物差しが壊れていないことを、比較機能の変更ごとに確かめる。
   oracle:
     name: Independent oracle self-test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     if: github.event.pull_request.draft != true
     steps:

@@ -269,7 +269,11 @@ async function checkCommentTarget({
   const failures = [];
   if (!written) failures.push("通知コメントを書けません");
   if (!pub.ok) {
-    failures.push(`公開内容チェック: ${groupHits(pub.hits).map((g) => g.rule).join(", ")}`);
+    failures.push(
+      `公開内容チェック: ${groupHits(pub.hits)
+        .map((g) => g.rule)
+        .join(", ")}`,
+    );
   }
   return { skipped: false, failures, report, written, result: pub };
 }
@@ -295,7 +299,12 @@ async function checkBodyTarget({
     report: pubReport,
   });
   if (!publicWritten) failures.push("公開内容の通知コメントを書けません");
-  if (!pub.ok) failures.push(`公開内容チェック: ${groupHits(pub.hits).map((g) => g.rule).join(", ")}`);
+  if (!pub.ok)
+    failures.push(
+      `公開内容チェック: ${groupHits(pub.hits)
+        .map((g) => g.rule)
+        .join(", ")}`,
+    );
 
   let formatReportText = null;
   let formatWritten = true;
