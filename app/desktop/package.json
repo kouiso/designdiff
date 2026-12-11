@@ -55,7 +55,7 @@
     "@vitest/coverage-v8": "^4.1.12",
     "electron": "^42.11.16",
     "electron-builder": "^26.15.3",
-    "electron-builder-squirrel-windows": "^26.15.3",
+    "electron-builder-squirrel-windows": "workspace:*",
     "electron-vite": "^3.1.0",
     "jsdom": "^25.0.1",
     "playwright": "^1.60.0",
