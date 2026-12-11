@@ -52,6 +52,27 @@ body:
     validations:
       required: false
   - type: textarea
+    id: current-status
+    attributes:
+      label: 今どこまで
+      description: "今分かっている状態・調べ済みのことを書いてください"
+    validations:
+      required: true
+  - type: textarea
+    id: next-action
+    attributes:
+      label: 次にやること
+      description: "次に進める作業を書いてください"
+    validations:
+      required: true
+  - type: textarea
+    id: waiting-on
+    attributes:
+      label: 誰の判断待ち
+      description: "判断が要る場合は誰の判断か、無ければ「判断待ちはありません」と書いてください"
+    validations:
+      required: true
+  - type: textarea
     id: done-definition
     attributes:
       label: "(Complete!) 完成の定義(箇条書き)"

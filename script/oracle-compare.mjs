@@ -36,6 +36,13 @@ const FINE_RANGE = 5;
 // 新規呼び出しが既定値へ静かに戻り得る。self-test の check5 (位置探索) と check6
 // (compare モードの baseline / corrected 採点) が、この意味論の退行を CI で検知する。
 const PIXELMATCH_OPTS = { threshold: 0.1, checkerboard: false };
+// 文字の太さ差は画素数が少なく、pixelmatch の知覚しきい値では残差に届かない。
+// 製品と同じ白合成へ直したうえで、1チャンネルでも 40 を超える差だけを数える。
+const STRONG_CHANNEL_DIFF_THRESHOLD = 40;
+// 文字の太さ差のような内容差を、探索が遠くへ逃げた平行移動で「位置ズレ」と
+// 読み違えないようにする。補正は、ずらさなかった時より差分が 15% 以上減る
+// 場合だけ採用する。
+const MIN_TRANSLATION_IMPROVEMENT_RATIO = 0.15;
 
 /**
  * Shift pixel array by (dx, dy) into a same-size canvas.
@@ -63,6 +70,23 @@ function diffPixelsInto(a, b, out, width, height) {
   return pixelmatch(a, b, out, width, height, PIXELMATCH_OPTS);
 }
 
+const compositeOnWhite = (value, alpha) => Math.round((value * alpha + 255 * (255 - alpha)) / 255);
+
+function strongDiffPixelsInto(a, b, width, height) {
+  let count = 0;
+  for (let i = 0; i < width * height * 4; i += 4) {
+    const alphaA = a[i + 3];
+    const alphaB = b[i + 3];
+    const delta = Math.max(
+      Math.abs(compositeOnWhite(a[i], alphaA) - compositeOnWhite(b[i], alphaB)),
+      Math.abs(compositeOnWhite(a[i + 1], alphaA) - compositeOnWhite(b[i + 1], alphaB)),
+      Math.abs(compositeOnWhite(a[i + 2], alphaA) - compositeOnWhite(b[i + 2], alphaB)),
+    );
+    if (delta > STRONG_CHANNEL_DIFF_THRESHOLD) count += 1;
+  }
+  return count;
+}
+
 /**
  * Count differing pixels between two RGBA Uint8ClampedArrays.
  * Uses pixelmatch with threshold=0.1 for speed.
@@ -81,7 +105,10 @@ function detectTranslationCoarse(designPixels, screenshotPixels, width, height) 
   const totalPixels = width * height;
   let bestDx = 0;
   let bestDy = 0;
-  let bestDiff = Infinity;
+  // 初期値を無移動にする。探索順の最初 (-100,-100) が同点になるだけで、
+  // 白地の多い画面では内容が無い遠方へ逃げた補正を選んでしまう。
+  const diffAtZero = countDiff(designPixels, screenshotPixels, width, height);
+  let bestDiff = diffAtZero;
 
   // Coarse pass
   for (let dy = -COARSE_RANGE; dy <= COARSE_RANGE; dy += COARSE_STEP) {
@@ -114,6 +141,7 @@ function detectTranslationCoarse(designPixels, screenshotPixels, width, height) 
   return {
     dx: bestDx,
     dy: bestDy,
+    diffAtZero,
     diffAtBest: bestDiff,
     residualRate: totalPixels === 0 ? 0 : bestDiff / totalPixels,
   };
@@ -338,8 +366,17 @@ async function selfTest() {
   results.alphaCompareMode = {
     baselineDiffPixels: alphaCompare.baselineDiffPixels,
     correctedDiffPixels: alphaCompare.correctedDiffPixels,
+    correctedStrongDiffPixels: alphaCompare.correctedStrongDiffPixels,
     detectedOffset: alphaCompare.detectedOffset,
   };
+
+  // Check 7: 太字相当の小さい強差分は、alpha 合成の意味を崩さずに数える。
+  // 40 ちょうどは無視し、41 だけを数える境界まで固定する。
+  const strongA = new Uint8ClampedArray([10, 10, 10, 255, 10, 10, 10, 255]);
+  const strongB = new Uint8ClampedArray([10, 10, 10, 255, 51, 10, 10, 255]);
+  results.check7_strong_diff_counts_font_weight_edge =
+    strongDiffPixelsInto(strongA, strongB, 2, 1) === 1 &&
+    alphaCompare.correctedStrongDiffPixels === 0;
 
   // Save visual artifacts for inspection
   await saveImage(design, W, H, path.join(TMP_DIR, "self-test-design.png"));
@@ -352,7 +389,8 @@ async function selfTest() {
     results.check3_detection_within_5px &&
     results.check4_corrected_diff_near_zero &&
     results.check5_alpha_scored_on_white &&
-    results.check6_compare_mode_scored_on_white;
+    results.check6_compare_mode_scored_on_white &&
+    results.check7_strong_diff_counts_font_weight_edge;
 
   results.overall = allPass ? "PASS" : "FAIL";
   return results;
@@ -415,9 +453,15 @@ async function compareFiles(designPath, screenshotPath, outDiffPath, ignoreRegio
 
   // Detect translation — マスクの影響を受けないよう、無加工のピクセルで探す。
   const detection = detectTranslationCoarse(design.pixels, screenshot.pixels, width, height);
+  const translationImprovement = detection.diffAtZero - detection.diffAtBest;
+  const useTranslation =
+    detection.diffAtZero > 0 &&
+    translationImprovement / detection.diffAtZero >= MIN_TRANSLATION_IMPROVEMENT_RATIO;
+  const appliedDx = useTranslation ? detection.dx : 0;
+  const appliedDy = useTranslation ? detection.dy : 0;
 
   // Apply correction, then mask in the now-shared (post-alignment) coordinate frame.
-  const correctedDesign = shiftPixels(design.pixels, width, height, detection.dx, detection.dy);
+  const correctedDesign = shiftPixels(design.pixels, width, height, appliedDx, appliedDy);
   const correctedScreenshot = Uint8ClampedArray.from(screenshot.pixels);
   const correctedMaskedPixelCount = zeroIgnoreRegions(
     correctedDesign,
@@ -432,6 +476,12 @@ async function compareFiles(designPath, screenshotPath, outDiffPath, ignoreRegio
     correctedDesign,
     correctedScreenshot,
     correctedDiffPng,
+    width,
+    height,
+  );
+  const correctedStrongDiffCount = strongDiffPixelsInto(
+    correctedDesign,
+    correctedScreenshot,
     width,
     height,
   );
@@ -452,11 +502,18 @@ async function compareFiles(designPath, screenshotPath, outDiffPath, ignoreRegio
     comparablePixels,
     baselineDiffPixels: baselineDiffCount,
     baselineResidualRate: baselineDiffCount / comparablePixels,
-    detectedOffset: { x: detection.dx, y: detection.dy },
+    detectedOffset: { x: appliedDx, y: appliedDy },
+    rejectedOffset:
+      useTranslation || (detection.dx === 0 && detection.dy === 0)
+        ? null
+        : { x: detection.dx, y: detection.dy },
+    translationImprovement,
     correctedMaskedPixelCount,
     correctedComparablePixels,
     correctedDiffPixels: correctedDiffCount,
     correctedResidualRate: correctedDiffCount / correctedComparablePixels,
+    correctedStrongDiffPixels: correctedStrongDiffCount,
+    correctedStrongDiffRatio: correctedStrongDiffCount / correctedComparablePixels,
     improvement: baselineDiffCount - correctedDiffCount,
   };
 }

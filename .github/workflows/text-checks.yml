@@ -1,0 +1,78 @@
+name: Text Checks
+
+# issue・PR 本文の書き方チェックと公開内容チェック（#428）。issue コメントと PR のレビューコメントには公開内容チェックだけを当てる。
+# 判定は brain #110 の本体の写し .github/scripts/text-check/（Python 3 標準ライブラリのみ、出どころは
+# .github/text-checks.source.json）。呼び出しと知らせる文は .github/scripts/text-checks-caller.cjs、設定は .github/text-checks.config.json。
+# 本文の自動編集・自動削除はしない。目印つきのコメントを検査の種類ごとに1つ作り、直れば同じコメントを更新する。
+# 公開内容チェックは起こしたのが誰でも必ず動く。ボットを飛ばすのは書き方チェックと、注意だけの通知を新しく作るかの判断だけ。
+# ただし pull_request_review_comment では PR の merge ref にある workflow 定義が使われる。このファイルを消す・書き換える PR は
+# 自分へのレビューコメントを検査から外せるため、CODEOWNERS の `@kouiso` レビューで止める前提にする。
+# pull_request_target でも PR 側のコードは取り出さない（checkout は既定ブランチのまま）。
+on:
+  issues:
+    types: [opened, edited, reopened, labeled, unlabeled]
+  pull_request_target:
+    types: [opened, edited, reopened, ready_for_review, converted_to_draft]
+  issue_comment:
+    types: [created, edited]
+  pull_request_review_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+  issues: write
+  # issue コメントAPIは PR 上では pull-requests 権限も必要。write が無いと一覧の取得自体が 403 になる。
+  pull-requests: write
+
+concurrency:
+  # 件名だけの編集は別の group に分ける。同じ group だと、本文の検査が走っている最中の件名編集に取り消される。
+  group: text-checks-${{ github.event.issue.number || github.event.pull_request.number }}-${{ github.event.comment.id || ((github.event.action == 'edited' && !github.event.changes.body) && 'title' || 'body') }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check issue / PR text
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout default branch (no PR code)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/text-check/public_text_check.py
+            .github/scripts/text-check/format_check.py
+            .github/scripts/text-checks-caller.cjs
+            .github/scripts/text-checks-bootstrap.sh
+            .github/text-checks.config.json
+            .github/text-checks.headings.json
+            .github/workflows/text-checks.yml
+          sparse-checkout-cone-mode: false
+      - name: Detect first-run bootstrap
+        id: bootstrap
+        run: |
+          # 導入PRでは bootstrap script 自体が既定ブランチへ未マージなので、ここだけは
+          # 存在確認を workflow へ残す。script へ丸ごと任せると No such file で落ち、
+          # 導入PR自身が通らない。script がある通常時は必ず本体へ委譲する。
+          if [ -f .github/scripts/text-checks-bootstrap.sh ]; then
+            bash .github/scripts/text-checks-bootstrap.sh
+          elif [ ! -f .github/workflows/text-checks.yml ]; then
+            echo "::notice::既定ブランチに text checks が無い導入PRなので、このworkflow自身の検査だけはマージ後から有効になります"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::text checks の workflow は既定ブランチにあるのに bootstrap がありません"
+            exit 1
+          fi
+      - name: Run checks
+        if: steps.bootstrap.outputs.skip != 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          # 追加の禁止語（顧客名・固有の語など、1行1語）。リポにもログにも置かない。
+          # runner の一時ファイルに書いて本体へ PUBLIC_TEXT_EXTRA_FILE で渡す。未設定なら一般の規則だけで判定する。
+          PUBLIC_TEXT_EXTRA: ${{ secrets.PUBLIC_TEXT_EXTRA }}
+        with:
+          script: |
+            const checks = require('./.github/scripts/text-checks-caller.cjs');
+            const config = require('./.github/text-checks.config.json');
+            await checks.runEventChecks({ github, context, core, config, processEnv: process.env });
