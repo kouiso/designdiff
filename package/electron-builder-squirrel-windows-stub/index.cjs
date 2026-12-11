@@ -3,7 +3,7 @@
 // 脆弱な未対応依存へ静かに戻るのではなく、ここで明示的に失敗させる。
 function disabledSquirrelWindowsTarget() {
   throw new Error(
-    'Squirrel.Windows target is disabled in this repository. Use the nsis target or restore electron-builder-squirrel-windows deliberately.',
+    "Squirrel.Windows target is disabled in this repository. Use the nsis target or restore electron-builder-squirrel-windows deliberately.",
   );
 }
 
