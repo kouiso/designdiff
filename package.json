@@ -60,6 +60,8 @@
   "pnpm": {
     "overrides": {
       "@babel/core": "^7.29.7",
+      "@electron/asar": "4.3.4",
+      "@electron/universal": "3.0.6",
       "@electron/universal>minimatch": "^11.0.8",
       "@hono/node-server": "^2.1.6",
       "@humanfs/node": "^0.16.8",
@@ -71,7 +73,6 @@
       "brace-expansion@5": "^5.0.7",
       "browserslist": "^4.28.7",
       "cross-spawn": "^7.1.0",
-      "electron-builder-squirrel-windows": "^26.15.3",
       "fast-uri": "^3.1.9",
       "form-data": "^4.0.6",
       "hono": "^4.13.16",
