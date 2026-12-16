@@ -45,6 +45,31 @@ describe("capture shift correction", () => {
     });
   });
 
+  it("detects a short top-system-ui shift that the coarse bands cannot support", () => {
+    const width = 48;
+    const height = 500;
+    const shift = 16;
+    const boundary = 100;
+    const design = new Uint8ClampedArray(width * height * 4);
+    const screenshot = new Uint8ClampedArray(width * height * 4);
+    fillNoiseRows(design, width, height);
+    for (let y = 0; y < height; y += 1) {
+      const sourceY = y < boundary ? y + shift : y;
+      if (sourceY >= height) continue;
+      screenshot.set(
+        design.subarray(sourceY * width * 4, (sourceY + 1) * width * 4),
+        y * width * 4,
+      );
+    }
+
+    expect(detectCaptureShift(design, screenshot, width, height)).toEqual({
+      dy: -shift,
+      startY: 0,
+      endY: boundary,
+      supportBandCount: 0,
+    });
+  });
+
   it("estimates the fixed-section boundary inside the first non-supporting band", () => {
     const width = 48;
     const height = 600;
@@ -104,6 +129,27 @@ describe("capture shift correction", () => {
     expect([...corrected.pixels.subarray(rowOffset(0), rowOffset(startY))]).toEqual([
       ...screenshot.subarray(rowOffset(0), rowOffset(startY)),
     ]);
+  });
+
+  it("does not turn a uniform whole-image shift into a sectional capture shift", () => {
+    const width = 48;
+    const height = 600;
+    const shift = 24;
+    const design = new Uint8ClampedArray(width * height * 4);
+    const screenshot = new Uint8ClampedArray(width * height * 4);
+    fillNoiseRows(design, width, height);
+    for (let y = 0; y < height; y += 1) {
+      const sourceY = y + shift;
+      if (sourceY >= height) continue;
+      screenshot.set(
+        design.subarray(sourceY * width * 4, (sourceY + 1) * width * 4),
+        y * width * 4,
+      );
+    }
+
+    // 固定帯へ戻らない一様な移動は撮影断面ではなく実配置差か全体平行移動。
+    // 断面補正で消すと、本来検出すべき位置ずれを隠す。
+    expect(detectCaptureShift(design, screenshot, width, height)).toBeUndefined();
   });
 
   it("shifts only the captured section and marks the missing top rows as vacuum", () => {

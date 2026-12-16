@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { computeVerdict } from "./type.js";
+import { computeVerdict, effectiveRegionStructure } from "./type.js";
 
 import type { Alignment, DiffIssue, RegionScore } from "./type.js";
 
@@ -36,6 +36,23 @@ const createIssue = (overrides: Partial<DiffIssue> = {}): DiffIssue => ({
     actual: "#f0f0f0",
   },
   ...overrides,
+});
+
+describe("effectiveRegionStructure", () => {
+  it("raster proof coverage だけの領域も opt-in では証明済みとして構造一致へ採点する", () => {
+    // strict/thin 証明窓に入った隣接クラスタは、色だけでなく形状も同じ
+    // 窓の検分で証明されている。色だけ 0 へ倒して構造を raw のままにすると、
+    // 同じ証明済み画素が verdict の構造側では未証明へ戻る (designdiff#376)。
+    expect(
+      effectiveRegionStructure(
+        createRegionScore({
+          structure: 0.4,
+          rasterProofCoverage: { sourceRegionId: "source", proofHalo: 4 },
+        }),
+        true,
+      ),
+    ).toBe(1);
+  });
 });
 
 describe("computeVerdict", () => {

@@ -280,6 +280,17 @@ function assertRegionStructure(
   }
 }
 
+const PASS_PROOF_DIAGNOSTIC_SIGNALS = new Set([
+  "same_token_rasterization",
+  "same_token_content_offset",
+  "texture_resampling",
+  "edge_straddle_rasterization",
+  "text_block_reflow",
+  "diff_cluster_relief",
+  "glyph_edge_rasterization",
+  "glyph_edge_rasterization_after_alignment",
+]);
+
 function assertIssuePresence(
   result: CompareDesignResult,
   variant: z.infer<typeof FixtureVariantSchema>,
@@ -289,8 +300,21 @@ function assertIssuePresence(
       // rasterization proof は pass を変えない診断として残る。証明が位置ずれ
       // まで認めたものは major になることがあるため、critical が無いことだけを固定する。
       expect((result.diffReport?.issues.length ?? 0) > 0).toBe(true);
+      const scoresByRegion = new Map(
+        (result.diffReport?.regionScores ?? []).map((score) => [score.regionId, score]),
+      );
       for (const issue of result.diffReport?.issues ?? []) {
         expect(issue.severity).not.toBe("critical");
+        const isExplainedDisplacement =
+          issue.evidence.signal === "local_displacement" &&
+          scoresByRegion.get(issue.regionId)?.localDisplacement?.alignedTokenMatch === true;
+        // expectedIssueKinds は kind の存在だけを宣言する。通常の deltaE や
+        // 未整列の変位が同じ kind で混ざっても通ってしまうと、proof 診断を
+        // 許す宣言が実害の見逃しへ化ける。pass 検体では証明信号だけを許す。
+        expect(
+          PASS_PROOF_DIAGNOSTIC_SIGNALS.has(issue.evidence.signal) || isExplainedDisplacement,
+          `${issue.regionId}: pass 検体に証明信号ではない ${issue.evidence.signal} issue が残っている`,
+        ).toBe(true);
       }
       return;
     }
@@ -638,7 +662,8 @@ describe("golden fixture runner", () => {
   // verdict の正本を 1 か所 (expected.json) に保つ。
   // correct: Figma正本と同一内容物なら pass 期待。推定器が未修正の間は knownRedIssue で
   //   既知 RED として fail を直接 assert する。内容差・寸法差があるものは fail 期待の対照。
-  // drift-*: 意図的平行移動。tolerance 下でも fail のままであることを見る対照。
+  // drift-*: 意図的平行移動。drift-1px は同一内容の描画ずれとして pass、
+  //   drift-2px は配置差として fail のままであることを見る対照。
   // linewidth: 線幅差。#243 は検出漏れを許さないので fail 期待。
   // designdiff#243 の台帳は 18 ペア固定。検体ディレクトリの欠落・混入は
   // 件数だけでは検出できないため、集合を明示して照合する。

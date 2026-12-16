@@ -132,10 +132,12 @@ export {
   type FlatRegionColorComparison,
 } from "./signal/flat-region-color.js";
 export {
+  blendAlphaAndResidual,
   classifyGlyphEdgeRasterization,
   classifySameTokenRasterization,
   detectFontWeightSubstitution,
   estimateContentOffset,
+  resolveRasterWindow,
   type ContentOffset,
   type GlyphEdgeRasterEvidence,
   type SameTokenRasterEvidence,

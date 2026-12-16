@@ -269,6 +269,8 @@ export interface RegionScore {
     changedPixelCount: number;
     sharedCorePixelCount: number;
     backgroundHex: string;
+    // 片側正規化を使った細ストローク証明だけに残る screenshot 側背景。
+    screenshotBackgroundHex?: string;
     foregroundHex: string;
   };
   // ±3px 以内の平行移動で構造が救済水準まで復元できた領域の診断。
@@ -296,9 +298,12 @@ export interface RegionScore {
     classification: "same-token-rasterization";
     changedPixelCount: number;
     backgroundHex: string;
+    screenshotBackgroundHex?: string;
     foregroundHex: string;
     inkCoverageDelta: number;
     inkLimit: number;
+    // 証明に使った cluster 周囲の halo。旧レポートには無いので任意。
+    proofHalo?: number;
     // 証明は平行移動に不変なので、内容物のずれ量を別に測って残す。
     contentOffset?: {
       dx: number;
@@ -315,9 +320,49 @@ export interface RegionScore {
     thinStroke?: {
       footprintRatio: number;
       newStrongRatio: number;
+      // 強インク差が両方向へ出る割合。サブピクセル被覆差と一方向の拡幅を分ける。
+      edgeExchangeBalance?: number;
+      // 細い側の中心線が太い側の足跡へ載る割合。1px 許容を含む割合も併記する。
+      skeletonInsideContainment?: number;
+      skeletonNearContainment?: number;
+      // 細い側の中心線が太い側の中心線へ 1px 以内で対応する割合。
+      skeletonOverlap?: number;
+      skeletonPixelCount?: number;
       shotOffsetDx: number;
       shotOffsetDy: number;
     };
+    // 複数色族ごとの形状一致で証明した経路の診断。
+    multiToken?: {
+      familyCount: number;
+      minimumNearContainment: number;
+      minimumCoverageRatio: number;
+      families?: {
+        designHex: string;
+        screenshotHex: string;
+        dx: number;
+        dy: number;
+      }[];
+    };
+    // 全幅区切り線の行プロファイル証明。窓内の全差分を軸検分しないので、
+    // 証明範囲を隣接クラスタへ伝播しない印として残す。
+    horizontalRule?: true;
+    shapeComponent?: {
+      dx: number;
+      dy: number;
+      nearContainment: number;
+      overlap: number;
+      massRatio: number;
+      recolored: boolean;
+      matchedComponentCount?: number;
+    };
+  };
+  // strict/thin-stroke の証明窓に完全に含まれる隣接クラスタ。
+  // 証明は窓の全差分を検分済みなので、小さく割れただけのクラスタを
+  // 未証明として二重に critical へ上げない。multi-token は検分済みの
+  // 色族へ載る差分だけへ限って伝播し、水平線・孤立形状の証明は伝播しない。
+  rasterProofCoverage?: {
+    sourceRegionId: string;
+    proofHalo: number;
   };
   // weight 置換を検出した印。救済証明ではなく、逆に AA/折返し証明を
   // 止める根拠として残す。
@@ -404,6 +449,16 @@ const isDiffClusterCoverageComplete = (score: RegionScore): boolean => {
   );
 };
 
+// セクションの網羅判定が「説明できない差分あり」を出している間は、
+// そのセクション自身へ付いた狭い証明で広い残差を消してはいけない。
+// 形状証明は対象成分の周囲だけを検分するため、無関係な背景差まで
+// 同じ行の残差から外れると未計測になる。証明は診断として残し、
+// 合否は網羅判定へ委ねる。
+const blocksRegionLevelProofSuppression = (score: RegionScore): boolean => {
+  const coverage = score.diffClusterCoverage;
+  return coverage !== undefined && !isDiffClusterCoverageComplete(score);
+};
+
 /**
  * 領域の採点に使う構造値。局所シフトで救済された領域はオフセット位置の
  * スコアを返す。そうでなければ元の値をそのまま使う。
@@ -412,12 +467,14 @@ export const effectiveRegionStructure = (score: RegionScore, honorSameToken = fa
   // 4拘束の同一トークン証明がある領域は、opt-in (rasterization_tolerance)
   // された比較だけ構造一致として採点する。既定では従来契約 (画素差は
   // FAIL) を維持し、診断フィールドは証拠として残るだけにする。
+  const honorProofs = honorSameToken && !blocksRegionLevelProofSuppression(score);
   if (
-    honorSameToken &&
+    honorProofs &&
     (score.sameTokenRasterization !== undefined ||
       score.textReflow !== undefined ||
       score.textureResampling !== undefined ||
       score.edgeStraddle !== undefined ||
+      score.rasterProofCoverage !== undefined ||
       score.localDisplacement !== undefined ||
       isDiffClusterCoverageComplete(score))
   ) {
@@ -437,12 +494,14 @@ export const effectiveRegionColor = (score: RegionScore, honorSameToken = false)
   // ラスタライザの被覆差。opt-in 時だけ色誤差としては採点しない。
   // 変位証明は位置の事実なのでトークン一致までは保証せず、整列後に
   // トークン段差が残る領域は元の色差を採点に戻す (designdiff#243)。
+  const honorProofs = honorSameToken && !blocksRegionLevelProofSuppression(score);
   if (
-    honorSameToken &&
+    honorProofs &&
     (score.sameTokenRasterization !== undefined ||
       score.textReflow !== undefined ||
       score.textureResampling !== undefined ||
       score.edgeStraddle !== undefined ||
+      score.rasterProofCoverage !== undefined ||
       score.localDisplacement?.alignedTokenMatch === true ||
       isDiffClusterCoverageComplete(score))
   ) {
@@ -588,12 +647,14 @@ const hasExplainedPositionResidual = (score: RegionScore, honorSameToken: boolea
   if (score.localAlignment !== undefined) {
     return true;
   }
+  const honorProofs = honorSameToken && !blocksRegionLevelProofSuppression(score);
   return (
-    honorSameToken &&
+    honorProofs &&
     (score.sameTokenRasterization !== undefined ||
       score.textReflow !== undefined ||
       score.textureResampling !== undefined ||
       score.edgeStraddle !== undefined ||
+      score.rasterProofCoverage !== undefined ||
       score.localDisplacement?.alignedTokenMatch === true ||
       isDiffClusterCoverageComplete(score))
   );

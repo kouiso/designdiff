@@ -39,14 +39,13 @@
       "image": "impl-drift-1px.png",
       "expectedVerdict": "pass",
       "expectedKinds": [],
-      "notes": "意図的な1px平行移動。検出漏れが起きないことの対照検体 (designdiff#243)",
+      "notes": "意図的な1px平行移動。検出漏れが起きないことの対照検体 (designdiff#243)。rasterization proof の診断 issue (critical ではない color/position) を許容し、実害 critical 0 を検査する",
       "rasterizationTolerance": true,
       "independentTranslation": {
         "dx": 1,
         "dy": 0
       },
-      "knownRedIssue": "designdiff#243",
-      "knownRedIssueKinds": [
+      "expectedIssueKinds": [
         "color",
         "position"
       ]

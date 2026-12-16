@@ -79,6 +79,28 @@ describe("classifyEdgeStraddle", () => {
     expect(result).toBeUndefined();
   });
 
+  it("差分画素に芯色が残らなくても窓内の共有芯色では救済する", () => {
+    // 同じ位置・同じ芯色の縁でも、AA の被覆だけが変わると差分画素だけを
+    // 見た暗側端点は芯へ届かない。芯色は差分外の共有領域にあるので、
+    // 端点の検分は窓全体の明暗極値で行う必要がある (designdiff#376)。
+    const design = makeEdgeCanvas(20, 0, 255);
+    const screenshot = makeEdgeCanvas(20, 0, 255);
+    for (let y = 6; y < 26; y++) {
+      const designEdge = (y * WIDTH + 19) * 4;
+      design[designEdge] = 100;
+      design[designEdge + 1] = 100;
+      design[designEdge + 2] = 100;
+      const screenshotEdge = (y * WIDTH + 19) * 4;
+      screenshot[screenshotEdge] = 160;
+      screenshot[screenshotEdge + 1] = 160;
+      screenshot[screenshotEdge + 2] = 160;
+    }
+
+    const result = classifyEdgeStraddle(design, screenshot, WIDTH, HEIGHT, BBOX);
+
+    expect(result).toBeDefined();
+  });
+
   it("端点色が違う (別トークンへの塗り替え様) 差分は救済しない", () => {
     const design = makeEdgeCanvas(20, 0, 255);
     // 同じ縁だが暗側が別色 (0 -> 80)。別トークン相当の端点ずれ。

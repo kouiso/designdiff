@@ -218,6 +218,21 @@ export const computeSsimForRegion = (
 
   const luminanceA = toLuminance(imgA);
   const luminanceB = toLuminance(imgB);
+  // 加重平均が要るのは対象領域の中に実際の除外画素がある時だけ。
+  // capture-shift の真空帯のような遠い mask まで反応すると、端数窓の重みが
+  // 対象と無関係に変わり、写真リサンプル証明の構造値だけが沈む。
+  let hasIgnoredPixelInRegion = false;
+  if (ignoreMask !== undefined) {
+    for (let y = region.y; y < region.y + region.h && !hasIgnoredPixelInRegion; y += 1) {
+      for (let x = region.x; x < region.x + region.w; x += 1) {
+        if (ignoreMask[y * width + x] === 1) {
+          hasIgnoredPixelInRegion = true;
+          break;
+        }
+      }
+    }
+  }
+  const useMaskedWindowWeighting = ignoreMask !== undefined && hasIgnoredPixelInRegion;
   let ssimSum = 0;
   let windowCount = 0;
   let sampleCount = 0;
@@ -243,7 +258,7 @@ export const computeSsimForRegion = (
       );
       if (stats.sampleCount === 0) continue;
       const windowSsim = computeWindowSsim(stats);
-      if (ignoreMask === undefined) {
+      if (!useMaskedWindowWeighting) {
         // mask が無い比較は従来の窓単位平均を維持する。端数窓を画素数で軽くすると、
         // 既存fixtureの構造スコアと0.95判定境界がこの機能と無関係に変わるため。
         ssimSum += windowSsim;
@@ -256,7 +271,7 @@ export const computeSsimForRegion = (
     }
   }
 
-  const divisor = ignoreMask === undefined ? windowCount : sampleCount;
+  const divisor = useMaskedWindowWeighting ? sampleCount : windowCount;
   if (divisor === 0) {
     return 1;
   }

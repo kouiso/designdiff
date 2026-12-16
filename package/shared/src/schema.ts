@@ -324,6 +324,7 @@ export const RegionScoreSchema = z.object({
       changedPixelCount: z.number().int().positive(),
       sharedCorePixelCount: z.number().int().positive(),
       backgroundHex: z.string(),
+      screenshotBackgroundHex: z.string().optional(),
       foregroundHex: z.string(),
     })
     .optional(),
@@ -368,9 +369,11 @@ export const RegionScoreSchema = z.object({
       classification: z.literal("same-token-rasterization"),
       changedPixelCount: z.number().int().positive(),
       backgroundHex: z.string(),
+      screenshotBackgroundHex: z.string().optional(),
       foregroundHex: z.string(),
       inkCoverageDelta: z.number().min(0).max(1),
       inkLimit: z.number().min(0).max(1),
+      proofHalo: z.number().int().nonnegative().optional(),
       contentOffset: z
         .object({
           dx: z.number(),
@@ -390,10 +393,61 @@ export const RegionScoreSchema = z.object({
         .object({
           footprintRatio: z.number().min(1),
           newStrongRatio: z.number().min(0).max(1),
+          edgeExchangeBalance: z.number().min(0).max(1).optional(),
+          skeletonInsideContainment: z.number().min(0).max(1).optional(),
+          skeletonNearContainment: z.number().min(0).max(1).optional(),
+          skeletonOverlap: z.number().min(0).max(1).optional(),
+          skeletonPixelCount: z.number().int().nonnegative().optional(),
           shotOffsetDx: z.number().int(),
           shotOffsetDy: z.number().int(),
         })
         .optional(),
+      multiToken: z
+        .object({
+          familyCount: z.number().int().positive(),
+          minimumNearContainment: z.number().min(0).max(1),
+          minimumCoverageRatio: z.number().min(0).max(1),
+          families: z
+            .array(
+              z.object({
+                designHex: z.string(),
+                screenshotHex: z.string(),
+                dx: z.number().int(),
+                dy: z.number().int(),
+              }),
+            )
+            .optional(),
+        })
+        .optional(),
+      horizontalRule: z.literal(true).optional(),
+      shapeComponent: z
+        .object({
+          dx: z.number().int(),
+          dy: z.number().int(),
+          nearContainment: z.number().min(0).max(1),
+          overlap: z.number().min(0).max(1),
+          massRatio: z.number().min(0).max(1),
+          recolored: z.boolean(),
+          matchedComponentCount: z.number().int().positive().optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+  rasterProofCoverage: z
+    .object({
+      sourceRegionId: z.string(),
+      proofHalo: z.number().int().nonnegative(),
+    })
+    .optional(),
+  edgeStraddle: z
+    .object({
+      classification: z.literal("edge-straddle-rasterization"),
+      changedPixelCount: z.number().int().positive(),
+      straddleCoverage: z.number().min(0).max(1),
+      designLowHex: z.string(),
+      designHighHex: z.string(),
+      screenshotLowHex: z.string(),
+      screenshotHighHex: z.string(),
     })
     .optional(),
   // weight 置換を検出した印。救済証明ではなく、逆に AA/折返し証明を
