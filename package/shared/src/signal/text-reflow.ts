@@ -683,6 +683,9 @@ const HORIZONTAL_INK_MAX_SHIFT_PX = 32;
 const HORIZONTAL_INK_MIN_PIXELS = 24;
 const HORIZONTAL_INK_CONTRAST = 32;
 const HORIZONTAL_INK_MAX_LUMINANCE_DELTA = 48;
+const HORIZONTAL_INK_MIN_ALIGNED_COLOR_COLUMNS = 4;
+const HORIZONTAL_INK_MAX_MEAN_ALIGNED_COLOR_DISTANCE = 32;
+const HORIZONTAL_INK_MAX_P90_ALIGNED_COLOR_DISTANCE = 64;
 
 interface BinaryInkMeasurement {
   projection: number[];
@@ -883,6 +886,32 @@ const inkMeanChroma = (color: readonly [number, number, number]): [number, numbe
   return length === 0 ? [0, 0, 0] : [chroma[0] / length, chroma[1] / length, chroma[2] / length];
 };
 
+const meanInkColorInColumn = (
+  pixels: Uint8ClampedArray,
+  width: number,
+  window: RasterWindow,
+  measurement: BinaryInkMeasurement,
+  x: number,
+): [number, number, number] | undefined => {
+  const localWidth = window.right - window.left;
+  const sum = [0, 0, 0];
+  let count = 0;
+  for (let y = 0; y < window.bottom - window.top; y += 1) {
+    if (measurement.inkMask[y * localWidth + x] === 0) continue;
+    const offset = ((window.top + y) * width + window.left + x) * 4;
+    for (let channel = 0; channel < 3; channel++) sum[channel] += pixels[offset + channel];
+    count += 1;
+  }
+  return count === 0 ? undefined : [sum[0] / count, sum[1] / count, sum[2] / count];
+};
+
+const channelDistance = (first: readonly number[], second: readonly number[]): number =>
+  Math.max(
+    Math.abs(first[0] - second[0]),
+    Math.abs(first[1] - second[1]),
+    Math.abs(first[2] - second[2]),
+  );
+
 const meanInkColorInColumnPairs = (
   pixels: Uint8ClampedArray,
   width: number,
@@ -960,6 +989,35 @@ const classifyHorizontalInkTranslationInWindow = (
     1,
   );
   if (!alignedDesignColor || !alignedScreenshotColor) return undefined;
+  const alignedColorDistances: number[] = [];
+  for (const pair of columnPairs) {
+    const designColumnColor = meanInkColorInColumn(designPixels, width, window, design, pair[0]);
+    const screenshotColumnColor = meanInkColorInColumn(
+      screenshotPixels,
+      width,
+      window,
+      screenshot,
+      pair[1],
+    );
+    if (!designColumnColor || !screenshotColumnColor) continue;
+    alignedColorDistances.push(channelDistance(designColumnColor, screenshotColumnColor));
+  }
+  // 全体の平均色は、同じ面積の色を場所ごと入れ替えても変わらない。
+  // 進行量差の証明は平行移動後の同じ列に同じ色があることを意味するので、
+  // 列ごとの色距離も見る。照合できた列が少なすぎる窓では証明しない。
+  if (alignedColorDistances.length < HORIZONTAL_INK_MIN_ALIGNED_COLOR_COLUMNS) return undefined;
+  const meanAlignedColorDistance =
+    alignedColorDistances.reduce((sum, value) => sum + value, 0) / alignedColorDistances.length;
+  const sortedAlignedColorDistances = [...alignedColorDistances].sort((a, b) => a - b);
+  const p90AlignedColorDistance =
+    sortedAlignedColorDistances[Math.floor(sortedAlignedColorDistances.length * 0.9)] ??
+    sortedAlignedColorDistances[sortedAlignedColorDistances.length - 1];
+  if (
+    meanAlignedColorDistance > HORIZONTAL_INK_MAX_MEAN_ALIGNED_COLOR_DISTANCE ||
+    p90AlignedColorDistance > HORIZONTAL_INK_MAX_P90_ALIGNED_COLOR_DISTANCE
+  ) {
+    return undefined;
+  }
   const designChroma = inkMeanChroma(alignedDesignColor);
   const screenshotChroma = inkMeanChroma(alignedScreenshotColor);
   const chromaCosine =

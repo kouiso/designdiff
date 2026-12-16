@@ -265,6 +265,43 @@ describe("classifyTextReflow", () => {
     ).toMatchObject({ classification: "text-block-reflow" });
   });
 
+  it("インク波形が同じでも色の配置を入れ替えた行は扱わない", () => {
+    // binary ink proof は形を色へ分解しないため、等面積の緑/灰成分を
+    // 入れ替えても投影・総量・平均色が全部同じになる。色の座標対応を見ないと
+    // 実トークン置換を平行移動と誤認する (designdiff#376)。
+    const width = 120;
+    const height = 32;
+    const makeWide = (xOffset: number, swapColors: boolean): Uint8ClampedArray => {
+      const pixels = new Uint8ClampedArray(width * height * 4).fill(WHITE);
+      for (let pixel = 0; pixel < width * height; pixel++) pixels[pixel * 4 + 3] = 255;
+      const paintWidePixel = (x: number, y: number, color: readonly [number, number, number]) => {
+        const offset = (y * width + x) * 4;
+        pixels[offset] = color[0];
+        pixels[offset + 1] = color[1];
+        pixels[offset + 2] = color[2];
+      };
+      for (const [x0, first] of [
+        [20, true],
+        [40, false],
+      ] as const) {
+        const useGreen = swapColors ? !first : first;
+        const color: readonly [number, number, number] = useGreen ? [25, 180, 95] : [120, 120, 120];
+        for (let y = 12; y < 22; y++) {
+          for (let x = x0 + xOffset; x < x0 + xOffset + 4; x++) paintWidePixel(x, y, color);
+        }
+      }
+      return pixels;
+    };
+    expect(
+      classifyTextReflow(makeWide(0, false), makeWide(26, true), width, height, {
+        x: 34,
+        y: 12,
+        w: 30,
+        h: 10,
+      }),
+    ).toBeUndefined();
+  });
+
   it("成分数が違うブロック (別の文字列) を扱わない", () => {
     const different: (readonly [number, number])[] = [...designBars, [21, 15], [3, 24]];
     expect(classify(makeBlock(designBars), makeBlock(different))).toBeUndefined();
