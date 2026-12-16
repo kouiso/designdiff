@@ -2675,8 +2675,8 @@ const measureSharedTextComponentTranslation = (
   | undefined => {
   const textComponents = (window: ShapeComponentWindow): ShapeComponent[] =>
     window.components.filter((component) => {
-      const componentWidth = component.right - component.left + 1;
-      const componentHeight = component.bottom - component.top + 1;
+      const componentWidth = component.right - component.left;
+      const componentHeight = component.bottom - component.top;
       return (
         !component.touchesEdge &&
         component.points.length >= TEXT_TRANSLATION_COMPONENT_MIN_PIXELS &&
@@ -2694,9 +2694,8 @@ const measureSharedTextComponentTranslation = (
   ) {
     return undefined;
   }
-  const matches: ShapeComponentTranslationMatch[] = [];
+  const candidates: ShapeComponentTranslationMatch[] = [];
   for (const designComponent of designComponents) {
-    let best: ShapeComponentTranslationMatch | undefined;
     for (const screenshotComponent of screenshotComponents) {
       const match = measureComponentShapeMatch(
         designWindow,
@@ -2755,35 +2754,54 @@ const measureSharedTextComponentTranslation = (
         match.dy,
       );
       if (colorConsistency < SHAPE_COMPONENT_MIN_OVERLAP_COLOR_MATCH) continue;
-      const candidate = { designComponent, screenshotComponent, match, massRatio };
-      if (
-        best === undefined ||
-        match.nearContainment > best.match.nearContainment ||
-        (match.nearContainment === best.match.nearContainment && match.overlap > best.match.overlap)
-      ) {
-        best = candidate;
-      }
+      candidates.push({ designComponent, screenshotComponent, match, massRatio });
     }
-    if (best) matches.push(best);
   }
   const groups = new Map<string, ShapeComponentTranslationMatch[]>();
-  for (const match of matches) {
+  for (const match of candidates) {
     const key = `${match.match.dx},${match.match.dy}`;
     const group = groups.get(key);
     if (group) group.push(match);
     else groups.set(key, [match]);
   }
+  // 同じグリフが行内へ繰り返し出ると、1成分ずつ最良を選ぶだけでは
+  // 隣の同形グリフへ周期的な誤対応を取り、正しい共通移動が多数派に
+  // ならない。shift ごとに design/screenshot の成分を一意へ割り当て、
+  // 最も多くの成分を説明する共通移動だけを採用する。
+  const selectUniquePairs = (
+    group: readonly ShapeComponentTranslationMatch[],
+  ): ShapeComponentTranslationMatch[] => {
+    const sorted = [...group].sort(
+      (left, right) =>
+        right.match.nearContainment - left.match.nearContainment ||
+        right.match.overlap - left.match.overlap ||
+        right.massRatio - left.massRatio,
+    );
+    const usedDesign = new Set<ShapeComponent>();
+    const usedScreenshot = new Set<ShapeComponent>();
+    const selected: ShapeComponentTranslationMatch[] = [];
+    for (const match of sorted) {
+      if (usedDesign.has(match.designComponent) || usedScreenshot.has(match.screenshotComponent)) {
+        continue;
+      }
+      usedDesign.add(match.designComponent);
+      usedScreenshot.add(match.screenshotComponent);
+      selected.push(match);
+    }
+    return selected;
+  };
   let bestGroup: ShapeComponentTranslationMatch[] | undefined;
   for (const group of groups.values()) {
-    const mass = group.reduce((sum, match) => sum + match.designComponent.points.length, 0);
+    const uniqueGroup = selectUniquePairs(group);
+    const mass = uniqueGroup.reduce((sum, match) => sum + match.designComponent.points.length, 0);
     const bestMass =
       bestGroup?.reduce((sum, match) => sum + match.designComponent.points.length, 0) ?? 0;
     if (
       bestGroup === undefined ||
-      group.length > bestGroup.length ||
-      (group.length === bestGroup.length && mass > bestMass)
+      uniqueGroup.length > bestGroup.length ||
+      (uniqueGroup.length === bestGroup.length && mass > bestMass)
     ) {
-      bestGroup = group;
+      bestGroup = uniqueGroup;
     }
   }
   if (!bestGroup || bestGroup.length < TEXT_TRANSLATION_MIN_MATCHED_COMPONENTS) return undefined;
@@ -2840,8 +2858,8 @@ export const classifyShapeComponentRasterization = (
     // 候補から外してしまう。成分の外接矩形が差分へ重なれば候補にする。
     const left = window.left + component.left;
     const top = window.top + component.top;
-    const right = window.left + component.right + 1;
-    const bottom = window.top + component.bottom + 1;
+    const right = window.left + component.right;
+    const bottom = window.top + component.bottom;
     return left < bbox.x + bbox.w && right > bbox.x && top < bbox.y + bbox.h && bottom > bbox.y;
   };
   const buildShapeEvidence = (
@@ -3064,8 +3082,8 @@ export const classifyShapeComponentRasterization = (
     ? achromaticRecolor
     : chromaCosine < SHAPE_COMPONENT_RECOLOR_COSINE;
   if (recolored) {
-    const componentWidth = designComponent.right - designComponent.left + 1;
-    const componentHeight = designComponent.bottom - designComponent.top + 1;
+    const componentWidth = designComponent.right - designComponent.left;
+    const componentHeight = designComponent.bottom - designComponent.top;
     if (
       componentWidth > SHAPE_COMPONENT_MAX_RECOLORED_DIMENSION ||
       componentHeight > SHAPE_COMPONENT_MAX_RECOLORED_DIMENSION ||

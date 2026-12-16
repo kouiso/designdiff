@@ -760,6 +760,39 @@ describe("classifySameTokenRasterization 細ストローク緩和段 (designdiff
     expect(evidence?.shapeComponent?.matchedComponentCount).toBe(3);
   });
 
+  it("上限ちょうど 32px 幅の成分も共有移動の証明対象へ入れる", () => {
+    // shape 成分の right/bottom は半開区間なので、幅は right-left。
+    // inclusive と読み違えると上限 32px の成分を 33px と誤計して捨て、
+    // 太字化していない幅いっぱいのグリフ移動を証明できない (designdiff#376)。
+    const width = 150;
+    const height = 40;
+    const make = (xOffset: number): Uint8ClampedArray => {
+      const pixels = new Uint8ClampedArray(width * height * 4);
+      for (let pixel = 0; pixel < width * height; pixel++) {
+        const offset = pixel * 4;
+        pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 255;
+        pixels[offset + 3] = 255;
+      }
+      for (const x0 of [4, 44, 84]) {
+        for (let y = 12; y < 18; y++) {
+          for (let x = x0 + xOffset; x < x0 + xOffset + 32; x++) {
+            const offset = (y * width + x) * 4;
+            pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 110;
+          }
+        }
+      }
+      return pixels;
+    };
+    const evidence = classifyShapeComponentRasterization(make(0), make(8), width, height, {
+      x: 4,
+      y: 12,
+      w: 120,
+      h: 6,
+    });
+    expect(evidence?.shapeComponent?.dx).toBe(8);
+    expect(evidence?.shapeComponent?.matchedComponentCount).toBe(3);
+  });
+
   it("色が変わった孤立成分を大きく動かした配置差は raster 差として扱わない", () => {
     // フォント進行量に連れる 1-3px の描画位置差と、利用者が意図して
     // 動かした 8px 級の配置差は分ける必要がある。色まで変わった孤立
