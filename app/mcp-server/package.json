@@ -18,7 +18,7 @@
     "test": "vitest run && pnpm test:smoke-selftest",
     "test:smoke-selftest": "node script/runtime-smoke-selftest.mjs",
     "test:stdio-smoke": "node script/stdio-roundtrip-smoke.mjs",
-    "test:coverage": "vitest run --coverage",
+    "test:coverage": "vitest run --coverage --exclude 'src/service/fixture-runner*.test.ts'",
     "prebuild": "pnpm --filter @figdiff/credential-store build"
   },
   "dependencies": {
