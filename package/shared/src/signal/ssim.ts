@@ -4,18 +4,44 @@ const WINDOW_SIZE = 8;
 const C1 = (0.01 * 255) ** 2;
 const C2 = (0.03 * 255) ** 2;
 
-const toLuminance = (pixels: Uint8ClampedArray): Float64Array => {
-  const luminance = new Float64Array(pixels.length / 4);
+const toLuminanceRegion = (
+  pixels: Uint8ClampedArray,
+  width: number,
+  region: SsimRegion,
+): Float64Array => {
+  const luminance = new Float64Array(region.w * region.h);
 
-  for (let pixelIndex = 0; pixelIndex < luminance.length; pixelIndex++) {
-    const rgbaIndex = pixelIndex * 4;
-    const r = pixels[rgbaIndex];
-    const g = pixels[rgbaIndex + 1];
-    const b = pixels[rgbaIndex + 2];
-    luminance[pixelIndex] = 0.299 * r + 0.587 * g + 0.114 * b;
+  // 大きな画像の小さい窓を測るたびに全画素分の配列へ展開すると、
+  // 領域数に比例して画像全体を何度も走ることになる。SSIM の窓は
+  // 対象領域の外を読まないので、最初から領域分だけへ落とす。
+  for (let y = 0; y < region.h; y += 1) {
+    for (let x = 0; x < region.w; x += 1) {
+      const rgbaIndex = ((region.y + y) * width + region.x + x) * 4;
+      luminance[y * region.w + x] =
+        0.299 * pixels[rgbaIndex] + 0.587 * pixels[rgbaIndex + 1] + 0.114 * pixels[rgbaIndex + 2];
+    }
   }
 
   return luminance;
+};
+
+const cropIgnoreMask = (
+  ignoreMask: Uint8Array | undefined,
+  width: number,
+  height: number,
+  region: SsimRegion,
+): Uint8Array | undefined => {
+  if (ignoreMask === undefined) return undefined;
+  if (region.x === 0 && region.y === 0 && region.w === width && region.h === height) {
+    return ignoreMask;
+  }
+  const cropped = new Uint8Array(region.w * region.h);
+  for (let y = 0; y < region.h; y += 1) {
+    for (let x = 0; x < region.w; x += 1) {
+      cropped[y * region.w + x] = ignoreMask[(region.y + y) * width + region.x + x];
+    }
+  }
+  return cropped;
 };
 
 export const computeWholeImageStructure = (
@@ -45,8 +71,9 @@ export const computeWholeImageStructure = (
     throw new Error("Structural assessment bounds must be finite and nonnegative in size");
   }
   const region = clampRegion(bbox, width, height);
-  const luminanceA = toLuminance(imgA);
-  const luminanceB = toLuminance(imgB);
+  const luminanceA = toLuminanceRegion(imgA, width, region);
+  const luminanceB = toLuminanceRegion(imgB, width, region);
+  const regionIgnoreMask = cropIgnoreMask(ignoreMask, width, height, region);
   let weightedSum = 0;
   let evaluatedPixelCount = 0;
   for (let y = region.y; y < region.y + region.h; y += WINDOW_SIZE) {
@@ -54,12 +81,12 @@ export const computeWholeImageStructure = (
       const stats = computeWindowStats(
         luminanceA,
         luminanceB,
-        width,
-        x,
-        y,
+        region.w,
+        x - region.x,
+        y - region.y,
         Math.min(WINDOW_SIZE, region.x + region.w - x),
         Math.min(WINDOW_SIZE, region.y + region.h - y),
-        ignoreMask,
+        regionIgnoreMask,
       );
       // 局所差分の領域だけで再正規化せず、測定した全画素を一度ずつ重みに使う。
       // SSIM の輝度平均項を除き、背景色の差は既存の色差ゲートへ残す。
@@ -216,8 +243,9 @@ export const computeSsimForRegion = (
     return 1;
   }
 
-  const luminanceA = toLuminance(imgA);
-  const luminanceB = toLuminance(imgB);
+  const luminanceA = toLuminanceRegion(imgA, width, region);
+  const luminanceB = toLuminanceRegion(imgB, width, region);
+  const regionIgnoreMask = cropIgnoreMask(ignoreMask, width, height, region);
   // 加重平均が要るのは対象領域の中に実際の除外画素がある時だけ。
   // capture-shift の真空帯のような遠い mask まで反応すると、端数窓の重みが
   // 対象と無関係に変わり、写真リサンプル証明の構造値だけが沈む。
@@ -249,12 +277,12 @@ export const computeSsimForRegion = (
       const stats = computeWindowStats(
         luminanceA,
         luminanceB,
-        width,
-        startX,
-        startY,
+        region.w,
+        startX - region.x,
+        startY - region.y,
         windowWidth,
         windowHeight,
-        ignoreMask,
+        regionIgnoreMask,
       );
       if (stats.sampleCount === 0) continue;
       const windowSsim = computeWindowSsim(stats);

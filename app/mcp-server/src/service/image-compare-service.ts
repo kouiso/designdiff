@@ -640,7 +640,11 @@ interface ClusterDiffResult {
   diffRegions: CompareDesignResult["diffRegions"];
   clusterTelemetry: ClusterTelemetry;
   clusterCollapse?: ClusterCollapse;
+  coarseRegionKeys?: ReadonlySet<string>;
 }
+
+const coarseRegionKey = (x: number, y: number, width: number, height: number): string =>
+  `${x},${y},${width},${height}`;
 
 // 分割を諦めたときに、次に何を疑えばよいかを毎回同じ順で示す。
 // ここが空だと「60箇所直せ」という読み方に戻ってしまう。
@@ -716,11 +720,13 @@ function clusterDiffRegions(args: {
   let fallbackReason: ClusterTelemetry["fallbackReason"];
   let diffRegions = useGrid ? [] : clusterDiffPixels(diffPixelData, width, height);
   let gridBudgetMs: number | undefined;
+  let gridTruncatedRegions: CompareDesignResult["diffRegions"] | undefined;
 
   if (useGrid) {
     const gridResult = clusterDiffPixelsGridDetailed(diffPixelData, width, height, gridOptions);
     diffRegions = gridResult.regions;
     gridBudgetMs = gridResult.budgetMs;
+    gridTruncatedRegions = gridResult.truncatedRegions;
     if (gridResult.aborted) {
       fallbackReason = gridResult.abortReason;
     }
@@ -749,6 +755,15 @@ function clusterDiffRegions(args: {
   // 「直す場所がタイルの数だけある」と読めてしまうので、領域としては返さず、
   // 分割できなかったという事実として返す。
   let clusterCollapse: ClusterCollapse | undefined;
+  const coarseRegionKeys = new Set<string>();
+  if (useGrid && diffRegions.length === 0 && diffPixelCount > 0 && shouldSkipFloodFallback) {
+    fallbackReason = fallbackReason ?? "grid-empty-with-diff";
+    if (fallbackReason === "region-count-exceeded" && gridTruncatedRegions !== undefined) {
+      // 格子は実領域まで計算できている。件数が多いだけなら固定タイルへ
+      // 丸めず、grid の上限へ絞った密な領域を返す。
+      diffRegions = gridTruncatedRegions;
+    }
+  }
   if (useGrid && diffRegions.length === 0 && diffPixelCount > 0 && shouldSkipFloodFallback) {
     const coarseTiles = clusterDiffPixelsQuickTiles(diffPixelData, width, height);
     fallbackReason = fallbackReason ?? "grid-empty-with-diff";
@@ -766,12 +781,23 @@ function clusterDiffRegions(args: {
       // 局所的な差分が多いだけでも大きい画像なら起きる。
       // せっかく見つけた大まかな位置を捨てずに返す。
       diffRegions = coarseTiles;
+      for (const region of coarseTiles) {
+        coarseRegionKeys.add(
+          coarseRegionKey(
+            region.bounds.x,
+            region.bounds.y,
+            region.bounds.width,
+            region.bounds.height,
+          ),
+        );
+      }
     }
   }
 
   return {
     diffRegions,
     clusterCollapse,
+    coarseRegionKeys,
     clusterTelemetry: {
       requestedMode: clusterMode,
       usedMode,
@@ -1848,13 +1874,24 @@ export async function compareImages(
     // Figma ノード写像 (matchDiffRegionsToNodes) より前の素の bbox でよい。
     // 採点は座標と diffPixelCount (上限超過時の重大度順ソート用) だけを使い、
     // ノード名は使わない。
-    diffRegions: earlyClusterForScoring.diffRegions.map((region) => ({
-      x: region.bounds.x,
-      y: region.bounds.y,
-      w: region.bounds.width,
-      h: region.bounds.height,
-      diffPixelCount: region.diffPixelCount,
-    })),
+    diffRegions: earlyClusterForScoring.diffRegions.map((region) => {
+      const coarseKey = coarseRegionKey(
+        region.bounds.x,
+        region.bounds.y,
+        region.bounds.width,
+        region.bounds.height,
+      );
+      return {
+        x: region.bounds.x,
+        y: region.bounds.y,
+        w: region.bounds.width,
+        h: region.bounds.height,
+        diffPixelCount: region.diffPixelCount,
+        ...(earlyClusterForScoring.coarseRegionKeys?.has(coarseKey) === true
+          ? { coarseOnly: true }
+          : {}),
+      };
+    }),
     // 残差マスクで実差分画素だけを除くための縮約。矛盾マスクの塗り足し
     // (paintPerceptibleMask) が diffPixelData を書き換える前に作る必要が
     // あるため、earlyClusterForScoring と同じタイミングでここで作る。

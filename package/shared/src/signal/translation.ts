@@ -79,7 +79,7 @@ function validateTranslationCandidates(candidates: readonly TranslationCandidate
  * 数えないと、透明な余白が黒い実装と「一致」に見える。ずれを探すときは
  * 数えず（画面に見えている中身だけを罰する）、動かす価値を測るときは数える。
  */
-export const countSsdOffset = (
+const countSsdOffsetWithAbort = (
   design: Uint8ClampedArray,
   screenshot: Uint8ClampedArray,
   width: number,
@@ -89,6 +89,7 @@ export const countSsdOffset = (
   sampleStep: number,
   alwaysPenalizeOob = false,
   ignoreMask?: Uint8Array,
+  abortAbove?: number,
 ): number => {
   // 0 や負の刻みを渡されると、走査が終わらずプロセスが固まる。
   // 公開した以上、呼ぶ側を信用せずここで止める。
@@ -98,6 +99,9 @@ export const countSsdOffset = (
   validateIgnoreMask(ignoreMask, width, height);
   validatePixelBuffer(design, width, height, "design");
   validatePixelBuffer(screenshot, width, height, "screenshot");
+  if (abortAbove !== undefined && (!Number.isFinite(abortAbove) || abortAbove < 0)) {
+    throw new Error(`abortAbove must be a nonnegative finite number: got ${abortAbove}`);
+  }
 
   let diff = 0;
   for (let y = 0; y < height; y += sampleStep) {
@@ -125,9 +129,36 @@ export const countSsdOffset = (
       const db = design[aIdx + 2] - screenshot[bIdx + 2];
       if (dr * dr + dg * dg + db * db > DIFF_THRESHOLD_SQ) diff++;
     }
+    // 候補探索では、既知の最良値を超えた時点で逆転できない。差分回数は
+    // 走査中に減らないので、行単位で打ち切っても勝敗だけは変わらない。
+    // 残差へ使う最良候補は打ち切り条件へ届かず、最後まで数え切る。
+    if (abortAbove !== undefined && diff > abortAbove) return diff;
   }
   return diff;
 };
+
+export const countSsdOffset = (
+  design: Uint8ClampedArray,
+  screenshot: Uint8ClampedArray,
+  width: number,
+  height: number,
+  dx: number,
+  dy: number,
+  sampleStep: number,
+  alwaysPenalizeOob = false,
+  ignoreMask?: Uint8Array,
+): number =>
+  countSsdOffsetWithAbort(
+    design,
+    screenshot,
+    width,
+    height,
+    dx,
+    dy,
+    sampleStep,
+    alwaysPenalizeOob,
+    ignoreMask,
+  );
 
 function scoreTranslationCandidate(
   design: Uint8ClampedArray,
@@ -137,8 +168,9 @@ function scoreTranslationCandidate(
   candidate: TranslationCandidate,
   sampleStep: number,
   ignoreMask: Uint8Array | undefined,
+  abortAbove?: number,
 ): number {
-  return countSsdOffset(
+  return countSsdOffsetWithAbort(
     design,
     screenshot,
     width,
@@ -148,6 +180,7 @@ function scoreTranslationCandidate(
     sampleStep,
     false,
     ignoreMask,
+    abortAbove,
   );
 }
 
@@ -242,6 +275,7 @@ export const detectTranslation = (
         { dx, dy },
         COARSE_SAMPLE_STEP,
         ignoreMask,
+        bestDiff === Infinity ? undefined : bestDiff,
       );
       if (isBetter(d, dx, dy)) {
         bestDiff = d;
@@ -275,6 +309,7 @@ export const detectTranslation = (
         { dx, dy },
         fineSampleStep,
         ignoreMask,
+        bestDiff === Infinity ? undefined : bestDiff,
       );
       if (isBetter(d, dx, dy)) {
         bestDiff = d;
@@ -297,6 +332,7 @@ export const detectTranslation = (
       candidate,
       fineSampleStep,
       ignoreMask,
+      bestDiff === Infinity ? undefined : bestDiff,
     );
     if (
       isBetter(d, candidate.dx, candidate.dy) ||

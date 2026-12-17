@@ -83,7 +83,9 @@ interface BuildDiffReportOptions {
   // 局所化の唯一の手がかりがこれになる。figmaRootNode 由来の子行が無い
   // ときだけ採点単位として使う (Issue #56)。diffPixelCount は上限超過時に
   // 疑わしい順で残すための重大度シグナル。
-  diffRegions?: (DiffBoundingBox & { diffPixelCount?: number })[];
+  // coarseOnly は grid/flood が諦めた時の粗い位置タイル。連結差分クラスタでは
+  // なく固定格子なので、グリフ・トークン・折り返しの証明窓としては使えない。
+  diffRegions?: (DiffBoundingBox & { diffPixelCount?: number; coarseOnly?: boolean })[];
   // pixelmatch が差分と判定した画素 (1 = 差分)。diffRegions と同じ座標系。
   // 残差マスクでクラスタの bbox 全体ではなく実際の差分画素だけを除くために
   // 使う。bbox ごと除くと、枠線だけの疎なクラスタが内側の広い色ずれまで
@@ -1417,6 +1419,7 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
   // 単位) の差分がクラスタ側の証明で説明済みかを測るために同じ分類を使う。
   // tolerance 未指定のセクション経路では従来どおり計算しない。
   const diffClusterRegions: RegionScore[] = [];
+  const coarseOnlyRegionIds = new Set<string>();
   if (shouldScoreDiffClusters(options, childRegions.length > 0)) {
     // pixelmatch のクラスタリング (clusterDiffPixels 系) が既に自前の連結画素数
     // 閾値でノイズを除いている。子ノード用の MIN_REGION_PIXEL_AREA (64px^2) を
@@ -1450,7 +1453,11 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
         // セクション内の未採点クラスタは、そのセクションの網羅判定が
         // 「測れていない」と見るべき情報なので、ここで個別証明して消さない。
         // ノード行の外に残った断片だけを証明する (designdiff#376)。
-        if (options.rasterizationTolerance === true && !intersectsScoredChild) {
+        if (
+          options.rasterizationTolerance === true &&
+          !intersectsScoredChild &&
+          cluster.coarseOnly !== true
+        ) {
           const shape = computeHausdorff(
             designPixels,
             screenshotPixels,
@@ -1528,21 +1535,26 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
       // weight 置換は same-token / texture の狭い証明より先に検分する。
       // 証明と置換検分は同じ窓走査へ乗るため、ここで二回分類すると
       // セクション数だけ走査が倍になり coverage job を時間切れへ追い込む。
-      const rasterClassification = classifySameTokenRasterizationDetailed(
-        designPixels,
-        screenshotPixels,
-        width,
-        height,
-        bbox,
-        shape,
-        ignoreMask,
-        options.rasterizationTolerance === true,
-      );
+      // 粗い位置タイルは差分の実縁があっても字形やトークンの境を表さない。
+      // そこへ詳細証明を掛けると、無関係な内容を含む大窓ほど走査だけが増える。
+      const coarseOnly = bbox.coarseOnly === true;
+      const rasterClassification = coarseOnly
+        ? { evidence: undefined, fontWeightSubstitution: false }
+        : classifySameTokenRasterizationDetailed(
+            designPixels,
+            screenshotPixels,
+            width,
+            height,
+            bbox,
+            shape,
+            ignoreMask,
+            options.rasterizationTolerance === true,
+          );
       const fontWeightSubstitution =
         options.rasterizationTolerance === true && rasterClassification.fontWeightSubstitution;
       const sameToken = fontWeightSubstitution ? undefined : rasterClassification.evidence;
       const textureResampling =
-        sameToken || fontWeightSubstitution
+        coarseOnly || sameToken || fontWeightSubstitution
           ? undefined
           : classifyTextureResampling(
               designPixels,
@@ -1552,9 +1564,13 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
               bbox,
               ignoreMask,
             );
+      const regionId = `${DIFF_CLUSTER_REGION_ID_PREFIX}${bbox.x}-${bbox.y}-${bbox.w}-${bbox.h}`;
+      if (coarseOnly) coarseOnlyRegionIds.add(regionId);
       diffClusterRegions.push({
-        regionId: `${DIFF_CLUSTER_REGION_ID_PREFIX}${bbox.x}-${bbox.y}-${bbox.w}-${bbox.h}`,
-        bbox,
+        regionId,
+        // diffPixelCount/coarseOnly は採点と証明対象の切り分けだけに使う内部メタ。
+        // schema に無い key まで regionScores へ漏らすと、利用者が未定義の契約へ依存する。
+        bbox: { x: bbox.x, y: bbox.y, w: bbox.w, h: bbox.h },
         // 1px 枠線の色違いのような疎なクラスタは、bbox 内の未変化画素に
         // 平均系の採点 (color / structure) が薄まる (Issue #58)。採点値は
         // 変えず、薄まり具合を読む側が判断できるよう密度だけを残す。
@@ -1569,24 +1585,27 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
           bbox,
           ignoreMask,
         ),
-        glyphEdgeRasterization: buildGlyphEdgeRasterization(
-          designPixels,
-          screenshotPixels,
-          width,
-          height,
-          bbox,
-          ignoreMask,
-        ),
+        glyphEdgeRasterization: coarseOnly
+          ? undefined
+          : buildGlyphEdgeRasterization(
+              designPixels,
+              screenshotPixels,
+              width,
+              height,
+              bbox,
+              ignoreMask,
+            ),
         sameTokenRasterization: sameToken,
         fontWeightSubstitution: fontWeightSubstitution || undefined,
         textureResampling,
         edgeStraddle:
-          sameToken === undefined &&
-          textureResampling === undefined &&
-          !suppressEdgeStraddle &&
-          !fontWeightSubstitution
-            ? classifyEdgeStraddle(designPixels, screenshotPixels, width, height, bbox, ignoreMask)
-            : undefined,
+          coarseOnly ||
+          sameToken !== undefined ||
+          textureResampling !== undefined ||
+          suppressEdgeStraddle ||
+          fontWeightSubstitution
+            ? undefined
+            : classifyEdgeStraddle(designPixels, screenshotPixels, width, height, bbox, ignoreMask),
         shape,
         layout: UNIMPLEMENTED_LAYOUT_SCORE,
         textureScore: getTextureScore(bbox),
@@ -1601,6 +1620,8 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
   // 行をまたいで移動すると、cluster 単位ではグリフが欠落/追加した形に見えるが、
   // ブロック全体ではインク量・成分数・行数が保存される (designdiff#230)。
   // 証拠は常に付け、採点への反映は rasterization_tolerance 側で制御する。
+  // 粗い位置タイルは全面へ隙間なく並ぶため、近接結合へ入れると画面全体が
+  // 1つの偽テキストブロックになる。座標ヒントとしては残し、折り返し証明からは外す。
   applyTextReflowClassification(
     diffClusterRegions,
     designPixels,
@@ -1608,6 +1629,7 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
     width,
     height,
     ignoreMask,
+    coarseOnlyRegionIds,
   );
 
   // strict/thin-stroke の same-token 証明は、halo まで広げた窓内の全差分を
@@ -1957,11 +1979,14 @@ const applyTextReflowClassification = (
   width: number,
   height: number,
   ignoreMask?: Uint8Array,
+  coarseOnlyRegionIds: ReadonlySet<string> = new Set(),
 ): void => {
   const allCandidates = regions
     .filter(
       (region) =>
-        region.sameTokenRasterization === undefined && region.fontWeightSubstitution !== true,
+        region.sameTokenRasterization === undefined &&
+        region.fontWeightSubstitution !== true &&
+        !coarseOnlyRegionIds.has(region.regionId),
     )
     .sort((a, b) => a.bbox.y - b.bbox.y || a.bbox.x - b.bbox.x);
 
