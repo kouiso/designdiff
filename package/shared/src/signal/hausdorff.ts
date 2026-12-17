@@ -112,28 +112,59 @@ function detectEdges(
   return points;
 }
 
-function directedHausdorff(source: Point[], target: Point[]): number {
-  let maxDistance = 0;
+interface EdgeCoordinates {
+  xs: Float64Array;
+  ys: Float64Array;
+}
 
-  for (const sourcePoint of source) {
-    let minDistance = Number.POSITIVE_INFINITY;
+const edgeCoordinates = (points: Point[]): EdgeCoordinates => {
+  const xs = new Float64Array(points.length);
+  const ys = new Float64Array(points.length);
+  for (let index = 0; index < points.length; index += 1) {
+    xs[index] = points[index]?.x ?? 0;
+    ys[index] = points[index]?.y ?? 0;
+  }
+  return { xs, ys };
+};
 
-    for (const targetPoint of target) {
-      const distance = Math.hypot(sourcePoint.x - targetPoint.x, sourcePoint.y - targetPoint.y);
-      if (distance < minDistance) {
-        minDistance = distance;
+// shift は target 側へ掛ける平行移動。最近傍の比較は二乗距離で行い、
+// 戻り値にする最大値だけを最後に平方根へ戻す。点が整数座標なので比較順序は
+// 厳密なユークリッド距離と同じで、従来の逐点 hypot と object 生成が要らない。
+function directedHausdorffShifted(
+  source: EdgeCoordinates,
+  target: EdgeCoordinates,
+  shiftX: number,
+  shiftY: number,
+): number {
+  let maxDistanceSquared = 0;
+
+  for (let sourceIndex = 0; sourceIndex < source.xs.length; sourceIndex += 1) {
+    const sourceX = source.xs[sourceIndex] ?? 0;
+    const sourceY = source.ys[sourceIndex] ?? 0;
+    let minDistanceSquared = Number.POSITIVE_INFINITY;
+
+    for (let targetIndex = 0; targetIndex < target.xs.length; targetIndex += 1) {
+      const distanceX = sourceX - ((target.xs[targetIndex] ?? 0) + shiftX);
+      const distanceY = sourceY - ((target.ys[targetIndex] ?? 0) + shiftY);
+      const distanceSquared = distanceX ** 2 + distanceY ** 2;
+      if (distanceSquared < minDistanceSquared) {
+        minDistanceSquared = distanceSquared;
       }
-      if (minDistance === 0) {
+      if (minDistanceSquared === 0) {
         break;
       }
     }
 
-    if (minDistance > maxDistance) {
-      maxDistance = minDistance;
+    if (minDistanceSquared > maxDistanceSquared) {
+      maxDistanceSquared = minDistanceSquared;
     }
   }
 
-  return maxDistance;
+  return Math.sqrt(maxDistanceSquared);
+}
+
+function directedHausdorff(source: Point[], target: Point[]): number {
+  return directedHausdorffShifted(edgeCoordinates(source), edgeCoordinates(target), 0, 0);
 }
 
 function sampleEdgePoints(points: Point[], cap: number = MAX_HAUSDORFF_EDGE_POINTS): Point[] {
@@ -252,13 +283,14 @@ export const computeShiftTolerantHausdorff = (
     return 1;
   }
 
+  const coordinatesA = edgeCoordinates(edgesA);
+  const coordinatesB = edgeCoordinates(edgesB);
   let best = Number.POSITIVE_INFINITY;
   for (let dy = -maxShiftPx; dy <= maxShiftPx; dy++) {
     for (let dx = -maxShiftPx; dx <= maxShiftPx; dx++) {
-      const shiftedB = edgesB.map((p) => ({ x: p.x + dx, y: p.y + dy }));
       const distance = Math.max(
-        directedHausdorff(edgesA, shiftedB),
-        directedHausdorff(shiftedB, edgesA),
+        directedHausdorffShifted(coordinatesA, coordinatesB, dx, dy),
+        directedHausdorffShifted(coordinatesB, coordinatesA, -dx, -dy),
       );
       if (distance < best) {
         best = distance;

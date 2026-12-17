@@ -706,18 +706,20 @@ const measureBinaryInk = (
   window: RasterWindow,
   ignoreMask: Uint8Array | undefined,
 ): BinaryInkMeasurement | undefined => {
-  const luminances: number[] = [];
+  const luminanceSums: number[] = [];
   for (let y = window.top; y < window.bottom; y += 1) {
     for (let x = window.left; x < window.right; x += 1) {
       const index = y * width + x;
       if (ignoreMask?.[index] === 1) continue;
       const offset = index * 4;
-      luminances.push((pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3);
+      luminanceSums.push(pixels[offset] + pixels[offset + 1] + pixels[offset + 2]);
     }
   }
-  if (luminances.length < HORIZONTAL_INK_MIN_PIXELS) return undefined;
-  luminances.sort((a, b) => a - b);
-  const backgroundLuminance = luminances[Math.floor(luminances.length * 0.9)];
+  if (luminanceSums.length < HORIZONTAL_INK_MIN_PIXELS) return undefined;
+  // 画素ごとの平均値配列を作ると大窓で確保と除算が重複する。輝度は
+  // RGB 和の 1/3 なので、百分位の順序は和だけで決まる。
+  luminanceSums.sort((a, b) => a - b);
+  const backgroundLuminance = luminanceSums[Math.floor(luminanceSums.length * 0.9)] / 3;
   const inkThreshold = backgroundLuminance - HORIZONTAL_INK_CONTRAST;
   const localWidth = window.right - window.left;
   const localHeight = window.bottom - window.top;
@@ -735,17 +737,23 @@ const measureBinaryInk = (
       const index = imageY * width + imageX;
       if (ignoreMask?.[index] === 1) continue;
       const offset = index * 4;
-      const color = [pixels[offset], pixels[offset + 1], pixels[offset + 2]];
-      const luminance = (color[0] + color[1] + color[2]) / 3;
+      const red = pixels[offset];
+      const green = pixels[offset + 1];
+      const blue = pixels[offset + 2];
+      const luminance = (red + green + blue) / 3;
       if (luminance < inkThreshold) {
         ink[y * localWidth + x] = 1;
         projection[x] += 1;
         rowHasInk[y] = true;
         inkPixelCount += 1;
-        for (let channel = 0; channel < 3; channel++) inkSum[channel] += color[channel];
+        inkSum[0] += red;
+        inkSum[1] += green;
+        inkSum[2] += blue;
       } else {
         backgroundPixelCount += 1;
-        for (let channel = 0; channel < 3; channel++) backgroundSum[channel] += color[channel];
+        backgroundSum[0] += red;
+        backgroundSum[1] += green;
+        backgroundSum[2] += blue;
       }
     }
   }
@@ -772,16 +780,25 @@ const measureBinaryInk = (
       maxX = Math.max(maxX, x);
       minY = Math.min(minY, y);
       maxY = Math.max(maxY, y);
-      for (const next of [
-        x > 0 ? current - 1 : -1,
-        x < localWidth - 1 ? current + 1 : -1,
-        y > 0 ? current - localWidth : -1,
-        y < localHeight - 1 ? current + localWidth : -1,
-      ]) {
-        if (next >= 0 && ink[next] === 1 && visited[next] === 0) {
-          visited[next] = 1;
-          stack.push(next);
-        }
+      if (x > 0 && ink[current - 1] === 1 && visited[current - 1] === 0) {
+        visited[current - 1] = 1;
+        stack.push(current - 1);
+      }
+      if (x < localWidth - 1 && ink[current + 1] === 1 && visited[current + 1] === 0) {
+        visited[current + 1] = 1;
+        stack.push(current + 1);
+      }
+      if (y > 0 && ink[current - localWidth] === 1 && visited[current - localWidth] === 0) {
+        visited[current - localWidth] = 1;
+        stack.push(current - localWidth);
+      }
+      if (
+        y < localHeight - 1 &&
+        ink[current + localWidth] === 1 &&
+        visited[current + localWidth] === 0
+      ) {
+        visited[current + localWidth] = 1;
+        stack.push(current + localWidth);
       }
     }
     if (points.length >= 3) {

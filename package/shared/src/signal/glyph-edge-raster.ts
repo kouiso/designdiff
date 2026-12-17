@@ -1604,6 +1604,8 @@ interface ThinStrokeCoverage {
 
 interface AlphaPlane {
   mask: Uint8Array;
+  valid: Uint8Array;
+  alphas: Float64Array;
   mass: number;
   foot: number;
 }
@@ -1623,14 +1625,18 @@ const measureAlphaPlane = (
   const planeWidth = window.right - window.left;
   const planeHeight = window.bottom - window.top;
   const mask = new Uint8Array(planeWidth * planeHeight);
+  const valid = new Uint8Array(planeWidth * planeHeight);
+  const alphas = new Float64Array(planeWidth * planeHeight);
   let mass = 0;
   let foot = 0;
   for (let y = window.top; y < window.bottom; y++) {
     for (let x = window.left; x < window.right; x++) {
+      const planeIndex = (y - window.top) * planeWidth + (x - window.left);
       const index = y * width + x;
       if (ignoreMask?.[index]) continue;
       const sourceIndex = shiftedIndex(pixels, width, x, y, pixelOffset);
       if (sourceIndex < 0 || ignoreMask?.[sourceIndex]) continue;
+      valid[planeIndex] = 1;
       const alpha = Math.min(
         1,
         Math.max(
@@ -1638,13 +1644,14 @@ const measureAlphaPlane = (
           blendAlphaAndResidual(colorAt(pixels, sourceIndex), background, foreground).alpha,
         ),
       );
+      alphas[planeIndex] = alpha;
       mass += alpha;
       if (alpha < THIN_STROKE_FOOT_ALPHA) continue;
       foot++;
-      mask[(y - window.top) * planeWidth + (x - window.left)] = 1;
+      mask[planeIndex] = 1;
     }
   }
-  return { mask, mass, foot };
+  return { mask, valid, alphas, mass, foot };
 };
 
 // 骨格の包含は「背景までの距離」では測れない。細い側の中心線が太い側の
@@ -1655,7 +1662,17 @@ const chamferDistanceToMask = (mask: Uint8Array, width: number, height: number):
   return chamferDistanceToBackground(inverse, width, height);
 };
 
+// 往復 containment では同じ alpha plane が thin/thick を入れ替えて二度現れる。
+// ridge 抽出は mask だけで決まり、各 plane は作った後に変わらないので、
+// 方向ごとの再計算を弱参照で省く。
+const ridgePixelIndicesCache = new WeakMap<
+  Uint8Array,
+  { width: number; height: number; indices: number[] }
+>();
+
 const ridgePixelIndices = (mask: Uint8Array, width: number, height: number): number[] => {
+  const cached = ridgePixelIndicesCache.get(mask);
+  if (cached?.width === width && cached.height === height) return cached.indices;
   const distance = chamferDistanceToBackground(mask, width, height);
   const indices: number[] = [];
   for (let y = 0; y < height; y++) {
@@ -1680,6 +1697,7 @@ const ridgePixelIndices = (mask: Uint8Array, width: number, height: number): num
       if (isRidge) indices.push(index);
     }
   }
+  ridgePixelIndicesCache.set(mask, { width, height, indices });
   return indices;
 };
 
@@ -1695,7 +1713,6 @@ const measureSkeletonContainment = (
   const thickRidges = ridgePixelIndices(thickPlane.mask, width, height);
   const thickRidgeMask = new Uint8Array(thickPlane.mask.length);
   for (const index of thickRidges) thickRidgeMask[index] = 1;
-  const distanceToThickRidge = chamferDistanceToMask(thickRidgeMask, width, height);
   let inside = 0;
   let near = 0;
   let overlapping = 0;
@@ -1704,7 +1721,25 @@ const measureSkeletonContainment = (
     // 1px 許容は斜め隣接 (√2) まで含める。直交だけにすると、同じ中心線が
     // 斜めへ 1px ずれただけの細線を形状不一致と誤る。
     if (distanceToThickInk[index] <= 1.5) near++;
-    if (distanceToThickRidge[index] <= 1.5) overlapping++;
+    // ridge 同士の overlap も同じ 1.5px だけを見る。この範囲では chamfer の
+    // 値は直交1・斜め√2と一致するため、全面の距離場を作らず 3x3 だけで
+    // 同じ判定ができる。
+    const ridgeY = Math.floor(index / width);
+    const ridgeX = index - ridgeY * width;
+    let hasNearbyThickRidge = false;
+    for (let dy = -1; dy <= 1 && !hasNearbyThickRidge; dy++) {
+      const neighborY = ridgeY + dy;
+      if (neighborY < 0 || neighborY >= height) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const neighborX = ridgeX + dx;
+        if (neighborX < 0 || neighborX >= width) continue;
+        if (thickRidgeMask[neighborY * width + neighborX] === 1) {
+          hasNearbyThickRidge = true;
+          break;
+        }
+      }
+    }
+    if (hasNearbyThickRidge) overlapping++;
   }
   return {
     inside: inside / ridges.length,
@@ -1796,34 +1831,15 @@ const measureThinStrokeCoverage = (
   );
   let newStrongShot = 0;
   let newStrongDesign = 0;
-  for (let y = window.top; y < window.bottom; y++) {
-    for (let x = window.left; x < window.right; x++) {
-      const index = y * width + x;
-      if (ignoreMask?.[index]) continue;
-      const sourceIndex = shiftedIndex(screenshotPixels, width, x, y, shotOffset);
-      if (sourceIndex < 0 || ignoreMask?.[sourceIndex]) continue;
-      const d = Math.min(
-        1,
-        Math.max(
-          0,
-          blendAlphaAndResidual(colorAt(designPixels, index), designBackground, designForeground)
-            .alpha,
-        ),
-      );
-      const s = Math.min(
-        1,
-        Math.max(
-          0,
-          blendAlphaAndResidual(
-            colorAt(screenshotPixels, sourceIndex),
-            screenshotBackground,
-            screenshotForeground,
-          ).alpha,
-        ),
-      );
-      if (s >= THIN_STROKE_STRONG_ALPHA && d < THIN_STROKE_EMPTY_ALPHA) newStrongShot++;
-      if (d >= THIN_STROKE_STRONG_ALPHA && s < THIN_STROKE_EMPTY_ALPHA) newStrongDesign++;
-    }
+  // strong/empty の往復計数は plane 化で使った alpha と同じ値を見る。
+  // もう一度色分解すると窓全体で3回目の走査になり、coverage ではここが
+  // 最も重い証明経路になる。
+  for (let planeIndex = 0; planeIndex < designPlane.alphas.length; planeIndex += 1) {
+    if (designPlane.valid[planeIndex] === 0 || screenshotPlane.valid[planeIndex] === 0) continue;
+    const d = designPlane.alphas[planeIndex] ?? 0;
+    const s = screenshotPlane.alphas[planeIndex] ?? 0;
+    if (s >= THIN_STROKE_STRONG_ALPHA && d < THIN_STROKE_EMPTY_ALPHA) newStrongShot++;
+    if (d >= THIN_STROKE_STRONG_ALPHA && s < THIN_STROKE_EMPTY_ALPHA) newStrongDesign++;
   }
   const newStrongShotRatio = newStrongShot / Math.max(1, screenshotPlane.foot);
   const newStrongDesignRatio = newStrongDesign / Math.max(1, designPlane.foot);
@@ -2532,6 +2548,23 @@ const measureComponentBinaryCorrelation = (
   return overlap / Math.sqrt(designComponent.points.length * screenshotComponent.points.length);
 };
 
+const componentCentroid = (
+  component: ShapeComponent,
+): { x: number; y: number; count: number } | undefined => {
+  if (component.points.length === 0) return undefined;
+  let sumX = 0;
+  let sumY = 0;
+  for (const point of component.points) {
+    sumX += point.x;
+    sumY += point.y;
+  }
+  return {
+    x: sumX / component.points.length,
+    y: sumY / component.points.length,
+    count: component.points.length,
+  };
+};
+
 const measureComponentShapeMatch = (
   designWindow: ShapeComponentWindow,
   designComponent: ShapeComponent,
@@ -2540,19 +2573,15 @@ const measureComponentShapeMatch = (
 ): { dx: number; dy: number; nearContainment: number; overlap: number } | undefined => {
   const designGeometry = componentGeometry(designComponent, designWindow);
   const screenshotGeometry = componentGeometry(screenshotComponent, screenshotWindow);
-  const designMask = designGeometry.mask;
-  const screenshotMask = screenshotGeometry.mask;
   const designProximity = designGeometry.proximity;
   const screenshotProximity = screenshotGeometry.proximity;
   let best:
     | { dx: number; dy: number; nearContainment: number; overlap: number; overlapScore: number }
     | undefined;
-  const designCentroid = maskCentroid(designMask, designWindow.width, designWindow.height);
-  const screenshotCentroid = maskCentroid(
-    screenshotMask,
-    screenshotWindow.width,
-    screenshotWindow.height,
-  );
+  // mask 全体を舐める centroid は成分対応の組数だけ重複する。mask は
+  // component.points から一意に作っているので、重心は点列から同じ値で取れる。
+  const designCentroid = componentCentroid(designComponent);
+  const screenshotCentroid = componentCentroid(screenshotComponent);
   if (!designCentroid || !screenshotCentroid) return undefined;
   const centerDx = Math.round(screenshotCentroid.x - designCentroid.x);
   const centerDy = Math.round(screenshotCentroid.y - designCentroid.y);
@@ -2743,13 +2772,6 @@ const measureSharedTextComponentTranslation = (
   const candidates: ShapeComponentTranslationMatch[] = [];
   for (const designComponent of designComponents) {
     for (const screenshotComponent of screenshotComponents) {
-      const match = measureComponentShapeMatch(
-        designWindow,
-        designComponent,
-        screenshotWindow,
-        screenshotComponent,
-      );
-      if (!match || Math.abs(match.dy) > 2 || Math.abs(match.dx) < 5) continue;
       const massRatio =
         Math.min(designComponent.points.length, screenshotComponent.points.length) /
         Math.max(designComponent.points.length, screenshotComponent.points.length);
@@ -2764,9 +2786,7 @@ const measureSharedTextComponentTranslation = (
           designComponent.bottom -
             designComponent.top -
             (screenshotComponent.bottom - screenshotComponent.top),
-        ) > SHAPE_COMPONENT_MAX_DIMENSION_DELTA ||
-        match.nearContainment < SHAPE_COMPONENT_MIN_NEAR_CONTAINMENT ||
-        match.overlap < SHAPE_COMPONENT_MIN_OVERLAP
+        ) > SHAPE_COMPONENT_MAX_DIMENSION_DELTA
       ) {
         continue;
       }
@@ -2788,6 +2808,22 @@ const measureSharedTextComponentTranslation = (
         ? achromaticRecolor
         : chromaCosine < SHAPE_COMPONENT_RECOLOR_COSINE;
       if (recolored) continue;
+      // 寸法・質量・色の安い否定を先に済ませる。繰り返しグリフでは
+      // 成分数の二乗だけ組が出るため、形状走査を全組へ掛けると proof が
+      // 成功しない窓でも比較全体の律速になる。
+      const match = measureComponentShapeMatch(
+        designWindow,
+        designComponent,
+        screenshotWindow,
+        screenshotComponent,
+      );
+      if (!match || Math.abs(match.dy) > 2 || Math.abs(match.dx) < 5) continue;
+      if (
+        match.nearContainment < SHAPE_COMPONENT_MIN_NEAR_CONTAINMENT ||
+        match.overlap < SHAPE_COMPONENT_MIN_OVERLAP
+      ) {
+        continue;
+      }
       const colorConsistency = measureOverlapColorConsistency(
         designPixels,
         screenshotPixels,
