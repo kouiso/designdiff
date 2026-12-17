@@ -135,6 +135,7 @@ export {
   blendAlphaAndResidual,
   classifyGlyphEdgeRasterization,
   classifySameTokenRasterization,
+  classifySameTokenRasterizationDetailed,
   detectFontWeightSubstitution,
   estimateContentOffset,
   resolveRasterWindow,
@@ -196,7 +197,7 @@ export {
   type FrameMismatch,
   type TemporalVerdict,
 } from "./signal/temporal-align.js";
-export { detectHighTextureRegion } from "./signal/texture.js";
+export { detectHighTextureRegion, measureTextureGradientScore } from "./signal/texture.js";
 export {
   detectToastBands,
   type DetectToastBandsOptions,

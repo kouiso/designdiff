@@ -400,6 +400,16 @@ function forEachSampledPixel(
       if (ignoreMask?.[pixelIndex] === 1) continue;
       const i = pixelIndex * 4;
       if (pixels1[i + 3] === 0 && pixels2[i + 3] === 0) continue;
+      // 同一色の ΔE は 0 と確定する。大半が無変化な比較で三角関数を
+      // 画素ごとに走らせると、色差の平均だけで coverage job を律速する。
+      if (
+        pixels1[i] === pixels2[i] &&
+        pixels1[i + 1] === pixels2[i + 1] &&
+        pixels1[i + 2] === pixels2[i + 2]
+      ) {
+        visit(0);
+        continue;
+      }
       visit(
         deltaE2000(
           srgbToLab(pixels1[i], pixels1[i + 1], pixels1[i + 2]),

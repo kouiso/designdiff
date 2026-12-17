@@ -97,10 +97,7 @@ const squaredDistance = (a: readonly number[], b: readonly number[]): number =>
 //      支配色の支持率が40%前後へ割れて「背景なし」と誤判定するため
 //      偶数ビンへ畳んで数える。代表色はビン内の実色平均を使う。
 const BACKGROUND_BIN = 2;
-const binKey = (color: readonly number[]): string =>
-  `${Math.floor(color[0] / BACKGROUND_BIN)},${Math.floor(
-    color[1] / BACKGROUND_BIN,
-  )},${Math.floor(color[2] / BACKGROUND_BIN)}`;
+const BACKGROUND_CHANNEL_BIN_COUNT = Math.floor(255 / BACKGROUND_BIN) + 1;
 
 interface ColorSupport {
   color: [number, number, number];
@@ -118,7 +115,10 @@ const dominantColors = (
   ignoreMask?: Uint8Array,
   pixelOffset?: PixelOffset,
 ): ColorSupport[] => {
-  const counts = new Map<string, { sum: [number, number, number]; count: number }>();
+  // 画素ごとの文字列 key と一時配列は、証明候補を複数回舐める経路で
+  // dominantColors が全体の律速になった。同じ量子化写像を整数 key で行い、
+  // 集計は in-place に畳む。
+  const counts = new Map<number, { sum: [number, number, number]; count: number }>();
   let sampleCount = 0;
   for (let y = top; y < bottom; y++) {
     for (let x = left; x < right; x++) {
@@ -127,15 +127,24 @@ const dominantColors = (
       if (ignoreMask?.[pixelIndex]) continue;
       const sourceIndex = shiftedIndex(pixels, width, x, y, pixelOffset);
       if (sourceIndex < 0 || ignoreMask?.[sourceIndex]) continue;
-      const color = colorAt(pixels, sourceIndex);
-      const key = binKey(color);
+      const offset = sourceIndex * 4;
+      const red = pixels[offset];
+      const green = pixels[offset + 1];
+      const blue = pixels[offset + 2];
+      const key =
+        (Math.floor(red / BACKGROUND_BIN) * BACKGROUND_CHANNEL_BIN_COUNT +
+          Math.floor(green / BACKGROUND_BIN)) *
+          BACKGROUND_CHANNEL_BIN_COUNT +
+        Math.floor(blue / BACKGROUND_BIN);
       const current = counts.get(key);
-      counts.set(key, {
-        sum: current
-          ? [current.sum[0] + color[0], current.sum[1] + color[1], current.sum[2] + color[2]]
-          : [color[0], color[1], color[2]],
-        count: (current?.count ?? 0) + 1,
-      });
+      if (current) {
+        current.sum[0] += red;
+        current.sum[1] += green;
+        current.sum[2] += blue;
+        current.count += 1;
+      } else {
+        counts.set(key, { sum: [red, green, blue], count: 1 });
+      }
       sampleCount++;
     }
   }
@@ -170,23 +179,27 @@ export const blendAlphaAndResidual = (
   background: readonly number[],
   foreground: readonly number[],
 ): { alpha: number; residual: number } => {
-  const axis = [
-    foreground[0] - background[0],
-    foreground[1] - background[1],
-    foreground[2] - background[2],
-  ];
-  const denominator = axis[0] ** 2 + axis[1] ** 2 + axis[2] ** 2;
-  const relative = [color[0] - background[0], color[1] - background[1], color[2] - background[2]];
+  const axisR = foreground[0] - background[0];
+  const axisG = foreground[1] - background[1];
+  const axisB = foreground[2] - background[2];
+  const denominator = axisR ** 2 + axisG ** 2 + axisB ** 2;
+  const relativeR = color[0] - background[0];
+  const relativeG = color[1] - background[1];
+  const relativeB = color[2] - background[2];
   const alpha =
     denominator === 0
       ? 0
-      : (relative[0] * axis[0] + relative[1] * axis[1] + relative[2] * axis[2]) / denominator;
-  const projected = [
-    background[0] + alpha * axis[0],
-    background[1] + alpha * axis[1],
-    background[2] + alpha * axis[2],
-  ];
-  return { alpha, residual: Math.sqrt(squaredDistance(color, projected)) };
+      : (relativeR * axisR + relativeG * axisG + relativeB * axisB) / denominator;
+  const projectedR = background[0] + alpha * axisR;
+  const projectedG = background[1] + alpha * axisG;
+  const projectedB = background[2] + alpha * axisB;
+  const residualR = color[0] - projectedR;
+  const residualG = color[1] - projectedG;
+  const residualB = color[2] - projectedB;
+  return {
+    alpha,
+    residual: Math.sqrt(residualR ** 2 + residualG ** 2 + residualB ** 2),
+  };
 };
 
 export interface RasterWindow {
@@ -239,8 +252,18 @@ export const resolveMatchingBackground = (
   };
   const designRing = dominantColor(designPixels, ...args, true, ignoreMask);
   const screenshotRing = dominantColor(screenshotPixels, ...args, true, ignoreMask, shotOffset);
-  const designWindow = dominantColor(designPixels, ...args, false, ignoreMask);
-  const screenshotWindow = dominantColor(screenshotPixels, ...args, false, ignoreMask, shotOffset);
+  // 窓全体の支配色は単一候補でも上位色一覧でも同じ集計である。
+  // 単一候補が合わなかった後で舐め直すと、証明1回ごとに大きい窓を二重走査する。
+  const designCandidates = dominantColors(designPixels, ...args, false, ignoreMask);
+  const screenshotCandidates = dominantColors(
+    screenshotPixels,
+    ...args,
+    false,
+    ignoreMask,
+    shotOffset,
+  );
+  const designWindow = designCandidates[0];
+  const screenshotWindow = screenshotCandidates[0];
   const ringSupported =
     designRing &&
     designWindow &&
@@ -260,14 +283,6 @@ export const resolveMatchingBackground = (
   // 一致せず証明自体が止まる。実際の背景は両側で有意に残っているので、
   // 上位色の中から両側に共通する色を、弱い側の支持率が大きい順に選ぶ。
   // 上位色にも無い色を背景と誤認することはない (designdiff#376)。
-  const designCandidates = dominantColors(designPixels, ...args, false, ignoreMask);
-  const screenshotCandidates = dominantColors(
-    screenshotPixels,
-    ...args,
-    false,
-    ignoreMask,
-    shotOffset,
-  );
   let shared: { color: [number, number, number]; support: number } | undefined;
   for (const design of designCandidates.slice(0, 5)) {
     for (const screenshot of screenshotCandidates.slice(0, 5)) {
@@ -1226,6 +1241,16 @@ const measureStrokeWeightProfile = (
   };
 };
 
+interface RasterProofColors {
+  background: readonly number[];
+  designForeground: readonly number[];
+  screenshotForeground: readonly number[];
+}
+
+interface StrictSameTokenProof extends RasterProofColors {
+  evidence: SameTokenRasterEvidence;
+}
+
 // strict / thin-stroke の証明が成立しそうな窓だけへ適用する。証明と独立に
 // 全窓で発火させると、テキストでない線幅差まで same-token 判定を止めてしまう。
 const detectFontWeightSubstitutionAtHalo = (
@@ -1238,28 +1263,28 @@ const detectFontWeightSubstitutionAtHalo = (
   inkDelta: number,
   ignoreMask?: Uint8Array,
   shotOffset?: PixelOffset,
+  proven?: RasterProofColors,
 ): boolean => {
   if (!Number.isFinite(inkDelta) || inkDelta < FONT_WEIGHT_MIN_INK_COVERAGE_DELTA) return false;
   const window = resolveRasterWindow(width, height, bbox, halo);
   if (!window) return false;
-  const background = resolveMatchingBackground(
-    designPixels,
-    screenshotPixels,
-    width,
-    window,
-    ignoreMask,
-    shotOffset,
-  );
+  const background =
+    proven?.background ??
+    resolveMatchingBackground(
+      designPixels,
+      screenshotPixels,
+      width,
+      window,
+      ignoreMask,
+      shotOffset,
+    );
   if (!background) return false;
-  const designForeground = foregroundExtreme(designPixels, width, window, background, ignoreMask);
-  const screenshotForeground = foregroundExtreme(
-    screenshotPixels,
-    width,
-    window,
-    background,
-    ignoreMask,
-    shotOffset,
-  );
+  const designForeground =
+    proven?.designForeground ??
+    foregroundExtreme(designPixels, width, window, background, ignoreMask);
+  const screenshotForeground =
+    proven?.screenshotForeground ??
+    foregroundExtreme(screenshotPixels, width, window, background, ignoreMask, shotOffset);
   if (!designForeground || !screenshotForeground) return false;
   const designProfile = measureStrokeWeightProfile(
     designPixels,
@@ -1314,7 +1339,7 @@ const classifySameTokenRasterizationAtHalo = (
   halo: number,
   effectiveShape: number,
   ignoreMask?: Uint8Array,
-): SameTokenRasterEvidence | undefined => {
+): StrictSameTokenProof | undefined => {
   const window = resolveRasterWindow(width, height, bbox, halo);
   if (!window) return undefined;
   const background = resolveMatchingBackground(
@@ -1396,14 +1421,19 @@ const classifySameTokenRasterizationAtHalo = (
   );
 
   return {
-    classification: "same-token-rasterization",
-    changedPixelCount,
-    backgroundHex: toHex(background),
-    foregroundHex: toHex(designForeground),
-    inkCoverageDelta: inkDelta,
-    inkLimit,
-    proofHalo: halo,
-    ...(contentOffset ? { contentOffset } : {}),
+    evidence: {
+      classification: "same-token-rasterization",
+      changedPixelCount,
+      backgroundHex: toHex(background),
+      foregroundHex: toHex(designForeground),
+      inkCoverageDelta: inkDelta,
+      inkLimit,
+      proofHalo: halo,
+      ...(contentOffset ? { contentOffset } : {}),
+    },
+    background,
+    designForeground,
+    screenshotForeground,
   };
 };
 
@@ -2454,6 +2484,36 @@ const componentMask = (component: ShapeComponent, width: number, height: number)
   return mask;
 };
 
+interface ShapeComponentGeometry {
+  width: number;
+  height: number;
+  mask: Uint8Array;
+  // 0 は成分画素、1 は 2px 以内、255 はそれ以外。形状対応ではこの3値しか
+  // 見ないため、距離を Float64 のまま成分数分だけ保持しない。
+  proximity: Uint8Array;
+}
+
+// 同じ行内の成分対応は design×screenshot の組で膨らむ。成分ごとの mask と
+// 距離変換は窓の中で不変なので、弱参照へ置いて組ごとの再計算を避ける。
+const shapeComponentGeometryCache = new WeakMap<ShapeComponent, ShapeComponentGeometry>();
+
+const componentGeometry = (
+  component: ShapeComponent,
+  window: ShapeComponentWindow,
+): ShapeComponentGeometry => {
+  const cached = shapeComponentGeometryCache.get(component);
+  if (cached?.width === window.width && cached.height === window.height) return cached;
+  const mask = componentMask(component, window.width, window.height);
+  const distance = chamferDistanceToMask(mask, window.width, window.height);
+  const proximity = new Uint8Array(distance.length);
+  for (let index = 0; index < distance.length; index += 1) {
+    proximity[index] = distance[index] === 0 ? 0 : distance[index] <= 2 ? 1 : 255;
+  }
+  const geometry = { width: window.width, height: window.height, mask, proximity };
+  shapeComponentGeometryCache.set(component, geometry);
+  return geometry;
+};
+
 const measureComponentBinaryCorrelation = (
   designComponent: ShapeComponent,
   screenshotComponent: ShapeComponent,
@@ -2461,11 +2521,7 @@ const measureComponentBinaryCorrelation = (
   dx: number,
   dy: number,
 ): number => {
-  const screenshotMask = componentMask(
-    screenshotComponent,
-    screenshotWindow.width,
-    screenshotWindow.height,
-  );
+  const screenshotMask = componentGeometry(screenshotComponent, screenshotWindow).mask;
   let overlap = 0;
   for (const point of designComponent.points) {
     const x = point.x + dx;
@@ -2482,18 +2538,12 @@ const measureComponentShapeMatch = (
   screenshotWindow: ShapeComponentWindow,
   screenshotComponent: ShapeComponent,
 ): { dx: number; dy: number; nearContainment: number; overlap: number } | undefined => {
-  const designMask = componentMask(designComponent, designWindow.width, designWindow.height);
-  const screenshotMask = componentMask(
-    screenshotComponent,
-    screenshotWindow.width,
-    screenshotWindow.height,
-  );
-  const designDistance = chamferDistanceToMask(designMask, designWindow.width, designWindow.height);
-  const screenshotDistance = chamferDistanceToMask(
-    screenshotMask,
-    screenshotWindow.width,
-    screenshotWindow.height,
-  );
+  const designGeometry = componentGeometry(designComponent, designWindow);
+  const screenshotGeometry = componentGeometry(screenshotComponent, screenshotWindow);
+  const designMask = designGeometry.mask;
+  const screenshotMask = screenshotGeometry.mask;
+  const designProximity = designGeometry.proximity;
+  const screenshotProximity = screenshotGeometry.proximity;
   let best:
     | { dx: number; dy: number; nearContainment: number; overlap: number; overlapScore: number }
     | undefined;
@@ -2530,24 +2580,24 @@ const measureComponentShapeMatch = (
     for (const point of designComponent.points) {
       const x = point.x + dx;
       const y = point.y + dy;
-      const distance =
+      const proximity =
         x >= 0 && y >= 0 && x < screenshotWindow.width && y < screenshotWindow.height
-          ? screenshotDistance[y * screenshotWindow.width + x]
-          : 99;
-      if (distance <= 2) designNear += 1;
-      if (distance === 0) designOverlap += 1;
+          ? screenshotProximity[y * screenshotWindow.width + x]
+          : 255;
+      if (proximity <= 1) designNear += 1;
+      if (proximity === 0) designOverlap += 1;
     }
     let screenshotNear = 0;
     let screenshotOverlap = 0;
     for (const point of screenshotComponent.points) {
       const x = point.x - dx;
       const y = point.y - dy;
-      const distance =
+      const proximity =
         x >= 0 && y >= 0 && x < designWindow.width && y < designWindow.height
-          ? designDistance[y * designWindow.width + x]
-          : 99;
-      if (distance <= 2) screenshotNear += 1;
-      if (distance === 0) screenshotOverlap += 1;
+          ? designProximity[y * designWindow.width + x]
+          : 255;
+      if (proximity <= 1) screenshotNear += 1;
+      if (proximity === 0) screenshotOverlap += 1;
     }
     const nearContainment = Math.min(
       designNear / designComponent.points.length,
@@ -2586,11 +2636,7 @@ const measureOverlapColorConsistency = (
   dx: number,
   dy: number,
 ): number => {
-  const screenshotMask = componentMask(
-    screenshotComponent,
-    screenshotWindow.width,
-    screenshotWindow.height,
-  );
+  const screenshotMask = componentGeometry(screenshotComponent, screenshotWindow).mask;
   let overlap = 0;
   let matching = 0;
   for (const point of designComponent.points) {
@@ -3724,7 +3770,7 @@ export const detectFontWeightSubstitution = (
   if (effectiveShape === undefined) return false;
   if (effectiveShape <= MAX_TOPOLOGY_SHAPE) {
     for (const halo of SAME_TOKEN_HALO_CANDIDATES) {
-      const evidence = classifySameTokenRasterizationAtHalo(
+      const proof = classifySameTokenRasterizationAtHalo(
         designPixels,
         screenshotPixels,
         width,
@@ -3734,7 +3780,7 @@ export const detectFontWeightSubstitution = (
         effectiveShape,
         ignoreMask,
       );
-      if (!evidence) continue;
+      if (!proof) continue;
       return detectFontWeightSubstitutionAtHalo(
         designPixels,
         screenshotPixels,
@@ -3742,8 +3788,10 @@ export const detectFontWeightSubstitution = (
         height,
         bbox,
         halo,
-        evidence.inkCoverageDelta,
+        proof.evidence.inkCoverageDelta,
         ignoreMask,
+        undefined,
+        proof,
       );
     }
   }
@@ -3781,7 +3829,12 @@ export const detectFontWeightSubstitution = (
   return false;
 };
 
-export const classifySameTokenRasterization = (
+export interface SameTokenRasterizationDetailedResult {
+  fontWeightSubstitution: boolean;
+  evidence?: SameTokenRasterEvidence;
+}
+
+export const classifySameTokenRasterizationDetailed = (
   designPixels: Uint8ClampedArray,
   screenshotPixels: Uint8ClampedArray,
   width: number,
@@ -3794,7 +3847,7 @@ export const classifySameTokenRasterization = (
   // 既定比較で緩和段まで動くと「証明は立つが救済しない」issue だけが
   // 増えて既定の合否契約を変えてしまう。
   allowThinStroke?: boolean,
-): SameTokenRasterEvidence | undefined => {
+): SameTokenRasterizationDetailedResult => {
   let effectiveShape = topologyShape;
   if (topologyShape > MAX_TOPOLOGY_SHAPE) {
     // 生のトポロジが門を割るときは、平行移動を除いた形状差で再判定する。
@@ -3806,7 +3859,7 @@ export const classifySameTokenRasterization = (
       bbox,
       SAME_TOKEN_HALO_CANDIDATES[SAME_TOKEN_HALO_CANDIDATES.length - 1],
     );
-    if (tolerantWindow === undefined) return undefined;
+    if (tolerantWindow === undefined) return { fontWeightSubstitution: false };
     effectiveShape = computeShiftTolerantHausdorff(
       designPixels,
       screenshotPixels,
@@ -3824,7 +3877,7 @@ export const classifySameTokenRasterization = (
   }
   if (effectiveShape <= MAX_TOPOLOGY_SHAPE) {
     for (const halo of SAME_TOKEN_HALO_CANDIDATES) {
-      const evidence = classifySameTokenRasterizationAtHalo(
+      const proof = classifySameTokenRasterizationAtHalo(
         designPixels,
         screenshotPixels,
         width,
@@ -3834,7 +3887,7 @@ export const classifySameTokenRasterization = (
         effectiveShape,
         ignoreMask,
       );
-      if (evidence) {
+      if (proof) {
         // weight 置換は strict 段の緩和インク上限にちょうど乗る。証明を
         // 取り消すだけでなく即座に終えるのは、後段の細ストローク緩和が
         // 同じ差分を足跡比で拾い直して救済してしまうのを防ぐため。
@@ -3846,13 +3899,15 @@ export const classifySameTokenRasterization = (
             height,
             bbox,
             halo,
-            evidence.inkCoverageDelta,
+            proof.evidence.inkCoverageDelta,
             ignoreMask,
+            undefined,
+            proof,
           )
         ) {
-          return undefined;
+          return { fontWeightSubstitution: true };
         }
-        return evidence;
+        return { fontWeightSubstitution: false, evidence: proof.evidence };
       }
     }
   }
@@ -3874,30 +3929,34 @@ export const classifySameTokenRasterization = (
           ignoreMask,
         );
         if (!evidence) continue;
+        // 独立した detector は細ストローク段へ入る前に topology gate を
+        // 掛ける。gate の内側では classifier も最初の証明を採用するため、
+        // 中心線幅の検分結果だけを従来どおり先に返す。
+        if (effectiveShape <= THIN_STROKE_TOPOLOGY_SHAPE) {
+          if (
+            detectFontWeightSubstitutionAtHalo(
+              designPixels,
+              screenshotPixels,
+              width,
+              height,
+              bbox,
+              halo,
+              evidence.inkCoverageDelta,
+              ignoreMask,
+              shotOffset,
+            )
+          ) {
+            return { fontWeightSubstitution: true };
+          }
+          return { fontWeightSubstitution: false, evidence };
+        }
         // 小窓の Hausdorff は差分片だけでは壊れやすく、同一グリフでも門を越える。
         // その場合は中心線と縁往復がそろう証明だけをトポロジの代わりに使う。
         // 骨格が乗らない欠落・別グリフを、この経路で拾い直さないための条件。
-        if (effectiveShape > THIN_STROKE_TOPOLOGY_SHAPE && !hasReciprocalSkeletonProof(evidence)) {
+        if (!hasReciprocalSkeletonProof(evidence)) {
           continue;
         }
-        // strict 段のインク上限で先に弾かれる置換でも、細ストロークの
-        // 足跡比だけなら証明が立つ。中心線幅まで検分して置換なら救済しない。
-        if (
-          detectFontWeightSubstitutionAtHalo(
-            designPixels,
-            screenshotPixels,
-            width,
-            height,
-            bbox,
-            halo,
-            evidence.inkCoverageDelta,
-            ignoreMask,
-            shotOffset,
-          )
-        ) {
-          return undefined;
-        }
-        return evidence;
+        return { fontWeightSubstitution: false, evidence };
       }
     }
   }
@@ -3912,7 +3971,7 @@ export const classifySameTokenRasterization = (
         halo,
         ignoreMask,
       );
-      if (evidence) return evidence;
+      if (evidence) return { fontWeightSubstitution: false, evidence };
     }
     const horizontalRule = classifyHorizontalRuleCoverage(
       designPixels,
@@ -3922,7 +3981,7 @@ export const classifySameTokenRasterization = (
       bbox,
       ignoreMask,
     );
-    if (horizontalRule) return horizontalRule;
+    if (horizontalRule) return { fontWeightSubstitution: false, evidence: horizontalRule };
   }
   // 大きく動いた成分は未補正 Hausdorff で細ストロークの上限を越える。
   // 成分証明自体が平行移動後の往復 containment を見るため、入口の
@@ -3936,7 +3995,28 @@ export const classifySameTokenRasterization = (
       bbox,
       ignoreMask,
     );
-    if (shapeComponent) return shapeComponent;
+    if (shapeComponent) return { fontWeightSubstitution: false, evidence: shapeComponent };
   }
-  return undefined;
+  return { fontWeightSubstitution: false };
 };
+
+export const classifySameTokenRasterization = (
+  designPixels: Uint8ClampedArray,
+  screenshotPixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  bbox: DiffBoundingBox,
+  topologyShape: number,
+  ignoreMask?: Uint8Array,
+  allowThinStroke?: boolean,
+): SameTokenRasterEvidence | undefined =>
+  classifySameTokenRasterizationDetailed(
+    designPixels,
+    screenshotPixels,
+    width,
+    height,
+    bbox,
+    topologyShape,
+    ignoreMask,
+    allowThinStroke,
+  ).evidence;

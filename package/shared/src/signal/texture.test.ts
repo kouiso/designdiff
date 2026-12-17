@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { detectHighTextureRegion } from "./texture.js";
+import { detectHighTextureRegion, measureTextureGradientScore } from "./texture.js";
 
 function createSolidPixels(width: number, height: number, value: number): Uint8ClampedArray {
   const pixels = new Uint8ClampedArray(width * height * 4);
@@ -178,6 +178,17 @@ describe("detectHighTextureRegion", () => {
 
     expect(result.textureScore).toBeGreaterThan(0.8);
     expect(result.isPhotoLike).toBe(true);
+  });
+
+  it("勾配だけの採点は完全な測定の textureScore と一致する", () => {
+    // 採点重みは写真性の色域証拠を使わない。省いた色統計が textureScore の
+    // 値へ漏れると、重み付けが利用者向けの診断とずれるため一致を固定する。
+    const pixels = createNoisePixels(100, 100);
+    const bbox = { x: 0, y: 0, w: 100, h: 100 };
+
+    expect(measureTextureGradientScore(pixels, 100, 100, bbox)).toBe(
+      detectHighTextureRegion(pixels, 100, 100, bbox).textureScore,
+    );
   });
 
   it("text-block-like stripe region は中間 texture だが photo-like にはならない", () => {

@@ -157,8 +157,11 @@ export const classifyTextureResampling = (
     };
 
     const designTexture = detectHighTextureRegion(designPixels, width, height, windowBbox);
+    if (!designTexture.isPhotoLike) continue;
+    // 線画窓では両側そろって写真様にならない。片側が線画と分かった時点で
+    // もう片側の Sobel/色域統計は結果へ効かないので計算しない。
     const screenshotTexture = detectHighTextureRegion(screenshotPixels, width, height, windowBbox);
-    if (!(designTexture.isPhotoLike && screenshotTexture.isPhotoLike)) continue;
+    if (!screenshotTexture.isPhotoLike) continue;
     // 小窓の Sobel 統計はわずかな勾配でも写真様へ寄る。24px 未満で使うのは、
     // 連続階調の占有率が強い窓だけに限り、線画の縁を写真と誤認しない。
     const smallWindow =

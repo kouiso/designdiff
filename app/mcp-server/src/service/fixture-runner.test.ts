@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
+import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
@@ -365,20 +366,33 @@ function assertWorstRegions(
 const loadRgbRaw = async (
   filePath: string,
 ): Promise<{ data: Buffer; width: number; height: number }> => {
+  // 画素ごとの JS コピーは大きい fixture で律速になる。alpha が全域 255 かは
+  // libvips の統計で確かめ、RGB への変換は native に任せる。min/max が両方
+  // 255 なら全画素の alpha が 255 と同じ意味なので検査は弱まらない。
+  const stats = await sharp(filePath).stats();
+  const alpha = stats.channels[3];
+  if (alpha !== undefined && (alpha.min !== 255 || alpha.max !== 255)) {
+    // 不正な検体だけ元画像を読み直して最初の画素を特定する。通常経路では
+    // この走査は実行されないため、位置情報のために native 変換を捨てる必要はない。
+    const { data, info } = await sharp(filePath)
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    for (let i = 0; i < info.width * info.height; i += 1) {
+      if (data[i * 4 + 3] !== 255) {
+        throw new Error(`${filePath}: non-opaque pixel at index ${i}`);
+      }
+    }
+    throw new Error(`${filePath}: non-opaque pixel is present`);
+  }
   const { data, info } = await sharp(filePath)
-    .ensureAlpha()
+    .removeAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
-  for (let i = 0; i < info.width * info.height; i += 1) {
-    if (data[i * 4 + 3] !== 255) {
-      throw new Error(`${filePath}: non-opaque pixel at index ${i}`);
-    }
+  if (info.channels !== 3) {
+    throw new Error(`${filePath}: expected RGB output but got ${info.channels} channels`);
   }
-  const rgb = Buffer.alloc(info.width * info.height * 3);
-  for (let i = 0; i < info.width * info.height; i += 1) {
-    data.copy(rgb, i * 3, i * 4, i * 4 + 3);
-  }
-  return { data: rgb, width: info.width, height: info.height };
+  return { data, width: info.width, height: info.height };
 };
 
 const pixelDiffRatio = (
@@ -702,6 +716,29 @@ describe("golden fixture runner", () => {
         : variant.expectedVerdict,
     ]);
   });
+  it("独立 oracle の画像読込は不透明でない画素を拒否すること", async () => {
+    // alpha を落として RGB だけを並べる独立検査なので、半透明の入力を
+    // 黙って不透明へ潰すと検体の正解そのものが変わる。
+    const dir = await fs.mkdtemp(path.join(tmpdir(), "figdiff-fixture-alpha-"));
+    try {
+      const filePath = path.join(dir, "alpha.png");
+      await sharp({
+        create: {
+          width: 1,
+          height: 1,
+          channels: 4,
+          background: { r: 10, g: 20, b: 30, alpha: 0.5 },
+        },
+      })
+        .png()
+        .toFile(filePath);
+
+      await expect(loadRgbRaw(filePath)).rejects.toThrow(/non-opaque pixel at index 0/);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("Gate1 検体を expected.json から読み込めていること", () => {
     // 18 ペアの集合と variant 件数の両方をピンする。correct + drift 対照
     // (pass 基準の 9 ペア drift-2px + 3 drift-1px) + 3 linewidth + fail 基準

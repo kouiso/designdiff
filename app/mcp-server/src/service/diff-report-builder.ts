@@ -4,7 +4,7 @@ import {
   classifyEdgeStraddle,
   classifyGlyphEdgeRasterization,
   classifyLocalDisplacement,
-  classifySameTokenRasterization,
+  classifySameTokenRasterizationDetailed,
   classifyTextReflow,
   classifyTextureResampling,
   compareFlatRegionColor,
@@ -18,7 +18,6 @@ import {
   deltaE2000,
   computeSsimForRegion,
   computeWholeImageStructure,
-  detectFontWeightSubstitution,
   effectiveRegionColor,
   effectiveRegionStructure,
   GLOBAL_SHIFT_CRITICAL_THRESHOLD_PX,
@@ -31,7 +30,7 @@ import {
   UNIMPLEMENTED_LAYOUT_SCORE,
   unionArea,
   computeVerdict,
-  detectHighTextureRegion,
+  measureTextureGradientScore,
   type ContentOffset,
   type CropRegion,
   type DiffBoundingBox,
@@ -235,6 +234,14 @@ const buildSectionResidualColor = (
       if (residualMask[pixelIndex] === 1) continue;
       const offset = pixelIndex * 4;
       if (designPixels[offset + 3] === 0 && screenshotPixels[offset + 3] === 0) continue;
+      if (
+        designPixels[offset] === screenshotPixels[offset] &&
+        designPixels[offset + 1] === screenshotPixels[offset + 1] &&
+        designPixels[offset + 2] === screenshotPixels[offset + 2] &&
+        designPixels[offset + 3] === screenshotPixels[offset + 3]
+      ) {
+        continue;
+      }
       const [dr, dg, db] = compositePixelOverWhite(designPixels, offset);
       const [sr, sg, sb] = compositePixelOverWhite(screenshotPixels, offset);
       if (deltaE2000(srgbToLab(dr, dg, db), srgbToLab(sr, sg, sb)) >= PERCEPTIBLE_DELTA_E) {
@@ -314,9 +321,17 @@ const computeMaxWindowResidual = (
       const alphaDesign = designPixels[offset + 3];
       const alphaScreenshot = screenshotPixels[offset + 3];
       if (alphaDesign === 0 && alphaScreenshot === 0) continue;
-      const [dr, dg, db] = compositePixelOverWhite(designPixels, offset);
-      const [sr, sg, sb] = compositePixelOverWhite(screenshotPixels, offset);
-      const delta = deltaE2000(srgbToLab(dr, dg, db), srgbToLab(sr, sg, sb));
+      const identical =
+        designPixels[offset] === screenshotPixels[offset] &&
+        designPixels[offset + 1] === screenshotPixels[offset + 1] &&
+        designPixels[offset + 2] === screenshotPixels[offset + 2] &&
+        alphaDesign === alphaScreenshot;
+      let delta = 0;
+      if (!identical) {
+        const [dr, dg, db] = compositePixelOverWhite(designPixels, offset);
+        const [sr, sg, sb] = compositePixelOverWhite(screenshotPixels, offset);
+        delta = deltaE2000(srgbToLab(dr, dg, db), srgbToLab(sr, sg, sb));
+      }
       const firing = delta >= PERCEPTIBLE_DELTA_E ? 1 : 0;
       let bandBase = 0;
       for (const scale of RESIDUAL_BAND_SCALES) {
@@ -1242,7 +1257,7 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
 
   const getTextureScore = (bbox: DiffBoundingBox): number => {
     try {
-      return detectHighTextureRegion(screenshotPixels, width, height, bbox).textureScore;
+      return measureTextureGradientScore(screenshotPixels, width, height, bbox);
     } catch {
       return 0;
     }
@@ -1318,31 +1333,21 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
         ignoreMask,
       );
       // weight 置換は same-token / texture の狭い証明より先に検分する。
-      // 太い側の縁だけを拾った小クラスタでも、先にラスタライザ差と証明すると
-      // 置換の検分自体へ到達しない。
+      // 証明と置換検分は同じ窓走査へ乗るため、ここで二回分類すると
+      // セクション数だけ走査が倍になり coverage job を時間切れへ追い込む。
+      const rasterClassification = classifySameTokenRasterizationDetailed(
+        designPixels,
+        screenshotPixels,
+        width,
+        height,
+        bbox,
+        shape,
+        ignoreMask,
+        options.rasterizationTolerance === true,
+      );
       const fontWeightSubstitution =
-        options.rasterizationTolerance === true &&
-        detectFontWeightSubstitution(
-          designPixels,
-          screenshotPixels,
-          width,
-          height,
-          bbox,
-          shape,
-          ignoreMask,
-        );
-      const sameToken = fontWeightSubstitution
-        ? undefined
-        : classifySameTokenRasterization(
-            designPixels,
-            screenshotPixels,
-            width,
-            height,
-            bbox,
-            shape,
-            ignoreMask,
-            options.rasterizationTolerance === true,
-          );
+        options.rasterizationTolerance === true && rasterClassification.fontWeightSubstitution;
+      const sameToken = fontWeightSubstitution ? undefined : rasterClassification.evidence;
       // トークン証明が通らなかった領域だけテクスチャ証明を試す。
       // 同一トークン証明がある領域で二重分類すると診断が読みにくい。
       const textureResampling =
@@ -1454,7 +1459,7 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
             cluster,
             ignoreMask,
           );
-          const fontWeightSubstitution = detectFontWeightSubstitution(
+          const rasterClassification = classifySameTokenRasterizationDetailed(
             designPixels,
             screenshotPixels,
             width,
@@ -1462,19 +1467,10 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
             cluster,
             shape,
             ignoreMask,
+            true,
           );
-          const sameToken = fontWeightSubstitution
-            ? undefined
-            : classifySameTokenRasterization(
-                designPixels,
-                screenshotPixels,
-                width,
-                height,
-                cluster,
-                shape,
-                ignoreMask,
-                true,
-              );
+          const fontWeightSubstitution = rasterClassification.fontWeightSubstitution;
+          const sameToken = fontWeightSubstitution ? undefined : rasterClassification.evidence;
           if (sameToken !== undefined) continue;
           // 行の進行量差で端のグリフ片だけが上限外へ残ると、単独の小窓では
           // 同じ文字列の証拠が作れない。テキストブロック側の不変量まで確かめて、
@@ -1530,31 +1526,21 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
         ignoreMask,
       );
       // weight 置換は same-token / texture の狭い証明より先に検分する。
-      // 太い側の縁だけを拾った小クラスタでも、先にラスタライザ差と証明すると
-      // 置換の検分自体へ到達しない。
+      // 証明と置換検分は同じ窓走査へ乗るため、ここで二回分類すると
+      // セクション数だけ走査が倍になり coverage job を時間切れへ追い込む。
+      const rasterClassification = classifySameTokenRasterizationDetailed(
+        designPixels,
+        screenshotPixels,
+        width,
+        height,
+        bbox,
+        shape,
+        ignoreMask,
+        options.rasterizationTolerance === true,
+      );
       const fontWeightSubstitution =
-        options.rasterizationTolerance === true &&
-        detectFontWeightSubstitution(
-          designPixels,
-          screenshotPixels,
-          width,
-          height,
-          bbox,
-          shape,
-          ignoreMask,
-        );
-      const sameToken = fontWeightSubstitution
-        ? undefined
-        : classifySameTokenRasterization(
-            designPixels,
-            screenshotPixels,
-            width,
-            height,
-            bbox,
-            shape,
-            ignoreMask,
-            options.rasterizationTolerance === true,
-          );
+        options.rasterizationTolerance === true && rasterClassification.fontWeightSubstitution;
+      const sameToken = fontWeightSubstitution ? undefined : rasterClassification.evidence;
       const textureResampling =
         sameToken || fontWeightSubstitution
           ? undefined

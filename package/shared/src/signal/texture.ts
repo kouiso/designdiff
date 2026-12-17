@@ -12,11 +12,6 @@ const toLuminance = (r: number, g: number, b: number): number => {
   return 0.299 * r + 0.587 * g + 0.114 * b;
 };
 
-const getLuminanceAt = (pixels: Uint8ClampedArray, width: number, x: number, y: number): number => {
-  const index = (y * width + x) * 4;
-  return toLuminance(pixels[index], pixels[index + 1], pixels[index + 2]);
-};
-
 const covariancePowerIteration = (covariance: number[][], seed: readonly number[]): number => {
   let vector = [...seed];
   for (let iteration = 0; iteration < 64; iteration += 1) {
@@ -72,12 +67,73 @@ const clampBbox = (
   return { startX, startY, endX, endY };
 };
 
-export function detectHighTextureRegion(
+interface ColorEvidenceState {
+  quantizedColors: Set<number>;
+  colorSums: number[];
+  colorSquareSums: number[][];
+}
+
+const createColorEvidenceState = (): ColorEvidenceState => ({
+  quantizedColors: new Set<number>(),
+  colorSums: [0, 0, 0],
+  colorSquareSums: [
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+  ],
+});
+
+const accumulateColorEvidence = (
+  pixels: Uint8ClampedArray,
+  index: number,
+  state: ColorEvidenceState,
+): void => {
+  // 8 段階へ量子化するのは、JPEG/リサンプルの ±1-2ch の揺らぎを
+  // 色数として水増ししないため。写真の色域はこの粒度でも面として広がる。
+  state.quantizedColors.add(
+    (pixels[index] >> 3) * 1024 + (pixels[index + 1] >> 3) * 32 + (pixels[index + 2] >> 3),
+  );
+  for (let row = 0; row < 3; row += 1) {
+    const rowValue = pixels[index + row];
+    state.colorSums[row] += rowValue;
+    for (let column = 0; column < 3; column += 1) {
+      state.colorSquareSums[row][column] += rowValue * pixels[index + column];
+    }
+  }
+};
+
+const measureColorEvidence = (
+  state: ColorEvidenceState,
+  colorSampleCount: number,
+): { colorDiversity: number; colorVolumeEvidence: number } => {
+  const covariance = state.colorSquareSums.map((row, rowIndex) =>
+    row.map(
+      (value, columnIndex) =>
+        value / colorSampleCount -
+        (state.colorSums[rowIndex] / colorSampleCount) *
+          (state.colorSums[columnIndex] / colorSampleCount),
+    ),
+  );
+  const totalColorVariance = covariance[0][0] + covariance[1][1] + covariance[2][2];
+  const perpendicularColorRatio =
+    totalColorVariance <= 1e-9
+      ? 0
+      : clamp01(
+          (totalColorVariance - dominantCovarianceEigenvalue(covariance)) / totalColorVariance,
+        );
+  return {
+    colorDiversity: clamp01(state.quantizedColors.size / 24),
+    colorVolumeEvidence: clamp01(perpendicularColorRatio / 0.02),
+  };
+};
+
+const measureHighTextureRegion = (
   pixels: Uint8ClampedArray,
   width: number,
   height: number,
   bbox: DiffBoundingBox,
-): { textureScore: number; photoScore: number; isPhotoLike: boolean } {
+  includePhotoEvidence: boolean,
+): { textureScore: number; photoScore: number; isPhotoLike: boolean } => {
   if (pixels.length !== width * height * 4) {
     throw new Error("Image data length must equal width * height * 4");
   }
@@ -94,43 +150,38 @@ export function detectHighTextureRegion(
   let continuousGradientCount = 0;
   let strongGradientCount = 0;
   let sampleCount = 0;
-  const quantizedColors = new Set<number>();
-  const colorSums = [0, 0, 0];
-  const colorSquareSums = [
-    [0, 0, 0],
-    [0, 0, 0],
-    [0, 0, 0],
-  ];
+  const colorEvidence = createColorEvidenceState();
   const colorSampleCount = (endX - startX) * (endY - startY);
+  const luminanceWidth = endX - startX;
+  const luminances = new Float64Array(luminanceWidth * (endY - startY));
 
   for (let y = startY; y < endY; y++) {
     for (let x = startX; x < endX; x++) {
       const index = (y * width + x) * 4;
-      // 8 段階へ量子化するのは、JPEG/リサンプルの ±1-2ch の揺らぎを
-      // 色数として水増ししないため。写真の色域はこの粒度でも面として広がる。
-      quantizedColors.add(
-        (pixels[index] >> 3) * 1024 + (pixels[index + 1] >> 3) * 32 + (pixels[index + 2] >> 3),
+      // Sobel は近傍 8 画素を参照するため、画素ごとに luminance を計算すると
+      // 同じ画素を最大 9 回変換する。色統計の走査へ載せて一度だけ変換する。
+      luminances[(y - startY) * luminanceWidth + (x - startX)] = toLuminance(
+        pixels[index],
+        pixels[index + 1],
+        pixels[index + 2],
       );
-      for (let row = 0; row < 3; row += 1) {
-        const rowValue = pixels[index + row];
-        colorSums[row] += rowValue;
-        for (let column = 0; column < 3; column += 1) {
-          colorSquareSums[row][column] += rowValue * pixels[index + column];
-        }
+      if (includePhotoEvidence) {
+        accumulateColorEvidence(pixels, index, colorEvidence);
       }
     }
   }
 
   for (let y = startY + 1; y < endY - 1; y++) {
     for (let x = startX + 1; x < endX - 1; x++) {
-      const topLeft = getLuminanceAt(pixels, width, x - 1, y - 1);
-      const top = getLuminanceAt(pixels, width, x, y - 1);
-      const topRight = getLuminanceAt(pixels, width, x + 1, y - 1);
-      const left = getLuminanceAt(pixels, width, x - 1, y);
-      const right = getLuminanceAt(pixels, width, x + 1, y);
-      const bottomLeft = getLuminanceAt(pixels, width, x - 1, y + 1);
-      const bottom = getLuminanceAt(pixels, width, x, y + 1);
-      const bottomRight = getLuminanceAt(pixels, width, x + 1, y + 1);
+      const center = (y - startY) * luminanceWidth + (x - startX);
+      const topLeft = luminances[center - luminanceWidth - 1];
+      const top = luminances[center - luminanceWidth];
+      const topRight = luminances[center - luminanceWidth + 1];
+      const left = luminances[center - 1];
+      const right = luminances[center + 1];
+      const bottomLeft = luminances[center + luminanceWidth - 1];
+      const bottom = luminances[center + luminanceWidth];
+      const bottomRight = luminances[center + luminanceWidth + 1];
 
       const gx = -topLeft + topRight + -2 * left + 2 * right + -bottomLeft + bottomRight;
       const gy = topLeft + 2 * top + topRight + -bottomLeft + -2 * bottom + -bottomRight;
@@ -177,25 +228,13 @@ export function detectHighTextureRegion(
   // ただし色数だけでは、細線の AA が作る多数の中間色を写真と誤認する。
   // 線画の色は bg→fg の一次元軸に乗るので、主成分から外れた色域の広がりを
   // 色数証拠の前提にする。実写真は素材色・陰影で垂直方向へも分散が残る。
-  const covariance = colorSquareSums.map((row, rowIndex) =>
-    row.map(
-      (value, columnIndex) =>
-        value / colorSampleCount -
-        (colorSums[rowIndex] / colorSampleCount) * (colorSums[columnIndex] / colorSampleCount),
-    ),
-  );
-  const totalColorVariance = covariance[0][0] + covariance[1][1] + covariance[2][2];
-  const perpendicularColorRatio =
-    totalColorVariance <= 1e-9
-      ? 0
-      : clamp01(
-          (totalColorVariance - dominantCovarianceEigenvalue(covariance)) / totalColorVariance,
-        );
-  const colorVolumeEvidence = clamp01(perpendicularColorRatio / 0.02);
-  // textureScore は写真性とは別に、既存の採点重みへ入る診断値なので
-  // 従来の勾配式を維持する。写真性の判定だけは一次元の AA 軸から外れた
-  // 色域へ限り、採点重みまで色数へ反応させて文字領域の扱いを変えない。
-  const colorDiversity = clamp01(quantizedColors.size / 24);
+  let colorVolumeEvidence = 0;
+  let colorDiversity = 0;
+  if (includePhotoEvidence) {
+    const measuredColorEvidence = measureColorEvidence(colorEvidence, colorSampleCount);
+    colorVolumeEvidence = measuredColorEvidence.colorVolumeEvidence;
+    colorDiversity = measuredColorEvidence.colorDiversity;
+  }
   const photoColorDiversity = colorDiversity * colorVolumeEvidence;
   const legacyTextureScore = clamp01(baseTexture * (0.2 + 0.8 * directionalBalance));
   const gradientTexture = Math.max(
@@ -210,4 +249,20 @@ export function detectHighTextureRegion(
     photoScore,
     isPhotoLike: photoScore > 0.6,
   };
+};
+
+export function detectHighTextureRegion(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  bbox: DiffBoundingBox,
+): { textureScore: number; photoScore: number; isPhotoLike: boolean } {
+  return measureHighTextureRegion(pixels, width, height, bbox, true);
 }
+
+export const measureTextureGradientScore = (
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  bbox: DiffBoundingBox,
+): number => measureHighTextureRegion(pixels, width, height, bbox, false).textureScore;
