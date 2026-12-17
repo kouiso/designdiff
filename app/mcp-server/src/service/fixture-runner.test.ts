@@ -117,11 +117,12 @@ describe("golden fixture runner", () => {
     // 短縮と引き換えに oracle の網羅性を失う。件数ではなく case key で照合する。
     const key = (pairId: string, variantName: string): string => `${pairId}/${variantName}`;
     const expected = HM_GATE1_CASES.map(([pairId, variantName]) => key(pairId, variantName)).sort();
-    const actual = HM_GATE1_SHARD_PAIR_IDS.flatMap((pairIds) =>
-      HM_GATE1_CASES.filter(([pairId]) => pairIds.includes(pairId)).map(([pairId, variantName]) =>
-        key(pairId, variantName),
-      ),
-    ).sort();
+    const actual = HM_GATE1_SHARD_PAIR_IDS.flatMap((pairIds) => {
+      const shardPairIds: readonly string[] = pairIds;
+      return HM_GATE1_CASES.filter(([pairId]) => shardPairIds.includes(pairId)).map(
+        ([pairId, variantName]) => key(pairId, variantName),
+      );
+    }).sort();
     expect(actual).toEqual(expected);
     for (let shardIndex = 0; shardIndex < HM_GATE1_SHARD_PAIR_IDS.length; shardIndex += 1) {
       expect(gate1CasesForShard(shardIndex).length).toBeGreaterThan(0);

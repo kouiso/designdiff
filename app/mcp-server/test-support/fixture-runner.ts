@@ -13,6 +13,7 @@ import {
   SystemUiFixtureMetadataSchema,
   IgnoreRegionSchema,
   type CompareDesignResult,
+  type DiffIssueKind,
   type FigmaNode,
 } from "@figdiff/shared";
 
@@ -327,7 +328,7 @@ function assertIssuePresence(
 
 const assertIssueKinds = (
   result: CompareDesignResult,
-  expectedKinds: string[] | undefined,
+  expectedKinds: readonly DiffIssueKind[] | undefined,
 ): void => {
   if (!expectedKinds || expectedKinds.length === 0) {
     return;
@@ -671,7 +672,7 @@ export const HM_GATE1_SHARD_PAIR_IDS = [
 ] as const;
 
 export const gate1CasesForShard = (shardIndex: number): [string, string, string][] => {
-  const pairIds = HM_GATE1_SHARD_PAIR_IDS[shardIndex];
+  const pairIds: readonly string[] | undefined = HM_GATE1_SHARD_PAIR_IDS[shardIndex];
   if (pairIds === undefined) {
     throw new Error(`Gate1 shard ${shardIndex} は定義されていない`);
   }
