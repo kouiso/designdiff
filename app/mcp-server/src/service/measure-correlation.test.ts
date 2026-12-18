@@ -23,7 +23,7 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const HM_GATE1_FAIL_CONTROL_PAIR_IDS = [10, 12, 13, 14, 16, 17, 20, 21, 24];
+const HM_GATE1_FAIL_CONTROL_PAIR_IDS = [10, 12, 13, 14, 16, 17, 19, 20, 21, 24];
 
 const collectCorrectSeverities = async () => {
   const fixtureRoot = path.resolve(__dirname, "../../../../verification/fixture");
@@ -94,22 +94,22 @@ describe("measure correlation math utilities", () => {
     ).toBe(1);
   });
 
-  it("Gate1 の実検体の fail 対照9組を severity 0 で採点する", async () => {
+  it("Gate1 の実検体の fail 対照10組を severity 0 で採点する", async () => {
     const rows = await collectCorrectSeverities();
     const controls = rows.filter((row) => HM_GATE1_FAIL_CONTROL_PAIR_IDS.includes(row.pairId));
     expect(controls.map((row) => row.pairId)).toEqual(HM_GATE1_FAIL_CONTROL_PAIR_IDS);
-    expect(controls.map((row) => row.expectedVerdict)).toEqual(Array(9).fill("fail"));
-    expect(controls.map((row) => row.severity)).toEqual(Array(9).fill(0));
+    expect(controls.map((row) => row.expectedVerdict)).toEqual(Array(10).fill("fail"));
+    expect(controls.map((row) => row.severity)).toEqual(Array(10).fill(0));
   });
 
-  it("Gate1 の通常正解9組は1を保ち、全18組の採点総和は9になる", async () => {
+  it("Gate1 の通常正解8組は1を保ち、全18組の採点総和は8になる", async () => {
     const rows = await collectCorrectSeverities();
     expect(rows).toHaveLength(18);
     const normal = rows.filter((row) => !HM_GATE1_FAIL_CONTROL_PAIR_IDS.includes(row.pairId));
-    expect(normal.map((row) => row.pairId)).toEqual([7, 8, 9, 11, 15, 18, 19, 22, 23]);
-    expect(normal.map((row) => row.expectedVerdict)).toEqual(Array(9).fill("pass"));
-    expect(normal.map((row) => row.severity)).toEqual(Array(9).fill(1));
-    expect(rows.reduce((sum, row) => sum + row.severity, 0)).toBe(9);
+    expect(normal.map((row) => row.pairId)).toEqual([7, 8, 9, 11, 15, 18, 22, 23]);
+    expect(normal.map((row) => row.expectedVerdict)).toEqual(Array(8).fill("pass"));
+    expect(normal.map((row) => row.severity)).toEqual(Array(8).fill(1));
+    expect(rows.reduce((sum, row) => sum + row.severity, 0)).toBe(8);
   });
 
   it("percentage は分母0なら null、通常は四捨五入して返す", () => {

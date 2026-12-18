@@ -118,7 +118,9 @@
       "!**/.turbo",
       "!**/*.d.ts",
       "!**/src-tauri/gen",
-      "!verification/fixture/**/expected.json"
+      "!verification/fixture/**/expected.json",
+      "!docs/evidence/issue-427/measurement.json",
+      "!docs/evidence/issue-427/overlap-probe.json"
     ]
   }
 }
