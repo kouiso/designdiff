@@ -8,16 +8,16 @@
   "sharp": "0.35.5",
   "typescript": "5.9.3",
   "sourceSha256": {
-    "verification/script/gate1-fixture.mjs": "5272e809e417a644e40cb734bee0eb48125315c3bbf3a6c19b2aa317468cb42d",
-    "verification/script/gate1-fixture.test.mjs": "619c569666060e36e0efb83535687852043ed8c4f6d3e21cad80c3d68fc4c16f",
-    "verification/script/measure-gate1-oracle.mjs": "f76f95909dd44364305ed6278ee9472e8b0811e659bb9dd81ff30debccb192ab",
-    "verification/script/measure-gate1-oracle.test.mjs": "09961ba5bf1fa4ba700dbd354fc0db1d9e808490a52c62d8a10d84f8c067583f",
+    "verification/script/gate1-fixture.mjs": "f5e99ec43a86c40f80812cd601af67b42050a0c5c9094079112a376292030b3f",
+    "verification/script/gate1-fixture.test.mjs": "fb67d8ca80f854331c55c44b9a7fda68ec12398fd4bf451ef67ce250bdc9e23b",
+    "verification/script/measure-gate1-oracle.mjs": "e0e4adbabd0b540ddeda0a15f693c7a45e6c04e9a41cec7983492c7caa2238df",
+    "verification/script/measure-gate1-oracle.test.mjs": "63e828c56899ddb7de5983580d38a6e49df805484b087603a94120d1467d8831",
     "verification/script/probe-gate1-overlap.mjs": "36154c2783048d86e038319b2b3af62a450fc966a95ffd35358008b22f769edd",
     "verification/script/probe-gate1-overlap.test.mjs": "c4004b0aafac9c28f2aaaa8ddf0c4b7fdccab7eddb94e734e9661c04f558fffa",
-    "verification/script/audit-gate1-pillow.py": "04400246e272db8e2323694ee9726e0fd8f22161d6a17153c3bba0ba5365a1fa",
+    "verification/script/audit-gate1-pillow.py": "5f08fffbadc1fdb89c3fb696b69ff5dad82a0e93bc5185b1c1d4d136d36b70e9",
     "verification/script/audit-gate1-pillow.test.py": "faf2b06b6870553cf324cdbef77e9530071d87e16c957933d5b16a8ba3813599",
-    "verification/fixture/gate1-independent-oracle.json": "bc17975ab937eb3e39553f6009872abeadcedf4e3cb95e5453f587f271a025ba",
-    "package.json": "cd52edc69ed5244dc9fb3485cdf61fd2a3225644e67cb851587ac15f34b07513"
+    "verification/fixture/gate1-independent-oracle.json": "e24eb95f056431ea3af7fbacf6af70ae58b6e98e7324ad13ce0e87a9db1ac61d",
+    "package.json": "50c8e60e0e166fa2262dad2b850faeb8aeabe528e04ec4f967fbc3f77fa73d9e"
   },
   "toolchainSha256": {
     "docs/evidence/issue-427/toolchain/package.json": "299136576ac6d99c703402e07ae727ec7c3e5381ae80e4a3459bdab32d93939b",
@@ -158,21 +158,22 @@
   },
   "integration": {
     "base": "05a9753f",
-    "reason": "#430 only reformatted all 18 expectation JSON files. Original byte pins and parsed JSON equality were verified before refreshing current expectation/definition hashes. Original PNGs, labels, thresholds, all 66 measured rows and all scalar summaries are unchanged. Fresh Node remeasurement matched the refreshed measurement before formatting. Original Linux validation metadata/checks above remain historical; current source hashes apply to this macOS integration.",
+    "reason": "pair-19 correct was reclassified from a same-content pass control to a real-content fail control because the fixture visibly contains different row text and a different row icon. The validator no longer requires an artificial 9/9 split; exact coverage of all 18 reviewed pairs remains pinned. Source hashes, measurement and overlap-probe evidence were regenerated for this truth correction. Older full-product check entries above are historical and are not evidence for this revision.",
     "node": "26.12.1",
     "python": "3.9.6",
     "pillow": "11.3.0",
     "platform": "macOS arm64",
     "checks": {
-      "build": 0,
-      "check": 0,
-      "lint": 0,
-      "eslint": 0,
-      "typecheck": 0,
-      "test": 0,
-      "freshMeasurementMatches": 0,
-      "nodeAuditTestsPassed": 13,
-      "pillowAuditTestsPassed": 7
+      "gate1OracleNodeTests": 0,
+      "sharedGlyphRasterUnitTests": 0,
+      "sameTokenFixtureTests": 0,
+      "gate1FixtureRunner33Cases": 0,
+      "oracleVerdictAgreement": 0,
+      "sharedTypecheck": 0,
+      "targetedBiomeCheck": 0,
+      "freshMeasurementGeneration": 0,
+      "freshOverlapProbeGeneration": 0,
+      "pillowAudit": 0
     },
     "zodRefresh": {
       "reason": "Root package zod dependency updated from 4.4.3 to 4.6.6; audit source code, fixture bytes, PNGs, labels and metrics unchanged. Previous package source hash retained below.",

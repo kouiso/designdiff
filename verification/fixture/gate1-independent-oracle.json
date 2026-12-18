@@ -1,7 +1,7 @@
 {
   "issue": "https://github.com/kouiso/designdiff/issues/427",
-  "passPairs": [7, 8, 9, 11, 15, 18, 19, 22, 23],
-  "failPairs": [10, 12, 13, 14, 16, 17, 20, 21, 24],
+  "passPairs": [7, 8, 9, 11, 15, 18, 22, 23],
+  "failPairs": [10, 12, 13, 14, 16, 17, 19, 20, 21, 24],
   "method": "Opaque sRGB bytes; no resizing, alignment, masks, estimator or pixelmatch. Exact nonzero and max-channel delta > 40 are distinct metrics. Dimension mismatches have null pixel metrics. Fixed 32px tile concentration and symmetric radius-1px nearest-colour residual are exploratory independent diagnostics, not acceptance thresholds.",
   "acceptance": "For a monotone classifier that fails high ratios, a positive fail-min minus pass-max gap is necessary on this sample but does not establish generalization. Overlap remains unresolved. knownRedIssue labels and verdict contracts must never be relaxed merely to make the estimator green; graduation is allowed only together with algorithmic proof that same-content pass variants pass while drift, linewidth, font-weight, and real-content controls still fail. Noncritical rasterization-proof diagnostics may be declared explicitly because they are documented product output; critical issues remain forbidden on pass variants. expectedSha256 pins the exact reviewed contract bytes.",
   "fixtures": {
@@ -186,11 +186,11 @@
       ]
     },
     "pair-19-hm-gate1-9863-5441": {
-      "expectedSha256": "8f33cd12f6276f7abfe63908d5ed6ab5b58e2f883eb274c513a034fa946653e6",
+      "expectedSha256": "dfa07c3d41422f5588d8f6482327919affa6d2902fe5920be951f8722f35cefa",
       "variants": [
         {
           "variant": "correct",
-          "expectedVerdict": "pass",
+          "expectedVerdict": "fail",
           "knownRedIssue": null
         },
         {

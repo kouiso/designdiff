@@ -112,11 +112,10 @@ describe("classifySameTokenRasterization multi-token fixture regression", () => 
     ).toBeUndefined();
   });
 
-  it("pair-19 の細い選択アイコンは低コントラストでも同一被覆と証明する", async () => {
-    // Figma 側の細ストロークは AA で白背景との差が 64ch 未満まで薄まり、
-    // 中心画素の色名だけでは実装側の強い芯と同じ色族かを判定できない。
-    // 低コントラスト側だけを欠落と見なさず、足跡と形状の対応で検分する
-    // (designdiff#376)。
+  it("pair-19 の灰色吹き出しと緑アイコンを低コントラスト免除で同一被覆と誤認しない", async () => {
+    // Figma 側は無彩色の吹き出し、実装側は彩度のある緑アイコン。細ストロークの
+    // 低コントラスト免除は同色が薄まった時だけに効かせ、無彩色と有彩色の
+    // 入れ替わりまで被覆差へ通さない (designdiff#376)。
     const { design, screenshot, ignoreMask } = await loadCorrectedPair(
       "pair-19-hm-gate1-9863-5441",
     );
@@ -134,7 +133,7 @@ describe("classifySameTokenRasterization multi-token fixture regression", () => 
         ignoreMask,
         true,
       ),
-    ).toMatchObject({ classification: "same-token-rasterization" });
+    ).toBeUndefined();
   });
   it("pair-19 の全幅区切り線は細線の明暗差と段ずれを同一被覆と証明する", async () => {
     // 0.5px 級の区切り線は片側で 1px の強い線、もう片側で 2 行へ

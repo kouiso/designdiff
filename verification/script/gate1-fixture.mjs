@@ -27,15 +27,15 @@ const array = (value, context) => {
 
 /** @param {unknown} value @param {string} context */
 const group = (value, context) => {
-  if (!Array.isArray(value) || value.length !== 9)
-    throw new Error(`${context}: expected nine pairs`);
+  if (!Array.isArray(value) || value.length === 0)
+    throw new Error(`${context}: expected at least one pair`);
   const numbers = Array.from(value, (item) => {
     if (typeof item !== "number" || !Number.isInteger(item) || item < 7 || item > 24) {
       throw new Error(`${context}: invalid pair`);
     }
     return item;
   });
-  if (new Set(numbers).size !== 9) throw new Error(`${context}: duplicate pair`);
+  if (new Set(numbers).size !== value.length) throw new Error(`${context}: duplicate pair`);
   return numbers;
 };
 

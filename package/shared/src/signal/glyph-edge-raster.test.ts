@@ -612,6 +612,26 @@ describe("classifySameTokenRasterization 細ストローク緩和段 (designdiff
     ).toBeUndefined();
   });
 
+  it("低コントラストでも中心線の無い stem 欠落を被覆差へ通さない", () => {
+    // AA で芯色が薄いと連結成分の輪郭は不安定だが、3本→2本の欠落は
+    // 足跡比 1.5・新規強インク率 0.33 と集計の緩和域へ入る。低コントラストを
+    // 理由に成分支持の検分を外すと、本物の要素欠落をラスタライザ差と誤認する。
+    const design = thinStems([10, 14, 19], 200);
+    const screenshot = thinStems([10, 14], 200);
+    expect(
+      classifySameTokenRasterization(
+        design,
+        screenshot,
+        THIN,
+        THIN,
+        THIN_BBOX,
+        0.45,
+        undefined,
+        true,
+      ),
+    ).toBeUndefined();
+  });
+
   it("トポロジが壊れた差 (グリフ欠落) は緩和段でも弾く", () => {
     // 欠落側の強インク消失が足跡比・新規強インク率の両閾値を超える量の
     // 差は、被覆差ではなく要素の欠落として弾く。

@@ -4,7 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import sharp from "sharp";
-import { loadImage, measurePixels, validateRgbImage } from "./measure-gate1-oracle.mjs";
+import {
+  loadImage,
+  measurePixels,
+  stringifyMeasurement,
+  validateRgbImage,
+} from "./measure-gate1-oracle.mjs";
 
 /** @param {number[]} values */
 const image = (values, width = values.length) => ({
@@ -106,4 +111,22 @@ test("encoded files have byte bounds and only complete still PNGs are accepted",
   } finally {
     await rm(dir, { recursive: true });
   }
+});
+
+test("measurement output keeps long delta histograms readable without changing data", () => {
+  const payload = {
+    rows: [
+      {
+        metrics: {
+          deltaHistogram: [0, 12, 0, 4],
+          ratios: { 40: 0.5 },
+        },
+      },
+    ],
+  };
+  const text = stringifyMeasurement(payload);
+
+  assert.match(text, /"deltaHistogram": \[0, 12, 0, 4\]/);
+  assert.equal(text.includes('"deltaHistogram": [\n'), false);
+  assert.deepEqual(JSON.parse(text), payload);
 });

@@ -115,8 +115,14 @@ def audit(root, measurement_file, validation_file):
     require(measurement["definitionSha256"] == digest(definition_file), "Definition SHA256 mismatch")
     pass_pairs = definition["passPairs"]
     fail_pairs = definition["failPairs"]
-    require(len(pass_pairs) == len(set(pass_pairs)) == 9, "Invalid pass coverage")
-    require(len(fail_pairs) == len(set(fail_pairs)) == 9, "Invalid fail coverage")
+    require(
+        len(pass_pairs) == len(set(pass_pairs)) and len(pass_pairs) > 0,
+        "Invalid pass coverage",
+    )
+    require(
+        len(fail_pairs) == len(set(fail_pairs)) and len(fail_pairs) > 0,
+        "Invalid fail coverage",
+    )
     require(set(pass_pairs).isdisjoint(fail_pairs), "Overlapping declared groups")
     require(set(pass_pairs) | set(fail_pairs) == set(range(7, 25)), "Unexpected pair numbers")
 

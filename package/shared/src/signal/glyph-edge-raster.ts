@@ -1575,6 +1575,9 @@ const THIN_STROKE_MIN_CONTENT_OFFSET_PEAK = 0.8;
 // あるが、細ストローク段は形状と往復被覆で検分するので、薄い芯も
 // 欠落と区別できるよう半分まで拾う。
 const THIN_STROKE_MIN_FOREGROUND_CONTRAST = MIN_FOREGROUND_CONTRAST / 2;
+// 無彩色の chroma は 0。片側だけ無彩色なら、薄まった同色ではなく
+// グレーと有彩色の置き換わりなので低コントラスト免除へ入れない。
+const THIN_STROKE_ACHROMATIC_CHROMA = 8;
 
 const hasReciprocalSkeletonProof = (evidence: SameTokenRasterEvidence): boolean => {
   const thinStroke = evidence.thinStroke;
@@ -3582,14 +3585,25 @@ const classifyThinStrokeRasterizationAtHalo = (
   // 「両側とも自分の軸へ乗る」と通ってしまう。中心線の色族が同じ軸に
   // 見えることを先に固定し、色置換は被覆差の証明へ入れない。ただし
   // 1px 未満の芯では最深画素が背景へ大きく寄り、色相そのものが薄い
-  // グレーへ潰れる。この低コントラスト域だけは色名を証拠にできないので、
-  // 後段の足跡・骨格の往復一致へ判定を委ねる。
+  // グレーへ潰れる。彩度の向きまで消えた低コントラスト域だけは色名を
+  // 証拠にできないので、後段の足跡・骨格の往復一致へ判定を委ねる。
   const foregroundContrast = Math.min(
     maxChannelDelta(designBackground, designForeground),
     maxChannelDelta(screenshotBackground, screenshotForeground),
   );
+  const designChroma = chromaMagnitude(designForeground);
+  const screenshotChroma = chromaMagnitude(screenshotForeground);
+  const achromaticToChromatic =
+    (designChroma < THIN_STROKE_ACHROMATIC_CHROMA &&
+      screenshotChroma >= THIN_STROKE_ACHROMATIC_CHROMA) ||
+    (screenshotChroma < THIN_STROKE_ACHROMATIC_CHROMA &&
+      designChroma >= THIN_STROKE_ACHROMATIC_CHROMA);
+  if (achromaticToChromatic) return undefined;
+  const hasReliableColorEvidence =
+    foregroundContrast >= MIN_FOREGROUND_CONTRAST ||
+    Math.min(designChroma, screenshotChroma) >= THIN_STROKE_ACHROMATIC_CHROMA;
   if (
-    foregroundContrast >= MIN_FOREGROUND_CONTRAST &&
+    hasReliableColorEvidence &&
     !colorsShareRasterAxis(designBackground, designForeground, screenshotForeground)
   ) {
     return undefined;
@@ -3706,14 +3720,11 @@ const classifyThinStrokeRasterizationAtHalo = (
   // 新規強インク率 0.33 と通常の緩和域へ入るため、この成分単位の検分が要る。
   // 有意な移動が証明できた窓は前段で既に弾くため、ここへ来るのは静止した
   // 欠落/追加だけである。移動自体をラスタライザ差として証明する契約ではない。
-  // 低コントラスト側では AA だけで芯色が背景へ潰れ、alpha plane の
-  // 連結成分そのものが実体の輪郭を表さない。成分支持率を硬い欠落証拠に
-  // 使うと、薄い線画アイコンの被覆差を中身の欠落と誤認する。明暗差が
-  // 読める領域では stem 欠落を捕えられるよう、高コントラスト側だけに限る。
-  if (
-    foregroundContrast >= MIN_FOREGROUND_CONTRAST &&
-    coverage.unsupportedComponentRatio >= THIN_STROKE_MAX_UNSUPPORTED_COMPONENT_RATIO
-  ) {
+  // 低コントラストでも、8画素以上へ連なる成分が相手側インクから 1.5px を
+  // 超えて孤立するなら被覆差ではなく要素の欠落/追加である。8画素未満の
+  // AA 断片は成分判定から外し、±1px の被覆ずれは支持ありと見るため、
+  // 薄い芯そのものの揺らぎではなく実体の無い成分だけを弾ける。
+  if (coverage.unsupportedComponentRatio >= THIN_STROKE_MAX_UNSUPPORTED_COMPONENT_RATIO) {
     return undefined;
   }
   return {
