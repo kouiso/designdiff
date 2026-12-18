@@ -21,13 +21,13 @@ const inputs = async () => ({
   ),
 });
 
-test("full fixture identities preserve all 33 controls and known RED labels", async () => {
+test("full fixture identities preserve all 33 controls after the reviewed RED graduation", async () => {
   const result = await loadGate1Fixtures(root);
   assert.equal(result.fixtures.length, 18);
   assert.equal(result.fixtures.flatMap((f) => f.expectation.variants).length, 33);
   assert.equal(
     result.fixtures.flatMap((f) => f.expectation.variants).filter((v) => v.knownRedIssue).length,
-    11,
+    0,
   );
 });
 
@@ -38,7 +38,7 @@ test("same-count duplicate or substituted variants are rejected even with refres
     const e = JSON.parse(target.bytes.toString("utf8"));
     if (mutation === "duplicate") e.variants[1] = e.variants[0];
     if (mutation === "label") e.variants[1].expectedVerdict = "pass";
-    if (mutation === "red") delete e.variants[0].knownRedIssue;
+    if (mutation === "red") e.variants[0].knownRedIssue = "designdiff#999";
     if (mutation === "path") e.variants[1].image = "../impl-drift-2px.png";
     if (mutation === "pair") e.pairId = entries[1].directory;
     target.bytes = Buffer.from(JSON.stringify(e));

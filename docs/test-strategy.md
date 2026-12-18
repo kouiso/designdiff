@@ -121,7 +121,7 @@ Before reporting "done", verify (mirrors `.github/workflows/ci.yml` step-for-ste
 
 ## 5. Coverage measurement
 
-**Current**: the `coverage` leg of the `ci.yml` node matrix runs `pnpm -r run test:coverage` with per-package thresholds (e.g. desktop electron layer: ≥80% lines / ≥85% branches / ≥90% functions — see `app/desktop/vitest.electron.config.ts`; lowering a threshold to pass is prohibited).
+**Current**: the `coverage` leg of the `ci.yml` node matrix runs `pnpm -r run test:coverage` with per-package thresholds (e.g. desktop electron layer: ≥80% lines / ≥85% branches / ≥90% functions — see `app/desktop/vitest.electron.config.ts`; lowering a threshold to pass is prohibited). In `@figdiff/mcp-server`, the golden fixture runner is excluded only from the instrumented coverage invocation because every fixture still runs uninstrumented in the required `test` leg; repeating the same real-image comparisons under v8 coverage multiplies their CPU cost several-fold without adding a distinct oracle.
 
 ## 6. Gap roadmap
 

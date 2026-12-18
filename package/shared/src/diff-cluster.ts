@@ -136,6 +136,10 @@ export interface GridClusterResult {
   regions: DiffRegion[];
   aborted: boolean;
   abortReason?: GridClusterAbortReason;
+  // 領域数が上限を超えた時に、計算済みの連結領域を上限まで残す。
+  // regions は従来契約どおり空にし、呼び出し側が粗い固定タイルへ
+  // 落とさず実領域を使えるようにする。
+  truncatedRegions?: DiffRegion[];
   wallMs: number;
   budgetMs?: number;
   hotCellRatio: number;
@@ -310,24 +314,44 @@ export function clusterDiffPixelsGridDetailed(
     }
 
     const components = labelConnectedHotCells(hotMask, gridWidth, gridHeight, clock);
+    const componentRegions = buildComponentRegions(components, grid, minRegionCells);
     if (options.maxRegions !== undefined && components.length > options.maxRegions) {
-      return finish([], {
-        aborted: true,
-        abortReason: "region-count-exceeded",
-        hotCellRatio,
-      });
-    }
-
-    const regions = components
-      .map((component) => buildRegionFromComponent({ component, grid }))
-      .filter((region) => region.cellCount >= minRegionCells)
-      .map((region, index) => ({
+      // 上限超過で全件を捨てると、独立した局所差分が多いだけの画面でも
+      // 位置情報が消える。利用者へ返す件数は上限へ絞り、採用順は差分の
+      // 多い順、同数なら座標順で決定的にする。
+      const selected = [...componentRegions]
+        .sort(
+          (a, b) =>
+            b.diffPixelCount - a.diffPixelCount ||
+            a.bounds.y - b.bounds.y ||
+            a.bounds.x - b.bounds.x,
+        )
+        .slice(0, options.maxRegions)
+        .sort((a, b) => a.bounds.y - b.bounds.y || a.bounds.x - b.bounds.x);
+      const truncatedRegions = selected.map((region, index) => ({
         id: index,
         bounds: region.bounds,
         diffPixelCount: region.diffPixelCount,
         nearbyNodeIds: [],
         nearbyNodeNames: [],
       }));
+      return {
+        ...finish([], {
+          aborted: true,
+          abortReason: "region-count-exceeded",
+          hotCellRatio,
+        }),
+        truncatedRegions,
+      };
+    }
+
+    const regions = componentRegions.map((region, index) => ({
+      id: index,
+      bounds: region.bounds,
+      diffPixelCount: region.diffPixelCount,
+      nearbyNodeIds: [],
+      nearbyNodeNames: [],
+    }));
 
     return finish(regions, { aborted: false, hotCellRatio });
   } catch (error) {
@@ -514,6 +538,16 @@ interface ComponentRegion {
   bounds: { x: number; y: number; width: number; height: number };
   diffPixelCount: number;
   cellCount: number;
+}
+
+function buildComponentRegions(
+  components: number[][],
+  grid: CellGrid,
+  minRegionCells: number,
+): ComponentRegion[] {
+  return components
+    .map((component) => buildRegionFromComponent({ component, grid }))
+    .filter((region) => region.cellCount >= minRegionCells);
 }
 
 function buildRegionFromComponent(args: { component: number[]; grid: CellGrid }): ComponentRegion {

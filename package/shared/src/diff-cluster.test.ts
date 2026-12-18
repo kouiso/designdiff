@@ -260,6 +260,64 @@ describe("clusterDiffPixelsGridDetailed telemetry", () => {
     expect(result.wallMs).toBeGreaterThanOrEqual(0);
   });
 
+  it("region cap を超えても、計算済みの密な領域を上限まで保持する", () => {
+    const pixels: { x: number; y: number }[] = [];
+    for (const originX of [0, 128, 256]) {
+      for (let y = 0; y < 16; y += 1) {
+        for (let x = originX; x < originX + 16; x += 1) {
+          pixels.push({ x, y });
+        }
+      }
+    }
+    const data = createDiffData(320, 64, pixels);
+
+    const result = clusterDiffPixelsGridDetailed(data, 320, 64, {
+      cellSize: 64,
+      maxRegions: 2,
+      maxHotCellRatio: 1,
+    });
+
+    expect(result.aborted).toBe(true);
+    expect(result.abortReason).toBe("region-count-exceeded");
+    // aborted 時の regions は従来契約どおり空に残し、上限へ切り詰めた
+    // 実領域だけを別経路へ残す。固定格子の粗いタイルへ落とすと、
+    // 独立した小さな差分まで大きな領域として報告してしまう。
+    expect(result.regions).toEqual([]);
+    expect(result.truncatedRegions).toHaveLength(2);
+    expect(result.truncatedRegions?.[0]?.bounds).toEqual({ x: 0, y: 0, width: 16, height: 16 });
+    expect(result.truncatedRegions?.[1]?.bounds).toEqual({ x: 128, y: 0, width: 16, height: 16 });
+  });
+
+  it("region cap は minRegionCells で間引く前の成分数で判定する", () => {
+    const pixels: { x: number; y: number }[] = [];
+    for (const [originX, widthPx] of [
+      [0, 16],
+      [128, 16],
+      [256, 80],
+    ] as const) {
+      for (let y = 0; y < 16; y += 1) {
+        for (let x = originX; x < originX + widthPx; x += 1) {
+          pixels.push({ x, y });
+        }
+      }
+    }
+    const data = createDiffData(384, 64, pixels);
+
+    const result = clusterDiffPixelsGridDetailed(data, 384, 64, {
+      cellSize: 64,
+      minRegionCells: 2,
+      maxRegions: 2,
+      maxHotCellRatio: 1,
+    });
+
+    // 1セル成分2つと2セル成分1つの計3成分なので、採用対象が1件へ
+    // 間引かれても従来どおり region-count-exceeded で中止する。
+    expect(result.abortReason).toBe("region-count-exceeded");
+    expect(result.regions).toEqual([]);
+    expect(result.truncatedRegions).toHaveLength(1);
+    expect(result.truncatedRegions?.[0]?.bounds).toEqual({ x: 256, y: 0, width: 80, height: 16 });
+  });
+
   it("hot cell ratio cap を超えたら hot-cell-ratio-exceeded を返す", () => {
     const data = createDiffData(
       128,

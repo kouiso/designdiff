@@ -166,6 +166,41 @@ describe("computeSsimForRegion", () => {
     expect(result).toBeCloseTo((differingPixelScore + 64) / 65, 10);
   });
 
+  it("対象領域にマスク画素が無ければ窓平均を変えない", () => {
+    // capture-shift の真空帯のような広い ignore mask は、対象領域の外にある
+    // だけで SSIM の端数窓平均を変えるべきではない。証明領域の構造値が
+    // 無関係な画面上端の欠損で下がると、写真リサンプル証明が届かない (designdiff#376)。
+    const width = 35;
+    const height = 8;
+    const imageA = createSolidImage(width, height, 0);
+    const imageB = createSolidImage(width, height, 0);
+    const ignoreMask = new Uint8Array(width * height);
+    ignoreMask[0] = 1;
+
+    for (let y = 0; y < height; y++) {
+      const offset = (y * width + (width - 1)) * 4;
+      imageB[offset] = 255;
+      imageB[offset + 1] = 255;
+      imageB[offset + 2] = 255;
+    }
+
+    const unmasked = computeSsimForRegion(imageA, imageB, width, height, {
+      x: 1,
+      y: 0,
+      w: width - 1,
+      h: height,
+    });
+    const masked = computeSsimForRegion(
+      imageA,
+      imageB,
+      width,
+      height,
+      { x: 1, y: 0, w: width - 1, h: height },
+      ignoreMask,
+    );
+    expect(masked).toBeCloseTo(unmasked, 10);
+  });
+
   it("マスク内の画素値を統計と分母から除外する", () => {
     const imageA = createSolidImage(16, 16, 32);
     const imageB = createSolidImage(16, 16, 32);

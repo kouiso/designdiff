@@ -4,10 +4,11 @@ import {
   classifyEdgeStraddle,
   classifyGlyphEdgeRasterization,
   classifyLocalDisplacement,
-  classifySameTokenRasterization,
+  classifySameTokenRasterizationDetailed,
   classifyTextReflow,
   classifyTextureResampling,
   compareFlatRegionColor,
+  blendAlphaAndResidual,
   computeBestLocalAlignment,
   computeHausdorff,
   classifyForegroundOccupancyGeometry,
@@ -17,18 +18,19 @@ import {
   deltaE2000,
   computeSsimForRegion,
   computeWholeImageStructure,
-  detectFontWeightSubstitution,
   effectiveRegionColor,
   effectiveRegionStructure,
   GLOBAL_SHIFT_CRITICAL_THRESHOLD_PX,
   GLOBAL_SHIFT_ISSUE_THRESHOLD_PX,
   resolveAlignment,
+  resolveRasterWindow,
+  shiftPixels,
   PERCEPTIBLE_DELTA_E,
   srgbToLab,
   UNIMPLEMENTED_LAYOUT_SCORE,
   unionArea,
   computeVerdict,
-  detectHighTextureRegion,
+  measureTextureGradientScore,
   type ContentOffset,
   type CropRegion,
   type DiffBoundingBox,
@@ -81,7 +83,9 @@ interface BuildDiffReportOptions {
   // 局所化の唯一の手がかりがこれになる。figmaRootNode 由来の子行が無い
   // ときだけ採点単位として使う (Issue #56)。diffPixelCount は上限超過時に
   // 疑わしい順で残すための重大度シグナル。
-  diffRegions?: (DiffBoundingBox & { diffPixelCount?: number })[];
+  // coarseOnly は grid/flood が諦めた時の粗い位置タイル。連結差分クラスタでは
+  // なく固定格子なので、グリフ・トークン・折り返しの証明窓としては使えない。
+  diffRegions?: (DiffBoundingBox & { diffPixelCount?: number; coarseOnly?: boolean })[];
   // pixelmatch が差分と判定した画素 (1 = 差分)。diffRegions と同じ座標系。
   // 残差マスクでクラスタの bbox 全体ではなく実際の差分画素だけを除くために
   // 使う。bbox ごと除くと、枠線だけの疎なクラスタが内側の広い色ずれまで
@@ -232,6 +236,14 @@ const buildSectionResidualColor = (
       if (residualMask[pixelIndex] === 1) continue;
       const offset = pixelIndex * 4;
       if (designPixels[offset + 3] === 0 && screenshotPixels[offset + 3] === 0) continue;
+      if (
+        designPixels[offset] === screenshotPixels[offset] &&
+        designPixels[offset + 1] === screenshotPixels[offset + 1] &&
+        designPixels[offset + 2] === screenshotPixels[offset + 2] &&
+        designPixels[offset + 3] === screenshotPixels[offset + 3]
+      ) {
+        continue;
+      }
       const [dr, dg, db] = compositePixelOverWhite(designPixels, offset);
       const [sr, sg, sb] = compositePixelOverWhite(screenshotPixels, offset);
       if (deltaE2000(srgbToLab(dr, dg, db), srgbToLab(sr, sg, sb)) >= PERCEPTIBLE_DELTA_E) {
@@ -311,9 +323,17 @@ const computeMaxWindowResidual = (
       const alphaDesign = designPixels[offset + 3];
       const alphaScreenshot = screenshotPixels[offset + 3];
       if (alphaDesign === 0 && alphaScreenshot === 0) continue;
-      const [dr, dg, db] = compositePixelOverWhite(designPixels, offset);
-      const [sr, sg, sb] = compositePixelOverWhite(screenshotPixels, offset);
-      const delta = deltaE2000(srgbToLab(dr, dg, db), srgbToLab(sr, sg, sb));
+      const identical =
+        designPixels[offset] === screenshotPixels[offset] &&
+        designPixels[offset + 1] === screenshotPixels[offset + 1] &&
+        designPixels[offset + 2] === screenshotPixels[offset + 2] &&
+        alphaDesign === alphaScreenshot;
+      let delta = 0;
+      if (!identical) {
+        const [dr, dg, db] = compositePixelOverWhite(designPixels, offset);
+        const [sr, sg, sb] = compositePixelOverWhite(screenshotPixels, offset);
+        delta = deltaE2000(srgbToLab(dr, dg, db), srgbToLab(sr, sg, sb));
+      }
       const firing = delta >= PERCEPTIBLE_DELTA_E ? 1 : 0;
       let bandBase = 0;
       for (const scale of RESIDUAL_BAND_SCALES) {
@@ -529,7 +549,13 @@ function buildIssues(
     const localDisplacement = regionScore.localDisplacement;
     const honorDisplacement =
       options.rasterizationTolerance === true && localDisplacement?.alignedTokenMatch === true;
-    if (flat && !regionScore.localAlignment?.residualFlatColorMatch && !honorDisplacement) {
+    if (
+      flat &&
+      !regionScore.sameTokenRasterization &&
+      !regionScore.rasterProofCoverage &&
+      !regionScore.localAlignment?.residualFlatColorMatch &&
+      !honorDisplacement
+    ) {
       issues.push({
         regionId: regionScore.regionId,
         bbox: regionScore.bbox,
@@ -812,7 +838,15 @@ function buildIssues(
     // 抑え、上で生成した色issueと不合格判定は維持する。
     const hasEdgeDisplacement =
       !localAlignment &&
-      !(honorSameToken && (sameToken || textReflow || edgeStraddle || localDisplacement)) &&
+      !(
+        honorSameToken &&
+        (sameToken ||
+          regionScore.rasterProofCoverage ||
+          textReflow ||
+          textureResampling ||
+          edgeStraddle ||
+          localDisplacement)
+      ) &&
       regionScore.shape > GEOMETRIC_SHAPE_EPSILON &&
       classifyForegroundOccupancyGeometry(
         options.designPixels,
@@ -1115,6 +1149,97 @@ interface RegionScoreBuild {
   frameResidualBand?: DiffBoundingBox;
 }
 
+const parseHexColor = (hex: string): [number, number, number] | undefined => {
+  const match = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!match) return undefined;
+  const value = Number.parseInt(match[1], 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+};
+
+const rgbDistanceSquared = (first: readonly number[], second: readonly number[]): number => {
+  const dr = first[0] - second[0];
+  const dg = first[1] - second[1];
+  const db = first[2] - second[2];
+  return dr * dr + dg * dg + db * db;
+};
+
+const colorOnProofAxis = (
+  color: readonly number[],
+  background: readonly number[],
+  foreground: readonly number[],
+): boolean => {
+  const projection = blendAlphaAndResidual(color, background, foreground);
+  return projection.residual <= 16 && projection.alpha >= -0.05 && projection.alpha <= 1.2;
+};
+
+// multi-token 証明は支配色族ごとの形状を検分するが、窓内の全色を検分する
+// わけではない。隣接クラスタへ広げるのは、その差分画素の両端が検分済み
+// 色族の bg→fg 軸へ全部載る場合だけに限る。第三者の色やトークン置換を
+// 証明済み扱いで残差から外さないための関門。
+const clusterUsesMultiTokenProofFamilies = (
+  cluster: RegionScore,
+  proof: NonNullable<RegionScore["sameTokenRasterization"]>,
+  designPixels: Uint8ClampedArray,
+  screenshotPixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  diffMask?: Uint8Array,
+): boolean => {
+  const families = proof.multiToken?.families;
+  const designBackground = parseHexColor(proof.backgroundHex);
+  const screenshotBackground = parseHexColor(proof.screenshotBackgroundHex ?? proof.backgroundHex);
+  if (
+    families === undefined ||
+    families.length === 0 ||
+    designBackground === undefined ||
+    screenshotBackground === undefined
+  ) {
+    return false;
+  }
+  const parsedFamilies = families
+    .map((family) => {
+      const design = parseHexColor(family.designHex);
+      const screenshot = parseHexColor(family.screenshotHex);
+      return design === undefined || screenshot === undefined ? undefined : { design, screenshot };
+    })
+    .filter(
+      (
+        family,
+      ): family is { design: [number, number, number]; screenshot: [number, number, number] } =>
+        family !== undefined,
+    );
+  if (parsedFamilies.length !== families.length) return false;
+  const startX = Math.max(0, Math.floor(cluster.bbox.x));
+  const startY = Math.max(0, Math.floor(cluster.bbox.y));
+  const endX = Math.min(width, Math.ceil(cluster.bbox.x + cluster.bbox.w));
+  const endY = Math.min(height, Math.ceil(cluster.bbox.y + cluster.bbox.h));
+  for (let y = startY; y < endY; y++) {
+    for (let x = startX; x < endX; x++) {
+      const index = y * width + x;
+      const designColor = [
+        designPixels[index * 4],
+        designPixels[index * 4 + 1],
+        designPixels[index * 4 + 2],
+      ];
+      const screenshotColor = [
+        screenshotPixels[index * 4],
+        screenshotPixels[index * 4 + 1],
+        screenshotPixels[index * 4 + 2],
+      ];
+      if (diffMask?.[index] !== 1 && rgbDistanceSquared(designColor, screenshotColor) <= 3) {
+        continue;
+      }
+      const explained = parsedFamilies.some(
+        (family) =>
+          colorOnProofAxis(designColor, designBackground, family.design) &&
+          colorOnProofAxis(screenshotColor, screenshotBackground, family.screenshot),
+      );
+      if (!explained) return false;
+    }
+  }
+  return true;
+};
+
 const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild => {
   const suppressEdgeStraddle = hasUnresolvedLayoutShift(options);
   const {
@@ -1134,7 +1259,7 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
 
   const getTextureScore = (bbox: DiffBoundingBox): number => {
     try {
-      return detectHighTextureRegion(screenshotPixels, width, height, bbox).textureScore;
+      return measureTextureGradientScore(screenshotPixels, width, height, bbox);
     } catch {
       return 0;
     }
@@ -1209,7 +1334,10 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
         bbox,
         ignoreMask,
       );
-      const sameToken = classifySameTokenRasterization(
+      // weight 置換は same-token / texture の狭い証明より先に検分する。
+      // 証明と置換検分は同じ窓走査へ乗るため、ここで二回分類すると
+      // セクション数だけ走査が倍になり coverage job を時間切れへ追い込む。
+      const rasterClassification = classifySameTokenRasterizationDetailed(
         designPixels,
         screenshotPixels,
         width,
@@ -1219,31 +1347,22 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
         ignoreMask,
         options.rasterizationTolerance === true,
       );
+      const fontWeightSubstitution =
+        options.rasterizationTolerance === true && rasterClassification.fontWeightSubstitution;
+      const sameToken = fontWeightSubstitution ? undefined : rasterClassification.evidence;
       // トークン証明が通らなかった領域だけテクスチャ証明を試す。
       // 同一トークン証明がある領域で二重分類すると診断が読みにくい。
-      const textureResampling = sameToken
-        ? undefined
-        : classifyTextureResampling(
-            designPixels,
-            screenshotPixels,
-            width,
-            height,
-            bbox,
-            ignoreMask,
-          );
-      const fontWeightSubstitution =
-        options.rasterizationTolerance === true &&
-        sameToken === undefined &&
-        textureResampling === undefined &&
-        detectFontWeightSubstitution(
-          designPixels,
-          screenshotPixels,
-          width,
-          height,
-          bbox,
-          shape,
-          ignoreMask,
-        );
+      const textureResampling =
+        sameToken || fontWeightSubstitution
+          ? undefined
+          : classifyTextureResampling(
+              designPixels,
+              screenshotPixels,
+              width,
+              height,
+              bbox,
+              ignoreMask,
+            );
 
       childRegions.push({
         regionId: section.child.id,
@@ -1300,6 +1419,7 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
   // 単位) の差分がクラスタ側の証明で説明済みかを測るために同じ分類を使う。
   // tolerance 未指定のセクション経路では従来どおり計算しない。
   const diffClusterRegions: RegionScore[] = [];
+  const coarseOnlyRegionIds = new Set<string>();
   if (shouldScoreDiffClusters(options, childRegions.length > 0)) {
     // pixelmatch のクラスタリング (clusterDiffPixels 系) が既に自前の連結画素数
     // 閾値でノイズを除いている。子ノード用の MIN_REGION_PIXEL_AREA (64px^2) を
@@ -1318,6 +1438,64 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
     const selectedClusterSet = new Set(selectedClusters);
     for (const cluster of scoreableClusters) {
       if (!selectedClusterSet.has(cluster)) {
+        // rasterization tolerance の比較では、上限から外れた小さなクラスタも
+        // 同一トークン証明の有無だけは検分する。証明済みの AA/被覆差まで
+        // 「未採点なので pass を保証できない」へ倒すと、許容を明示した比較で
+        // 正しい画面が永遠に inconclusive になる。証明できないクラスタは
+        // 従来どおり未採点として pass を止める (designdiff#376)。
+        const intersectsScoredChild = childRegions.some(
+          (region) =>
+            cluster.x < region.bbox.x + region.bbox.w &&
+            cluster.x + cluster.w > region.bbox.x &&
+            cluster.y < region.bbox.y + region.bbox.h &&
+            cluster.y + cluster.h > region.bbox.y,
+        );
+        // セクション内の未採点クラスタは、そのセクションの網羅判定が
+        // 「測れていない」と見るべき情報なので、ここで個別証明して消さない。
+        // ノード行の外に残った断片だけを証明する (designdiff#376)。
+        if (
+          options.rasterizationTolerance === true &&
+          !intersectsScoredChild &&
+          cluster.coarseOnly !== true
+        ) {
+          const shape = computeHausdorff(
+            designPixels,
+            screenshotPixels,
+            width,
+            height,
+            cluster,
+            ignoreMask,
+          );
+          const rasterClassification = classifySameTokenRasterizationDetailed(
+            designPixels,
+            screenshotPixels,
+            width,
+            height,
+            cluster,
+            shape,
+            ignoreMask,
+            true,
+          );
+          const fontWeightSubstitution = rasterClassification.fontWeightSubstitution;
+          const sameToken = fontWeightSubstitution ? undefined : rasterClassification.evidence;
+          if (sameToken !== undefined) continue;
+          // 行の進行量差で端のグリフ片だけが上限外へ残ると、単独の小窓では
+          // 同じ文字列の証拠が作れない。テキストブロック側の不変量まで確かめて、
+          // それでも説明できない断片だけを未採点として残す。
+          if (
+            !fontWeightSubstitution &&
+            classifyTextReflow(
+              designPixels,
+              screenshotPixels,
+              width,
+              height,
+              cluster,
+              ignoreMask,
+            ) !== undefined
+          ) {
+            continue;
+          }
+        }
         unscoredDiffClusters.push(cluster);
       }
     }
@@ -1354,42 +1532,45 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
         bbox,
         ignoreMask,
       );
-      const sameToken = classifySameTokenRasterization(
-        designPixels,
-        screenshotPixels,
-        width,
-        height,
-        bbox,
-        shape,
-        ignoreMask,
-        options.rasterizationTolerance === true,
-      );
-      const textureResampling = sameToken
-        ? undefined
-        : classifyTextureResampling(
+      // weight 置換は same-token / texture の狭い証明より先に検分する。
+      // 証明と置換検分は同じ窓走査へ乗るため、ここで二回分類すると
+      // セクション数だけ走査が倍になり coverage job を時間切れへ追い込む。
+      // 粗い位置タイルは差分の実縁があっても字形やトークンの境を表さない。
+      // そこへ詳細証明を掛けると、無関係な内容を含む大窓ほど走査だけが増える。
+      const coarseOnly = bbox.coarseOnly === true;
+      const rasterClassification = coarseOnly
+        ? { evidence: undefined, fontWeightSubstitution: false }
+        : classifySameTokenRasterizationDetailed(
             designPixels,
             screenshotPixels,
             width,
             height,
             bbox,
+            shape,
             ignoreMask,
+            options.rasterizationTolerance === true,
           );
       const fontWeightSubstitution =
-        options.rasterizationTolerance === true &&
-        sameToken === undefined &&
-        textureResampling === undefined &&
-        detectFontWeightSubstitution(
-          designPixels,
-          screenshotPixels,
-          width,
-          height,
-          bbox,
-          shape,
-          ignoreMask,
-        );
+        options.rasterizationTolerance === true && rasterClassification.fontWeightSubstitution;
+      const sameToken = fontWeightSubstitution ? undefined : rasterClassification.evidence;
+      const textureResampling =
+        coarseOnly || sameToken || fontWeightSubstitution
+          ? undefined
+          : classifyTextureResampling(
+              designPixels,
+              screenshotPixels,
+              width,
+              height,
+              bbox,
+              ignoreMask,
+            );
+      const regionId = `${DIFF_CLUSTER_REGION_ID_PREFIX}${bbox.x}-${bbox.y}-${bbox.w}-${bbox.h}`;
+      if (coarseOnly) coarseOnlyRegionIds.add(regionId);
       diffClusterRegions.push({
-        regionId: `${DIFF_CLUSTER_REGION_ID_PREFIX}${bbox.x}-${bbox.y}-${bbox.w}-${bbox.h}`,
-        bbox,
+        regionId,
+        // diffPixelCount/coarseOnly は採点と証明対象の切り分けだけに使う内部メタ。
+        // schema に無い key まで regionScores へ漏らすと、利用者が未定義の契約へ依存する。
+        bbox: { x: bbox.x, y: bbox.y, w: bbox.w, h: bbox.h },
         // 1px 枠線の色違いのような疎なクラスタは、bbox 内の未変化画素に
         // 平均系の採点 (color / structure) が薄まる (Issue #58)。採点値は
         // 変えず、薄まり具合を読む側が判断できるよう密度だけを残す。
@@ -1404,24 +1585,27 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
           bbox,
           ignoreMask,
         ),
-        glyphEdgeRasterization: buildGlyphEdgeRasterization(
-          designPixels,
-          screenshotPixels,
-          width,
-          height,
-          bbox,
-          ignoreMask,
-        ),
+        glyphEdgeRasterization: coarseOnly
+          ? undefined
+          : buildGlyphEdgeRasterization(
+              designPixels,
+              screenshotPixels,
+              width,
+              height,
+              bbox,
+              ignoreMask,
+            ),
         sameTokenRasterization: sameToken,
         fontWeightSubstitution: fontWeightSubstitution || undefined,
         textureResampling,
         edgeStraddle:
-          sameToken === undefined &&
-          textureResampling === undefined &&
-          !suppressEdgeStraddle &&
-          !fontWeightSubstitution
-            ? classifyEdgeStraddle(designPixels, screenshotPixels, width, height, bbox, ignoreMask)
-            : undefined,
+          coarseOnly ||
+          sameToken !== undefined ||
+          textureResampling !== undefined ||
+          suppressEdgeStraddle ||
+          fontWeightSubstitution
+            ? undefined
+            : classifyEdgeStraddle(designPixels, screenshotPixels, width, height, bbox, ignoreMask),
         shape,
         layout: UNIMPLEMENTED_LAYOUT_SCORE,
         textureScore: getTextureScore(bbox),
@@ -1436,6 +1620,8 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
   // 行をまたいで移動すると、cluster 単位ではグリフが欠落/追加した形に見えるが、
   // ブロック全体ではインク量・成分数・行数が保存される (designdiff#230)。
   // 証拠は常に付け、採点への反映は rasterization_tolerance 側で制御する。
+  // 粗い位置タイルは全面へ隙間なく並ぶため、近接結合へ入れると画面全体が
+  // 1つの偽テキストブロックになる。座標ヒントとしては残し、折り返し証明からは外す。
   applyTextReflowClassification(
     diffClusterRegions,
     designPixels,
@@ -1443,7 +1629,61 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
     width,
     height,
     ignoreMask,
+    coarseOnlyRegionIds,
   );
+
+  // strict/thin-stroke の same-token 証明は、halo まで広げた窓内の全差分を
+  // 共通背景と色軸で検分している。証明窓に完全に入る小さな隣接クラスタを
+  // 別物として critical へ戻すと、同じ画素を証明済みと未証明の両方に数える。
+  // multi-token は支配色族ごとに検分するため、その色族の軸へ載る差分だけへ
+  // 伝播する。全幅区切り線と孤立形状は窓内の全差分を見ないので伝播しない。
+  const strictProofClusters = diffClusterRegions.filter((cluster) => {
+    const proof = cluster.sameTokenRasterization;
+    return (
+      proof?.proofHalo !== undefined &&
+      proof.horizontalRule !== true &&
+      proof.shapeComponent === undefined &&
+      (proof.thinStroke !== undefined || proof.inkCoverageDelta <= proof.inkLimit)
+    );
+  });
+  for (const cluster of diffClusterRegions) {
+    if (cluster.sameTokenRasterization !== undefined) continue;
+    const source = strictProofClusters.find((candidate) => {
+      if (candidate.regionId === cluster.regionId) return false;
+      const proof = candidate.sameTokenRasterization;
+      const halo = proof?.proofHalo ?? 0;
+      const left = candidate.bbox.x - halo;
+      const top = candidate.bbox.y - halo;
+      const right = candidate.bbox.x + candidate.bbox.w + halo;
+      const bottom = candidate.bbox.y + candidate.bbox.h + halo;
+      if (
+        cluster.bbox.x < left ||
+        cluster.bbox.y < top ||
+        cluster.bbox.x + cluster.bbox.w > right ||
+        cluster.bbox.y + cluster.bbox.h > bottom
+      ) {
+        return false;
+      }
+      return (
+        proof?.multiToken === undefined ||
+        clusterUsesMultiTokenProofFamilies(
+          cluster,
+          proof,
+          designPixels,
+          screenshotPixels,
+          width,
+          height,
+          diffMask,
+        )
+      );
+    });
+    if (source) {
+      cluster.rasterProofCoverage = {
+        sourceRegionId: source.regionId,
+        proofHalo: source.sameTokenRasterization?.proofHalo ?? 0,
+      };
+    }
+  }
 
   // クラスタ外の残差は、セクション経路でもノード木の無い経路でも同じ物差し
   // (クラスタ bbox を除いた領域の平均 ΔE2000 が critical 閾値 2 以上か) で測る。
@@ -1466,7 +1706,33 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
   // 採点上限から外れたクラスタは残差マスクに入れない。一度も測っていない画素を
   // 「測定済み」として残差から除くと、未カバー部の実差分がどの行にも残差にも
   // 載らず PASS が出る。残差側に見せておけば、それが実差分なら残差が発火する。
-  const clusterBoxes = [...diffClusterRegions.map((cluster) => cluster.bbox), ...unscoredRawBoxes];
+  const clusterBoxes = [
+    ...diffClusterRegions.map((cluster) => {
+      const proof = cluster.sameTokenRasterization;
+      const proofHalo = proof?.proofHalo;
+      if (
+        proofHalo === undefined ||
+        proof?.multiToken !== undefined ||
+        proof?.horizontalRule === true ||
+        proof?.shapeComponent !== undefined
+      ) {
+        return cluster.bbox;
+      }
+      // strict/thin-stroke 証明は cluster 周囲の窓まで共通背景・同一軸を検分している。
+      // その画素を cluster 外残差へ再計上すると、許容した被覆差の片側だけが
+      // 広い色ずれに見えて二重に失格する。multi-token・水平線・孤立形状は
+      // 窓内の全画素を検分しないので、証明対象のクラスタだけを残差から外す。
+      const proofWindow = resolveRasterWindow(width, height, cluster.bbox, proofHalo);
+      if (proofWindow === undefined) return cluster.bbox;
+      return {
+        x: proofWindow.left,
+        y: proofWindow.top,
+        w: proofWindow.right - proofWindow.left,
+        h: proofWindow.bottom - proofWindow.top,
+      };
+    }),
+    ...unscoredRawBoxes,
+  ];
   const residualMask = buildResidualMask(
     width,
     height,
@@ -1475,6 +1741,45 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
     diffMask,
     options.residualExcludeBoxes,
   );
+  // 1px 未満の平行移動は translation_offset 側で fail にしない。残差も
+  // 同じ位置へ重ねて測らないと、許容したずれの縁差が residual_color_drift
+  // として二重に FAIL を作る。色置換や欠落は重ねても色が違うので残る。
+  // ただし buildRegionScores へ渡る designPixels は、alignmentApplied=true の回では
+  // 既に alignedDesignPixels へ入れ替わっている。ここで再度 shift すると逆方向へ
+  // 二重にずれ、同一内容の 1px drift まで fail へ戻る。
+  let residualDesignPixels = designPixels;
+  const residualTranslation = options.resolvedAlignment?.alignment.translation;
+  if (
+    options.rasterizationTolerance === true &&
+    options.resolvedAlignment?.alignment.applied !== true &&
+    residualTranslation !== undefined &&
+    (options.resolvedAlignment?.alignment.confidence ?? 0) >= 0.8 &&
+    Math.hypot(residualTranslation.x, residualTranslation.y) > 0 &&
+    Math.hypot(residualTranslation.x, residualTranslation.y) < 2
+  ) {
+    residualDesignPixels = shiftPixels(
+      designPixels,
+      width,
+      height,
+      residualTranslation.x,
+      residualTranslation.y,
+    );
+    // shiftPixels が空けた端の帯は比較不能なので残差の母数に入れない。
+    if (residualTranslation.x > 0) {
+      for (let y = 0; y < height; y += 1) {
+        residualMask.fill(1, y * width, y * width + residualTranslation.x);
+      }
+    } else if (residualTranslation.x < 0) {
+      for (let y = 0; y < height; y += 1) {
+        residualMask.fill(1, y * width + width + residualTranslation.x, (y + 1) * width);
+      }
+    }
+    if (residualTranslation.y > 0) {
+      residualMask.fill(1, 0, residualTranslation.y * width);
+    } else if (residualTranslation.y < 0) {
+      residualMask.fill(1, (height + residualTranslation.y) * width, height * width);
+    }
+  }
 
   const wholeFrameBbox = toWholeFrameRegion(width, height);
   // letterbox 余白を含めると SSIM / 色差が不当に悪化するため、content rect 内で評価する。
@@ -1495,7 +1800,7 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
   // でも同じ値に出るため、窓の増加で見逃しは増えない (8 分割行帯がフレーム
   // の分割なので、窓の最大値はフレーム平均以上になる)。
   let frameResidual = computeMaxWindowResidual(
-    designPixels,
+    residualDesignPixels,
     screenshotPixels,
     width,
     height,
@@ -1523,7 +1828,7 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
         continue;
       }
       const residualColor = buildSectionResidualColor(
-        designPixels,
+        residualDesignPixels,
         screenshotPixels,
         width,
         height,
@@ -1563,7 +1868,7 @@ const buildRegionScores = (options: BuildDiffReportOptions): RegionScoreBuild =>
         }
       }
       frameResidual = computeMaxWindowResidual(
-        designPixels,
+        residualDesignPixels,
         screenshotPixels,
         width,
         height,
@@ -1674,13 +1979,71 @@ const applyTextReflowClassification = (
   width: number,
   height: number,
   ignoreMask?: Uint8Array,
+  coarseOnlyRegionIds: ReadonlySet<string> = new Set(),
 ): void => {
-  const candidates = regions
+  const allCandidates = regions
     .filter(
       (region) =>
-        region.sameTokenRasterization === undefined && region.fontWeightSubstitution !== true,
+        region.sameTokenRasterization === undefined &&
+        region.fontWeightSubstitution !== true &&
+        !coarseOnlyRegionIds.has(region.regionId),
     )
     .sort((a, b) => a.bbox.y - b.bbox.y || a.bbox.x - b.bbox.x);
+
+  // キャレットは行内グリフ片とは別に、細い縦棒同士だけを先に対応付ける。
+  // 行全体の union で色を見ると入力枠の横線まで dominant になり、左右の
+  // キャレット位置を特定できない。
+  const caretMembers = new Set<RegionScore>();
+  const caretLike = allCandidates.filter((region) => region.bbox.w <= 3 && region.bbox.h >= 8);
+  const caretGroups: RegionScore[][] = [];
+  for (const region of caretLike) {
+    const current = caretGroups.at(-1);
+    const previous = current?.at(-1);
+    const joins =
+      current !== undefined &&
+      previous !== undefined &&
+      intervalsOverlap(
+        region.bbox.y,
+        region.bbox.y + region.bbox.h,
+        previous.bbox.y,
+        previous.bbox.y + previous.bbox.h,
+      ) &&
+      region.bbox.x - (previous.bbox.x + previous.bbox.w) <= REFLOW_MERGE_HORIZONTAL_GAP;
+    if (joins && current !== undefined) {
+      current.push(region);
+    } else {
+      caretGroups.push([region]);
+    }
+  }
+  for (const group of caretGroups) {
+    if (group.length < 2) continue;
+    const union = {
+      x: Math.min(...group.map((region) => region.bbox.x)),
+      y: Math.min(...group.map((region) => region.bbox.y)),
+      w:
+        Math.max(...group.map((region) => region.bbox.x + region.bbox.w)) -
+        Math.min(...group.map((region) => region.bbox.x)),
+      h:
+        Math.max(...group.map((region) => region.bbox.y + region.bbox.h)) -
+        Math.min(...group.map((region) => region.bbox.y)),
+    };
+    const evidence = classifyTextReflow(
+      designPixels,
+      screenshotPixels,
+      width,
+      height,
+      union,
+      ignoreMask,
+    );
+    if (!evidence) continue;
+    const memberIds = group.map((region) => region.regionId);
+    for (const region of group) {
+      region.textReflow = { ...evidence, memberRegionIds: memberIds };
+      caretMembers.add(region);
+    }
+  }
+
+  const candidates = allCandidates.filter((region) => !caretMembers.has(region));
   const groups: RegionScore[][] = [];
   let groupBottom = -1;
   let groupRight = -1;
@@ -1697,7 +2060,8 @@ const applyTextReflowClassification = (
       ((top - groupBottom <= REFLOW_MERGE_VERTICAL_GAP &&
         intervalsOverlap(left, right, groupLeft, groupRight)) ||
         (intervalsOverlap(top, bottom, groupTop, groupBottom) &&
-          left - groupRight <= REFLOW_MERGE_HORIZONTAL_GAP));
+          Math.max(0, Math.max(left, groupLeft) - Math.min(right, groupRight)) <=
+            REFLOW_MERGE_HORIZONTAL_GAP));
     if (!joins || current === undefined) {
       groups.push([region]);
       groupTop = top;
@@ -1731,10 +2095,28 @@ const applyTextReflowClassification = (
       union,
       ignoreMask,
     );
-    if (!evidence) continue;
-    const memberIds = group.map((region) => region.regionId);
+    if (evidence) {
+      const memberIds = group.map((region) => region.regionId);
+      for (const region of group) {
+        region.textReflow = { ...evidence, memberRegionIds: memberIds };
+      }
+      continue;
+    }
+    // グループ全体ではアイコンや区切り線が混ざってインク保存の拘束を
+    // 通らないことがある。個々のクラスタでも周囲 halo を含めた窓で
+    // インク量・行数・成分数が保存されるなら、その窓は独立に検分済みなので、
+    // グループ全体が成立しないことだけを理由に差し戻さない。
     for (const region of group) {
-      region.textReflow = { ...evidence, memberRegionIds: memberIds };
+      const localEvidence = classifyTextReflow(
+        designPixels,
+        screenshotPixels,
+        width,
+        height,
+        region.bbox,
+        ignoreMask,
+      );
+      if (!localEvidence) continue;
+      region.textReflow = { ...localEvidence, memberRegionIds: [region.regionId] };
     }
   }
 };
@@ -1963,14 +2345,15 @@ export function buildDiffReport(options: BuildDiffReportOptions): DiffReport {
   }
 
   // 位置合わせを適用できても、ページ全体のスクロールや配置ずれを
-  // 撮影由来の補正として隠してはならない。2px以上はcriticalへ上げ、
+  // 撮影由来の補正として隠してはならない。補正自体は残差改善が足りず
+  // 見送られても、高確度の大移動は実配置差として残す。2px以上はcriticalへ上げ、
   // 2px未満は可視の非ブロッキング記録にする。capture_deviceの検証済み
   // presetと完全一致する下方向だけは実装差分として扱わない。
   const shiftMagnitude = Math.sqrt(dx * dx + dy * dy);
   const isVerifiedSystemUiShift =
     dx === 0 && verifiedSystemUiTopInset !== undefined && dy === verifiedSystemUiTopInset;
   if (
-    alignmentApplied &&
+    (alignmentApplied || alignment.confidence >= 0.8) &&
     shiftMagnitude >= GLOBAL_SHIFT_ISSUE_THRESHOLD_PX &&
     !isVerifiedSystemUiShift
   ) {

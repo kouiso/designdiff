@@ -1451,7 +1451,7 @@ describe("compareImages", () => {
         }),
       ]),
     );
-    // 1501×1200×4 ≈ 7.2 MB buffer + pixel loop is slow on CI runners; 15 s avoids flaky timeout.
+    // 1501×1200×4 ≈ 7.2 MB buffer + pixel loop is slow on CI runners; 60 s avoids flaky timeout.
   }, 60000);
 
   it("quick tile fallback はリージョン数を上限で打ち切り、決定的な順序で返すこと", async () => {
@@ -1520,7 +1520,24 @@ describe("compareImages", () => {
       height: 192,
     });
     expect(result.diffRegions.at(-1)?.id).toBe(result.diffRegions.length - 1);
-    // 1600×1200×4 ≈ 7.7 MB buffer + pixel loop is slow on CI runners; 15 s avoids flaky timeout.
+    // 粗い位置タイルは連結した差分クラスタではない。全面へ隙間なく並ぶ固定格子を
+    // 字形・トークン・折り返しの証明窓に使うと、無関係な領域を結合した偽の証拠になる。
+    expect(
+      result.diffReport?.regionScores.every(
+        (region) =>
+          region.sameTokenRasterization === undefined &&
+          region.glyphEdgeRasterization === undefined &&
+          region.textReflow === undefined,
+      ),
+    ).toBe(true);
+    expect(
+      result.diffReport?.regionScores.every(
+        (region) =>
+          Object.keys(region.bbox).length === 4 &&
+          Object.keys(region.bbox).every((key) => ["x", "y", "w", "h"].includes(key)),
+      ),
+    ).toBe(true);
+    // 1600×1200×4 ≈ 7.7 MB buffer + pixel loop is slow on CI runners; 60 s avoids flaky timeout.
   }, 60000);
   it("大きな anchor 探索でも stride 後の精密化で正しい offset を返すこと", async () => {
     const { detectBestAnchorOffset } = await import("./image-compare-service.js");

@@ -3,8 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   classifyGlyphEdgeRasterization,
   classifySameTokenRasterization,
+  classifyShapeComponentRasterization,
+  colorsShareRasterAxis,
   estimateContentOffset,
   foregroundExtreme,
+  inkCoverage,
+  isOnAxisBlend,
   resolveMatchingBackground,
 } from "./glyph-edge-raster.js";
 
@@ -93,6 +97,7 @@ const classifySameToken = (
   design: Uint8ClampedArray,
   screenshot: Uint8ClampedArray,
   topologyShape = 0.1,
+  allowThinStroke = false,
 ) =>
   classifySameTokenRasterization(
     design,
@@ -101,6 +106,8 @@ const classifySameToken = (
     HEIGHT,
     { x: 1, y: 1, w: 7, h: 7 },
     topologyShape,
+    undefined,
+    allowThinStroke,
   );
 
 describe("classifySameTokenRasterization", () => {
@@ -124,6 +131,67 @@ describe("classifySameTokenRasterization", () => {
     const blank = new Uint8ClampedArray(WIDTH * HEIGHT * 4).fill(255);
     for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel++) blank[pixel * 4 + 3] = 255;
     expect(classifySameToken(makeGlyph(96), blank, 0.4)).toBeUndefined();
+  });
+
+  it("背景が知覚閾値未満でずれても、同じ細ストロークの被覆差は分類する", () => {
+    // 半透明の入力欄や色管理の丸めでは、同じ背景トークンが片側だけ
+    // 数ch 薄く出る。白→#FBFDFC は ΔE2000 約1.33 で、残差計測でも
+    // critical にならないずれなので、細ストローク証明だけを止めない (designdiff#376)。
+    const design = makeGlyph(96);
+    const screenshot = makeGlyph(144);
+    for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel++) {
+      const offset = pixel * 4;
+      if (
+        screenshot[offset] === 255 &&
+        screenshot[offset + 1] === 255 &&
+        screenshot[offset + 2] === 255
+      ) {
+        screenshot[offset] = 251;
+        screenshot[offset + 1] = 253;
+        screenshot[offset + 2] = 252;
+      }
+    }
+    expect(classifySameToken(design, screenshot, 0.1, true)).toMatchObject({
+      classification: "same-token-rasterization",
+    });
+  });
+
+  it("知覚差のある背景色へ独立正規化で逃げる細ストローク証明はしない", () => {
+    // 片側正規化は丸め誤差を吸収するための物で、背景トークンの置換を
+    // グリフ差として消す逃げ道ではない。白→#E6F0EB は ΔE2000 が2を大きく
+    // 越えるので、同じストロークでも別背景の実害として残す。
+    const design = makeGlyph(96);
+    const screenshot = makeGlyph(144);
+    for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel++) {
+      const offset = pixel * 4;
+      if (
+        screenshot[offset] === 255 &&
+        screenshot[offset + 1] === 255 &&
+        screenshot[offset + 2] === 255
+      ) {
+        screenshot[offset] = 230;
+        screenshot[offset + 1] = 240;
+        screenshot[offset + 2] = 235;
+      }
+    }
+    expect(classifySameToken(design, screenshot, 0.1, true)).toBeUndefined();
+  });
+
+  it("静止した別色の文脈が混ざっても、変化した細ストロークが同一軸なら分類する", () => {
+    // 実画面のテキスト片の周囲にはアイコンや装飾など別トークンが残る。
+    // それらが両側で一致している限り差分ではないので、同一トークン証明の
+    // 対象外にしないと、証明窓を広げるほど無関係な色で誤 FAIL になる (designdiff#376)。
+    const design = makeGlyph(96);
+    const screenshot = makeGlyph(144);
+    for (const pixels of [design, screenshot]) {
+      const colored = (1 * WIDTH + 1) * 4;
+      pixels[colored] = 30;
+      pixels[colored + 1] = 180;
+      pixels[colored + 2] = 90;
+    }
+    expect(classifySameToken(design, screenshot)).toMatchObject({
+      classification: "same-token-rasterization",
+    });
   });
 
   it("色相の違う画素が混ざった領域を扱わない", () => {
@@ -335,6 +403,61 @@ describe("classifySameTokenRasterization", () => {
   });
 });
 
+describe("colorsShareRasterAxis", () => {
+  it("同じ背景を挟んだ明暗反転は同一の被覆軸として扱わない", () => {
+    // bg=128 に対して 32 と 224 はどちらも一直線上だが、進む向きが逆である。
+    // 残差だけ見ると反転トークンまで被覆差と誤認する (designdiff#376)。
+    expect(colorsShareRasterAxis([128, 128, 128], [32, 32, 32], [224, 224, 224])).toBe(false);
+  });
+});
+
+describe("shifted sampling と ignoreMask", () => {
+  const shiftedMaskedFixture = (maskedColor: readonly number[] = [0, 0, 0]) => {
+    const width = 8;
+    const pixels = new Uint8ClampedArray(width * 4).fill(255);
+    for (let pixel = 0; pixel < width; pixel++) pixels[pixel * 4 + 3] = 255;
+    for (let channel = 0; channel < 3; channel++) {
+      pixels[(0 * width + 3) * 4 + channel] = maskedColor[channel];
+    }
+    const ignoreMask = new Uint8Array(width);
+    ignoreMask[3] = 1;
+    return { pixels, width, ignoreMask };
+  };
+
+  it("オフセット参照先が ignoreMask なら軸検分へ混ぜない", () => {
+    // マスクした画素を 1px ずらして読むと、除外したはずの別トークンが
+    // foreground 推定や軸検査へ漏れる。ずれ後の参照先も除外しないと、
+    // マスクの意味が移動量だけずれてしまう (designdiff#376)。
+    const { pixels, width, ignoreMask } = shiftedMaskedFixture([255, 0, 0]);
+    expect(
+      isOnAxisBlend(
+        pixels,
+        width,
+        { left: 2, top: 0, right: 5, bottom: 1 },
+        [255, 255, 255],
+        [0, 0, 0],
+        ignoreMask,
+        { dx: 1, dy: 0 },
+      ),
+    ).toBe(true);
+  });
+
+  it("オフセット参照先が ignoreMask ならインク量へ数えない", () => {
+    const { pixels, width, ignoreMask } = shiftedMaskedFixture();
+    expect(
+      inkCoverage(
+        pixels,
+        width,
+        { left: 2, top: 0, right: 5, bottom: 1 },
+        [255, 255, 255],
+        [0, 0, 0],
+        ignoreMask,
+        { dx: 1, dy: 0 },
+      ),
+    ).toBe(0);
+  });
+});
+
 describe("classifySameTokenRasterization 細ストローク緩和段 (designdiff#243)", () => {
   const THIN = 40;
   const THIN_BBOX = { x: 8, y: 8, w: 22, h: 21 };
@@ -470,6 +593,45 @@ describe("classifySameTokenRasterization 細ストローク緩和段 (designdiff
     ).toBeUndefined();
   });
 
+  it("近接した3本のうち1本だけが欠けた差は緩和段でも弾く", () => {
+    // 足跡の総量は残った2本が支配し、集計比だけでは欠落を薄められる。
+    // 中心線の対応が無い stem を欠落として残す対照 (designdiff#376)。
+    const design = thinStems([10, 14, 19], 51);
+    const screenshot = thinStems([10, 14], 120);
+    expect(
+      classifySameTokenRasterization(
+        design,
+        screenshot,
+        THIN,
+        THIN,
+        THIN_BBOX,
+        0.45,
+        undefined,
+        true,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("低コントラストでも中心線の無い stem 欠落を被覆差へ通さない", () => {
+    // AA で芯色が薄いと連結成分の輪郭は不安定だが、3本→2本の欠落は
+    // 足跡比 1.5・新規強インク率 0.33 と集計の緩和域へ入る。低コントラストを
+    // 理由に成分支持の検分を外すと、本物の要素欠落をラスタライザ差と誤認する。
+    const design = thinStems([10, 14, 19], 200);
+    const screenshot = thinStems([10, 14], 200);
+    expect(
+      classifySameTokenRasterization(
+        design,
+        screenshot,
+        THIN,
+        THIN,
+        THIN_BBOX,
+        0.45,
+        undefined,
+        true,
+      ),
+    ).toBeUndefined();
+  });
+
   it("トポロジが壊れた差 (グリフ欠落) は緩和段でも弾く", () => {
     // 欠落側の強インク消失が足跡比・新規強インク率の両閾値を超える量の
     // 差は、被覆差ではなく要素の欠落として弾く。
@@ -483,6 +645,248 @@ describe("classifySameTokenRasterization 細ストローク緩和段 (designdiff
         THIN,
         THIN_BBOX,
         0.45,
+        undefined,
+        true,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("孤立成分証明では成分の移動量を contentOffset へ出す", () => {
+    // 孤立形状の証明は静対応の相関探索を通らない。それでも利用者が
+    // 位置ずれを詰められるよう、shapeComponent が内部で確定した移動量を
+    // 共通の position diagnostic へ載せる (designdiff#376)。
+    const size = 64;
+    const make = (x0: number, color: readonly number[]): Uint8ClampedArray => {
+      const pixels = new Uint8ClampedArray(size * size * 4);
+      for (let pixel = 0; pixel < size * size; pixel++) {
+        const offset = pixel * 4;
+        pixels[offset] = 255;
+        pixels[offset + 1] = 255;
+        pixels[offset + 2] = 255;
+        pixels[offset + 3] = 255;
+      }
+      for (let y = 20; y < 32; y++) {
+        for (let x = x0; x < x0 + 12; x++) {
+          const dx = x - (x0 + 5.5);
+          const dy = y - 25.5;
+          if (dx * dx + dy * dy > 30) continue;
+          const offset = (y * size + x) * 4;
+          pixels[offset] = color[0];
+          pixels[offset + 1] = color[1];
+          pixels[offset + 2] = color[2];
+        }
+      }
+      return pixels;
+    };
+    const evidence = classifySameTokenRasterization(
+      make(16, [120, 120, 120]),
+      make(20, [25, 180, 95]),
+      size,
+      size,
+      { x: 16, y: 20, w: 24, h: 16 },
+      0.6,
+      undefined,
+      true,
+    );
+    expect(evidence?.shapeComponent?.dx).toBe(4);
+    expect(evidence?.contentOffset?.dx).toBe(4);
+    expect(evidence?.contentOffset?.peak).toBeGreaterThanOrEqual(0.8);
+  });
+
+  it("無彩色のまま 8px 動いた孤立成分は色相なしを recolor と誤認せず証明する", () => {
+    // グレー文字は chroma ベクトルが 0 になり、色差 cosine が意味を持たない。
+    // 0 同士の cosine 0 を色置換と読むと、フォント進行量で動いた本文まで
+    // recolored shift cap で弾いてしまう (designdiff#376)。
+    const size = 64;
+    const make = (x0: number, color: readonly number[]): Uint8ClampedArray => {
+      const pixels = canvas(size, [255, 255, 255]);
+      for (let y = 20; y < 36; y++) {
+        for (let x = x0; x < x0 + 12; x++) {
+          const inside = (x - (x0 + 5.5)) ** 2 + (y - 27.5) ** 2 <= 42;
+          if (inside) paint(pixels, size, x, y, color);
+        }
+      }
+      return pixels;
+    };
+    const evidence = classifyShapeComponentRasterization(
+      make(16, [120, 120, 120]),
+      make(24, [120, 120, 120]),
+      size,
+      size,
+      { x: 16, y: 20, w: 24, h: 16 },
+    );
+    expect(evidence?.shapeComponent?.dx).toBe(8);
+    expect(evidence?.shapeComponent?.recolored).toBe(false);
+  });
+
+  it("移動した細線だけが一致しても無関係な背景差が支配する広い領域は証明しない", () => {
+    // 形状証明は成分の対応を見るもので、領域内の全差分を説明する証明ではない。
+    // 小さい線が同じでも、周囲の帯状背景差まで同じ proof で消えると
+    // 実害を見逃す (designdiff#376)。
+    const size = 200;
+    const design = canvas(size, [255, 255, 255]);
+    const screenshot = Uint8ClampedArray.from(design);
+    for (let y = 40; y < 95; y++) {
+      if (y >= 44 && y < 59) continue;
+      for (let x = 0; x < size; x++) paint(screenshot, size, x, y, [240, 240, 240]);
+    }
+    for (let x = 10; x < 110; x++) paint(design, size, x, 50, [51, 51, 51]);
+    for (let x = 10; x < 110; x++) paint(screenshot, size, x, 52, [51, 51, 51]);
+
+    expect(
+      classifyShapeComponentRasterization(design, screenshot, size, size, {
+        x: 0,
+        y: 40,
+        w: size,
+        h: 55,
+      }),
+    ).toBeUndefined();
+  });
+
+  it("複数グリフが同じ水平移動を共有する行は成分列の一致で証明する", () => {
+    // フォント進行量差では、個々の差分片は孤立していなくても、行内の
+    // 複数グリフが同じ dx/dy と形を保つ。単一孤立成分だけを見ると
+    // 片側でクリップされた行末を落とす (designdiff#376)。
+    const width = 120;
+    const height = 40;
+    const make = (xOffset: number): Uint8ClampedArray => {
+      const pixels = new Uint8ClampedArray(width * height * 4);
+      for (let pixel = 0; pixel < width * height; pixel++) {
+        const offset = pixel * 4;
+        pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 255;
+        pixels[offset + 3] = 255;
+      }
+      for (const [x0, glyphWidth, glyphHeight] of [
+        [20, 5, 8],
+        [40, 4, 10],
+        [60, 6, 7],
+      ] as const) {
+        for (let y = 12; y < 12 + glyphHeight; y++) {
+          for (let x = x0 + xOffset; x < x0 + xOffset + glyphWidth; x++) {
+            const offset = (y * width + x) * 4;
+            pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 110;
+          }
+        }
+      }
+      return pixels;
+    };
+    const evidence = classifyShapeComponentRasterization(make(0), make(26), width, height, {
+      x: 20,
+      y: 12,
+      w: 70,
+      h: 12,
+    });
+    expect(evidence?.shapeComponent?.dx).toBe(26);
+    expect(evidence?.shapeComponent?.matchedComponentCount).toBe(3);
+  });
+
+  it("上限ちょうど 32px 幅の成分も共有移動の証明対象へ入れる", () => {
+    // shape 成分の right/bottom は半開区間なので、幅は right-left。
+    // inclusive と読み違えると上限 32px の成分を 33px と誤計して捨て、
+    // 太字化していない幅いっぱいのグリフ移動を証明できない (designdiff#376)。
+    const width = 150;
+    const height = 40;
+    const make = (xOffset: number): Uint8ClampedArray => {
+      const pixels = new Uint8ClampedArray(width * height * 4);
+      for (let pixel = 0; pixel < width * height; pixel++) {
+        const offset = pixel * 4;
+        pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 255;
+        pixels[offset + 3] = 255;
+      }
+      for (const x0 of [4, 44, 84]) {
+        for (let y = 12; y < 18; y++) {
+          for (let x = x0 + xOffset; x < x0 + xOffset + 32; x++) {
+            const offset = (y * width + x) * 4;
+            pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 110;
+          }
+        }
+      }
+      return pixels;
+    };
+    const evidence = classifyShapeComponentRasterization(make(0), make(8), width, height, {
+      x: 4,
+      y: 12,
+      w: 120,
+      h: 6,
+    });
+    expect(evidence?.shapeComponent?.dx).toBe(8);
+    expect(evidence?.shapeComponent?.matchedComponentCount).toBe(3);
+  });
+
+  it("色が変わった孤立成分を大きく動かした配置差は raster 差として扱わない", () => {
+    // フォント進行量に連れる 1-3px の描画位置差と、利用者が意図して
+    // 動かした 8px 級の配置差は分ける必要がある。色まで変わった孤立
+    // アイコンを大移動のまま形状一致だけで通すと、本物のレイアウト差を
+    // 隠してしまう (designdiff#376)。
+    const size = 64;
+    const make = (x0: number, color: readonly number[]): Uint8ClampedArray => {
+      const pixels = new Uint8ClampedArray(size * size * 4);
+      for (let pixel = 0; pixel < size * size; pixel++) {
+        const offset = pixel * 4;
+        pixels[offset] = 255;
+        pixels[offset + 1] = 255;
+        pixels[offset + 2] = 255;
+        pixels[offset + 3] = 255;
+      }
+      for (let y = 20; y < 32; y++) {
+        for (let x = x0; x < x0 + 12; x++) {
+          const dx = x - (x0 + 5.5);
+          const dy = y - 25.5;
+          if (dx * dx + dy * dy > 30) continue;
+          const offset = (y * size + x) * 4;
+          pixels[offset] = color[0];
+          pixels[offset + 1] = color[1];
+          pixels[offset + 2] = color[2];
+        }
+      }
+      return pixels;
+    };
+    expect(
+      classifySameTokenRasterization(
+        make(16, [120, 120, 120]),
+        make(24, [25, 180, 95]),
+        size,
+        size,
+        { x: 16, y: 20, w: 20, h: 12 },
+        0,
+        undefined,
+        true,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("大きなベタ面の色相置換は形状が同じでも孤立成分の raster 差として扱わない", () => {
+    // 小さい線画アイコンでは core が残らず、被覆差で支配色そのものが
+    // 変わって見えることがある。一方、20px 級のベタ面は core 色を直接
+    // 読めるため、同じ形でも灰→緑の置換を raster 差へ逃がす根拠が無い。
+    const size = 48;
+    const make = (color: readonly number[]): Uint8ClampedArray => {
+      const pixels = new Uint8ClampedArray(size * size * 4);
+      for (let pixel = 0; pixel < size * size; pixel++) {
+        const offset = pixel * 4;
+        pixels[offset] = 255;
+        pixels[offset + 1] = 255;
+        pixels[offset + 2] = 255;
+        pixels[offset + 3] = 255;
+      }
+      for (let y = 14; y < 34; y++) {
+        for (let x = 14; x < 34; x++) {
+          const offset = (y * size + x) * 4;
+          pixels[offset] = color[0];
+          pixels[offset + 1] = color[1];
+          pixels[offset + 2] = color[2];
+        }
+      }
+      return pixels;
+    };
+    expect(
+      classifySameTokenRasterization(
+        make([220, 220, 220]),
+        make([25, 180, 95]),
+        size,
+        size,
+        { x: 14, y: 14, w: 20, h: 20 },
+        0,
         undefined,
         true,
       ),
@@ -553,15 +957,17 @@ describe("resolveMatchingBackground", () => {
 
   it("同トークン勾配の補間差 (±3ch) は一致扱いにする", () => {
     // white->#EFF8F2 系のグラデーションは実装側が勾配スパンを動的に変える
-    // ため、同じトークンでも支配色が±3-4chずれる。実トークン差はΔ5以上。
+    // ため、同じトークンでも支配色が±3-4chずれる。実害になるかは画素値差ではなく知覚差で見る。
     const design = canvas(SIZE, [249, 252, 249]);
     const screenshot = canvas(SIZE, [246, 251, 248]);
     expect(resolveMatchingBackground(design, screenshot, SIZE, WINDOW)).toEqual([249, 252, 249]);
   });
 
-  it("実トークン差 (Δ5ch 以上) は拒否する", () => {
-    const design = canvas(SIZE, [249, 252, 249]);
-    const screenshot = canvas(SIZE, [244, 251, 248]);
+  it("知覚差のある実トークン差 (Δ5ch) は拒否する", () => {
+    // 明るい色の Δ5ch は ΔE2000 2 未満に収まることがあり、画素値の差だけでは
+    // 実害と丸め誤差を分けられない。暗い無彩色では同じ Δ5ch が知覚閾値を越える。
+    const design = canvas(SIZE, [50, 50, 50]);
+    const screenshot = canvas(SIZE, [45, 50, 50]);
     expect(resolveMatchingBackground(design, screenshot, SIZE, WINDOW)).toBeUndefined();
   });
 });

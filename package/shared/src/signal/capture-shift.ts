@@ -202,6 +202,122 @@ const measureBandShifts = (
   return bands;
 };
 
+// 上部の system UI だけが取り込み条件でずれる写りは、128px 帯の大半が
+// 正しく並ぶと粗い帯検出へ埋もれる。帯検出が立たない時だけ、先頭から
+// 224px までの区間ずれモデルを直接採点する。真空になる先頭行は費用の
+// 母数に入れない (correctCaptureShiftPixels で mask される画素)。
+const TOP_SECTION_MAX_END = 224;
+const TOP_SECTION_EVALUATE_ROWS = 400;
+// 小さい安全領域差でもヘッダだけがずれる。下の本文が固定に残る断面モデルで
+// 直接採点するため、全体平行移動と混ぜる必要はない。
+const MIN_TOP_SECTION_SHIFT = MIN_CAPTURE_SHIFT;
+const MIN_TOP_SECTION_IMPROVEMENT = 0.05;
+const MIN_TOP_SECTION_TOP_IMPROVEMENT = 0.1;
+// 断面より下は固定帯なので、逆にずらすと悪化するはず。一様な平行移動では
+// 下側もずらした方が合うため、この符号で実配置差と分ける。
+const MIN_TOP_SECTION_BOTTOM_MISMATCH = 0.02;
+
+const detectTopCaptureShift = (
+  designPixels: Uint8ClampedArray,
+  screenshotPixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+): CaptureShiftEvidence | undefined => {
+  const designInk = rowInkProfile(designPixels, width, height);
+  const screenshotInk = rowInkProfile(screenshotPixels, width, height);
+  const designLuminance = rowMeanLuminanceProfile(designPixels, width, height);
+  const screenshotLuminance = rowMeanLuminanceProfile(screenshotPixels, width, height);
+  const evaluateEnd = Math.min(height, TOP_SECTION_EVALUATE_ROWS);
+  let best:
+    | {
+        dy: number;
+        endY: number;
+        meanCost: number;
+        baselineCost: number;
+        topGain: number;
+        bottomMismatch: number;
+      }
+    | undefined;
+  for (let dy = -SEARCH_SHIFT; dy <= -MIN_TOP_SECTION_SHIFT; dy += 1) {
+    for (let endY = 32; endY <= Math.min(TOP_SECTION_MAX_END, evaluateEnd - 16); endY += 1) {
+      let shiftedModelCost = 0;
+      let baselineCost = 0;
+      let topShiftedCost = 0;
+      let topBaselineCost = 0;
+      let topEvaluated = 0;
+      let bottomUnshiftedCost = 0;
+      let bottomShiftedCost = 0;
+      let bottomEvaluated = 0;
+      for (let y = 0; y < evaluateEnd; y += 1) {
+        const unshifted = rowProfileCost(
+          designInk[y],
+          screenshotInk[y],
+          designLuminance[y],
+          screenshotLuminance[y],
+        );
+        baselineCost += unshifted;
+        const sourceY = y + dy;
+        if (y < endY) {
+          if (sourceY >= 0 && sourceY < height) {
+            const shifted = rowProfileCost(
+              designInk[y],
+              screenshotInk[sourceY],
+              designLuminance[y],
+              screenshotLuminance[sourceY],
+            );
+            shiftedModelCost += shifted;
+            topShiftedCost += shifted;
+            topBaselineCost += unshifted;
+            topEvaluated += 1;
+          }
+        } else {
+          shiftedModelCost += unshifted;
+          if (sourceY >= 0 && sourceY < height) {
+            bottomUnshiftedCost += unshifted;
+            bottomShiftedCost += rowProfileCost(
+              designInk[y],
+              screenshotInk[sourceY],
+              designLuminance[y],
+              screenshotLuminance[sourceY],
+            );
+            bottomEvaluated += 1;
+          }
+        }
+      }
+      if (topEvaluated < 16) continue;
+      const meanCost = shiftedModelCost / evaluateEnd;
+      const meanBaselineCost = baselineCost / evaluateEnd;
+      const topGain = (topBaselineCost - topShiftedCost) / topEvaluated;
+      if (
+        best === undefined ||
+        meanCost < best.meanCost ||
+        (meanCost === best.meanCost && Math.abs(dy) < Math.abs(best.dy))
+      ) {
+        best = {
+          dy,
+          endY,
+          meanCost,
+          baselineCost: meanBaselineCost,
+          topGain,
+          bottomMismatch:
+            bottomEvaluated === 0 ? 0 : (bottomShiftedCost - bottomUnshiftedCost) / bottomEvaluated,
+        };
+      }
+    }
+  }
+  if (!best) return undefined;
+  if (best.baselineCost - best.meanCost < MIN_TOP_SECTION_IMPROVEMENT) return undefined;
+  if (best.topGain < MIN_TOP_SECTION_TOP_IMPROVEMENT) return undefined;
+  if (best.bottomMismatch < MIN_TOP_SECTION_BOTTOM_MISMATCH) return undefined;
+  return {
+    dy: best.dy,
+    startY: 0,
+    endY: best.endY,
+    // 帯検出を通っていないので支持帯数は推定モデルの直接証拠として 0 にする。
+    supportBandCount: 0,
+  };
+};
+
 export const detectCaptureShift = (
   designPixels: Uint8ClampedArray,
   screenshotPixels: Uint8ClampedArray,
@@ -230,11 +346,14 @@ export const detectCaptureShift = (
     // 次が小さいずれへ戻る (固定要素・短いコンテンツ) ときだけ撮影断面とみなす。
     if (support.length === 1 && after && Math.abs(after.shift) > SMALL_STABLE_SHIFT) continue;
     // 下側のどこかが 0 付近へ戻らない一様な大移動は、撮影断面ではなく実配置差の
-    // 可能性がある。固定フッタ/ナビが残る形だけを許す。
+    // 可能性がある。固定フッタ/ナビが残る形だけを許す。ただし固定キーボードの
+    // ように行が周期化していると、固定帯でも row profile は隣のキー行へ寄る。
+    // 3帯以上が同じ大移動を支持し、断面推定がその先を返す場合は、周期エイリアスを
+    // 固定帯不在と誤認しない。
     const returnsToSmall = bands
       .slice(index + support.length)
       .some((candidate) => Math.abs(candidate.shift) <= SMALL_STABLE_SHIFT);
-    if (!returnsToSmall) continue;
+    if (!returnsToSmall && support.length < 3) continue;
     const coarseStartY = band.start;
     const coarseEndY = support[support.length - 1].end;
     const costs = buildRowTransitionCosts(
@@ -257,6 +376,9 @@ export const detectCaptureShift = (
       endSearchEnd,
       "end",
     );
+    // 周期エイリアス例外でも、断面が画像下端の検査外へ出るなら固定帯は
+    // 確認できていない。これは一様な平行移動と区別できないので撮影断面にしない。
+    if (!returnsToSmall && endY >= height - FRAME_MARGIN) continue;
     // 支持帯の開始も粗い。固定ヘッダの途中でずれ始めた場合は前の帯へ、
     // 支持帯内で始まった場合は次の帯までを見て、補正が固定ヘッダを
     // ずらさないように始点も保持する。
@@ -280,7 +402,7 @@ export const detectCaptureShift = (
       supportBandCount: support.length,
     };
   }
-  return undefined;
+  return detectTopCaptureShift(designPixels, screenshotPixels, width, height);
 };
 
 export interface CaptureShiftCorrection {

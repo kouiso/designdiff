@@ -119,8 +119,12 @@ Field meanings:
   5000 ms.
 - `regionCount`: final diff region count after fallback and node matching
 
-Default grid safeguards also cap raw connected components at 100 and hot-cell ratio at 0.5 before
-falling back to flood clustering.
+Default grid safeguards also cap raw connected components at 100 and hot-cell ratio at 0.5. When
+independent regions exceed the cap, `compare_design` returns the connected regions already computed
+by the grid (up to that cap) instead of fixed positional tiles. When the grid cannot produce usable
+connected regions, large images either fall back to flood clustering, report `clusterCollapse` for a
+widespread diff, or return fixed positional tiles after a wall-clock timeout; `fallbackReason`
+distinguishes those cases.
 
 ## Field-by-Field Reference
 

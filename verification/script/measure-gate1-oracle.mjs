@@ -197,6 +197,17 @@ const range = (rows, value) => {
   return { min: Math.min(...values), max: Math.max(...values), comparableCount: values.length };
 };
 
+/** @param {unknown} value */
+export const stringifyMeasurement = (value) => {
+  const json = JSON.stringify(value, null, 2);
+  // 256 段の histogram を1値1行で出すと測定証跡そのものが読めない。
+  // JSON の値は変えず、長い数列だけを1行へ畳む。
+  return json.replace(/"deltaHistogram": \[\n((?:\s+\d+,?\n)+)\s+\]/g, (match, body) => {
+    const entries = body.match(/\d+/g);
+    return entries ? `"deltaHistogram": [${entries.join(", ")}]` : match;
+  });
+};
+
 export const runMeasurement = async () => {
   const { definitionSha256, fixtures } = await loadGate1Fixtures(fixtureRoot);
   const rows = [];
@@ -274,7 +285,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   if (!output)
     throw new Error("Usage: node verification/script/measure-gate1-oracle.mjs OUTPUT.json");
   const result = await runMeasurement();
-  await writeFile(output, `${JSON.stringify(result, null, 2)}\n`, { flag: "wx" });
+  await writeFile(output, `${stringifyMeasurement(result)}\n`, { flag: "wx" });
   console.info(
     JSON.stringify({
       summaries: result.summaries,

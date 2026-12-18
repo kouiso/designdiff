@@ -247,15 +247,18 @@ describe("独立した局所差分が100個を超えて格子分割が諦める�
     expect(result.diffRegions.length).toBeGreaterThan(0);
     // 返された領域が実際の差分位置を指していること。
     // 先頭の欠陥 (x,y∈[20,44)) を覆う領域があるはず。
-    expect(
-      result.diffRegions.some(
-        (region) =>
-          region.bounds.x <= DEFECT_MARGIN &&
-          region.bounds.y <= DEFECT_MARGIN &&
-          region.bounds.x + region.bounds.width >= DEFECT_MARGIN + DEFECT_SIZE &&
-          region.bounds.y + region.bounds.height >= DEFECT_MARGIN + DEFECT_SIZE,
-      ),
-    ).toBe(true);
+    const coveringRegion = result.diffRegions.find(
+      (region) =>
+        region.bounds.x <= DEFECT_MARGIN &&
+        region.bounds.y <= DEFECT_MARGIN &&
+        region.bounds.x + region.bounds.width >= DEFECT_MARGIN + DEFECT_SIZE &&
+        region.bounds.y + region.bounds.height >= DEFECT_MARGIN + DEFECT_SIZE,
+    );
+    expect(coveringRegion).toBeDefined();
+    // 固定タイル (192px) ではなく、格子が既に求めた実差分へ密着した領域を返す。
+    // 粗いタイルのままだと独立した小さな差分が画面の大部分の崩れに見える。
+    expect(coveringRegion?.bounds.width).toBeLessThanOrEqual(CELL_SIZE);
+    expect(coveringRegion?.bounds.height).toBeLessThanOrEqual(CELL_SIZE);
   }, 60_000);
 });
 

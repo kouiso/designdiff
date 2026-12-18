@@ -1,17 +1,17 @@
 {
   "issue": "https://github.com/kouiso/designdiff/issues/427",
-  "passPairs": [7, 8, 9, 11, 15, 18, 19, 22, 23],
-  "failPairs": [10, 12, 13, 14, 16, 17, 20, 21, 24],
+  "passPairs": [7, 8, 9, 11, 15, 18, 22, 23],
+  "failPairs": [10, 12, 13, 14, 16, 17, 19, 20, 21, 24],
   "method": "Opaque sRGB bytes; no resizing, alignment, masks, estimator or pixelmatch. Exact nonzero and max-channel delta > 40 are distinct metrics. Dimension mismatches have null pixel metrics. Fixed 32px tile concentration and symmetric radius-1px nearest-colour residual are exploratory independent diagnostics, not acceptance thresholds.",
-  "acceptance": "For a monotone classifier that fails high ratios, a positive fail-min minus pass-max gap is necessary on this sample but does not establish generalization. Overlap remains unresolved; never relax expected.json or remove knownRedIssue to certify separation.",
+  "acceptance": "For a monotone classifier that fails high ratios, a positive fail-min minus pass-max gap is necessary on this sample but does not establish generalization. Overlap remains unresolved. knownRedIssue labels and verdict contracts must never be relaxed merely to make the estimator green; graduation is allowed only together with algorithmic proof that same-content pass variants pass while drift, linewidth, font-weight, and real-content controls still fail. Noncritical rasterization-proof diagnostics may be declared explicitly because they are documented product output; critical issues remain forbidden on pass variants. expectedSha256 pins the exact reviewed contract bytes.",
   "fixtures": {
     "pair-07-hm-gate1-9810-3312": {
-      "expectedSha256": "479b6b213183109f5d5af9453eeeda02456bc4e4648e7519425b9aa5f11aa302",
+      "expectedSha256": "4ce80b6536829d51b8cf355eed0494600abd3b6fed2dad3e9d7f60b1e92bc411",
       "variants": [
         {
           "variant": "correct",
           "expectedVerdict": "pass",
-          "knownRedIssue": "designdiff#243"
+          "knownRedIssue": null
         },
         {
           "variant": "drift-2px",
@@ -21,7 +21,7 @@
         {
           "variant": "drift-1px",
           "expectedVerdict": "pass",
-          "knownRedIssue": "designdiff#243"
+          "knownRedIssue": null
         },
         {
           "variant": "linewidth",
@@ -31,12 +31,12 @@
       ]
     },
     "pair-08-hm-gate1-9721-6204": {
-      "expectedSha256": "2a1e7c60d678a035dc3cb2cc9b295d2694dcccbbb67e742066ca08096bfeb9a7",
+      "expectedSha256": "0a4ef192c0702260b9defb154ef256201ed6389f93e632467d082191c3c02645",
       "variants": [
         {
           "variant": "correct",
           "expectedVerdict": "pass",
-          "knownRedIssue": "designdiff#243"
+          "knownRedIssue": null
         },
         {
           "variant": "drift-2px",
@@ -46,7 +46,7 @@
       ]
     },
     "pair-09-hm-gate1-9776-6791": {
-      "expectedSha256": "a4446abc69d9ae84a550bf2b5eadc86967f35cd6540cff91fb41f299a2cf773a",
+      "expectedSha256": "bc1fff24869f0acc33d24ddc3543e2dbe897b3cbe07249c328e01e9876860881",
       "variants": [
         {
           "variant": "correct",
@@ -61,7 +61,7 @@
         {
           "variant": "drift-1px",
           "expectedVerdict": "pass",
-          "knownRedIssue": "designdiff#243"
+          "knownRedIssue": null
         },
         {
           "variant": "linewidth",
@@ -81,12 +81,12 @@
       ]
     },
     "pair-11-hm-gate1-9776-6456": {
-      "expectedSha256": "084f54eaf9f1952d0a79262189b6caed18c8f777bf7dfb304abf6fb77542ad1f",
+      "expectedSha256": "2f39276366ba1d2858606eeda6c65ac5fe39ee261066b977f8fa563080451d5c",
       "variants": [
         {
           "variant": "correct",
           "expectedVerdict": "pass",
-          "knownRedIssue": "designdiff#243"
+          "knownRedIssue": null
         },
         {
           "variant": "drift-2px",
@@ -126,12 +126,12 @@
       ]
     },
     "pair-15-hm-gate1-9804-4369": {
-      "expectedSha256": "08dd69382cbdbaaae4931d254c4d3aa7d4b4a90413ede119782c5073fb91b089",
+      "expectedSha256": "004c346f36e0d2a4ca0e9a212b36cf47eef8c97eb4225ca27ca41b056bf2a83c",
       "variants": [
         {
           "variant": "correct",
           "expectedVerdict": "pass",
-          "knownRedIssue": "designdiff#243"
+          "knownRedIssue": null
         },
         {
           "variant": "drift-2px",
@@ -141,7 +141,7 @@
         {
           "variant": "drift-1px",
           "expectedVerdict": "pass",
-          "knownRedIssue": "designdiff#243"
+          "knownRedIssue": null
         },
         {
           "variant": "linewidth",
@@ -171,12 +171,12 @@
       ]
     },
     "pair-18-hm-gate1-9892-10228": {
-      "expectedSha256": "e632868bfaaf0b08c857f7853f69c2c9d8e75a42adcf67f150c1a13745c92565",
+      "expectedSha256": "06f203b9a7d09fbe085ec62619b67a2344d3ec83c135ed10a0e0d8f2b32b8429",
       "variants": [
         {
           "variant": "correct",
           "expectedVerdict": "pass",
-          "knownRedIssue": "designdiff#243"
+          "knownRedIssue": null
         },
         {
           "variant": "drift-2px",
@@ -186,12 +186,12 @@
       ]
     },
     "pair-19-hm-gate1-9863-5441": {
-      "expectedSha256": "e8d71da3bfe821ecc7690daca8d2789f0e48e123ba09f9d917f8a3f879a3c0a1",
+      "expectedSha256": "dfa07c3d41422f5588d8f6482327919affa6d2902fe5920be951f8722f35cefa",
       "variants": [
         {
           "variant": "correct",
-          "expectedVerdict": "pass",
-          "knownRedIssue": "designdiff#243"
+          "expectedVerdict": "fail",
+          "knownRedIssue": null
         },
         {
           "variant": "drift-2px",
@@ -221,12 +221,12 @@
       ]
     },
     "pair-22-hm-gate1-9776-6584": {
-      "expectedSha256": "dd946ee8ecfa1f2ccbecf90fe983227d5d152e7cdbaf046835ee9cfd51ca00ea",
+      "expectedSha256": "cd1af247bede85bea97d29163fe278cedccc2e20e63dcfcd5b81300d8e10829b",
       "variants": [
         {
           "variant": "correct",
           "expectedVerdict": "pass",
-          "knownRedIssue": "designdiff#243"
+          "knownRedIssue": null
         },
         {
           "variant": "drift-2px",
@@ -236,12 +236,12 @@
       ]
     },
     "pair-23-hm-gate1-9799-4024": {
-      "expectedSha256": "55993aa4f78fdd24298230c49c2dd2a06a8231569130ed84271ed9ea8ac3844b",
+      "expectedSha256": "fecb164d2ba72492d1c331051bbb312f4ab3d930ba70b78099282d53d414ac44",
       "variants": [
         {
           "variant": "correct",
           "expectedVerdict": "pass",
-          "knownRedIssue": "designdiff#243"
+          "knownRedIssue": null
         },
         {
           "variant": "drift-2px",

@@ -25,8 +25,8 @@ const EDGE_STRADDLE_HILO_PX = 8;
 const EDGE_RADIUS_PX = 2;
 const EDGE_GRADIENT_MIN = 48;
 // 0.85 では実機の細グリフで、halo 内の弱い AA 変化が強縁 proximity に入らず
-// 0.83 台の正解窓を弾く。ただし ±2px の実移動も proximity に入るため、
-// この緩和は報告側が未解決の全体移動を検出したとき証明を止める拘束とセットにする。
+// 0.83 台の正解窓を弾く。実移動は proximity に入るため、この緩和は報告側が
+// 未解決の全体移動を検出したとき証明を止める拘束とセットにする。
 const MIN_STRADDLE_COVERAGE = 0.8;
 const ENDPOINT_CHANNEL_TOLERANCE = 24;
 // AA ブレンドは端点を結ぶ線分の直上に乗るが、写真のような3色以上の
@@ -35,6 +35,9 @@ const ENDPOINT_CHANNEL_TOLERANCE = 24;
 const ON_SEGMENT_TOLERANCE = 40;
 const CHANGE_CHANNEL_THRESHOLD = 8;
 const ENDPOINT_PERCENTILE = 0.1;
+// 窓全体では黒い芯の占有率が 10% を切る細線まで扱う。1% 未満の孤立点は
+// 極値として採用せず、ノイズを芯色と誤認しない。
+const WINDOW_ENDPOINT_PERCENTILE = 0.01;
 
 const toLuminanceAt = (pixels: Uint8ClampedArray, width: number, x: number, y: number): number => {
   const index = (y * width + x) * 4;
@@ -127,6 +130,7 @@ const endpointColors = (
   pixels: Uint8ClampedArray,
   width: number,
   indices: number[],
+  percentile = ENDPOINT_PERCENTILE,
 ): { low: [number, number, number]; high: [number, number, number] } | undefined => {
   if (indices.length === 0) return undefined;
   const sorted = [...indices].sort(
@@ -138,7 +142,26 @@ const endpointColors = (
     const index = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * frac))];
     return colorAt(pixels, index);
   };
-  return { low: pick(ENDPOINT_PERCENTILE), high: pick(1 - ENDPOINT_PERCENTILE) };
+  return { low: pick(percentile), high: pick(1 - percentile) };
+};
+
+// 窓全体の明暗端点。差分画素だけで見ると、被覆差の薄い側には芯色が
+// 乗らず、別トークンと同じく端点がずれて見える。芯色は差分の外側に
+// 残ることが多いので、色トークンの同一性は窓全体で検分する。
+const windowEndpointColors = (
+  pixels: Uint8ClampedArray,
+  width: number,
+  window: { left: number; top: number; right: number; bottom: number },
+  ignoreMask?: Uint8Array,
+): { low: [number, number, number]; high: [number, number, number] } | undefined => {
+  const indices: number[] = [];
+  for (let y = window.top; y < window.bottom; y++) {
+    for (let x = window.left; x < window.right; x++) {
+      const index = y * width + x;
+      if (!ignoreMask?.[index]) indices.push(index);
+    }
+  }
+  return endpointColors(pixels, width, indices, WINDOW_ENDPOINT_PERCENTILE);
 };
 
 /**
@@ -166,8 +189,15 @@ export const classifyEdgeStraddle = (
 
   const changed: number[] = [];
   let straddled = 0;
-  for (let y = window.top; y < window.bottom; y++) {
-    for (let x = window.left; x < window.right; x++) {
+  // 証明の分母はこのクラスタ/領域へ属する差分だけに限る。halo には
+  // 隣接する別クラスタが入りうるため、窓全体の差分を数えると無関係な
+  // 移動分まで coverage を下げ、正しい縁差分を弾いてしまう。
+  const scanLeft = Math.max(window.left, Math.floor(bbox.x));
+  const scanTop = Math.max(window.top, Math.floor(bbox.y));
+  const scanRight = Math.min(window.right, Math.ceil(bbox.x + bbox.w));
+  const scanBottom = Math.min(window.bottom, Math.ceil(bbox.y + bbox.h));
+  for (let y = scanTop; y < scanBottom; y++) {
+    for (let x = scanLeft; x < scanRight; x++) {
       const pixelIndex = y * width + x;
       if (ignoreMask?.[pixelIndex]) continue;
       if (
@@ -190,12 +220,19 @@ export const classifyEdgeStraddle = (
   const straddleCoverage = straddled / changed.length;
   if (straddleCoverage < MIN_STRADDLE_COVERAGE) return undefined;
 
-  const designEndpoints = endpointColors(designPixels, width, changed);
-  const screenshotEndpoints = endpointColors(screenshotPixels, width, changed);
-  if (!designEndpoints || !screenshotEndpoints) return undefined;
+  const designWindowEndpoints = windowEndpointColors(designPixels, width, window, ignoreMask);
+  const screenshotWindowEndpoints = windowEndpointColors(
+    screenshotPixels,
+    width,
+    window,
+    ignoreMask,
+  );
+  if (!designWindowEndpoints || !screenshotWindowEndpoints) return undefined;
   if (
-    maxChannelDelta(designEndpoints.low, screenshotEndpoints.low) > ENDPOINT_CHANNEL_TOLERANCE ||
-    maxChannelDelta(designEndpoints.high, screenshotEndpoints.high) > ENDPOINT_CHANNEL_TOLERANCE
+    maxChannelDelta(designWindowEndpoints.low, screenshotWindowEndpoints.low) >
+      ENDPOINT_CHANNEL_TOLERANCE ||
+    maxChannelDelta(designWindowEndpoints.high, screenshotWindowEndpoints.high) >
+      ENDPOINT_CHANNEL_TOLERANCE
   ) {
     return undefined;
   }
@@ -206,19 +243,28 @@ export const classifyEdgeStraddle = (
   for (const index of changed) {
     const screenshotColor = colorAt(screenshotPixels, index);
     if (
-      distanceToSegment(screenshotColor, screenshotEndpoints.low, screenshotEndpoints.high) >
-      ON_SEGMENT_TOLERANCE
+      distanceToSegment(
+        screenshotColor,
+        screenshotWindowEndpoints.low,
+        screenshotWindowEndpoints.high,
+      ) > ON_SEGMENT_TOLERANCE
     ) {
       return undefined;
     }
     const designColor = colorAt(designPixels, index);
     if (
-      distanceToSegment(designColor, designEndpoints.low, designEndpoints.high) >
+      distanceToSegment(designColor, designWindowEndpoints.low, designWindowEndpoints.high) >
       ON_SEGMENT_TOLERANCE
     ) {
       return undefined;
     }
   }
+
+  // 報告用の端点は従来どおり差分画素から取る。検分には窓全体の芯色を
+  // 使うが、証跡では実際に動いた画素の明暗範囲が分かる方が読みやすい。
+  const designEndpoints = endpointColors(designPixels, width, changed);
+  const screenshotEndpoints = endpointColors(screenshotPixels, width, changed);
+  if (!designEndpoints || !screenshotEndpoints) return undefined;
 
   const toHex = (c: [number, number, number]): string =>
     `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`.toUpperCase();

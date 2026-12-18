@@ -48,6 +48,10 @@ export default defineConfig({
     // 軽くすること。数字を測らずにこの値だけ動かさんように。
     testTimeout: 60000,
     coverage: {
+      // golden fixture oracle は `pnpm test` が必ず uninstrumented で通す。
+      // coverage 計測に同じ実画像比較を載せると v8 の計測 overhead が
+      // 比較アルゴリズムへ数倍掛かり、coverage 収集だけで CI 時間を
+      // 使い切る。そのため coverage script では fixture runner だけを外す。
       provider: "v8",
       include: ["src/**/*.ts"],
       exclude: ["src/**/*.test.ts", "src/index.ts", "src/pixelmatch.d.ts"],

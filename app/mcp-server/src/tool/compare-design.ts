@@ -63,7 +63,7 @@ const DESCRIPTION = `デザインと実装のピクセル差分を検出しま�
 - ignore_regions: 既知の意図的差分マスク（省略可）。project_id の保存済みマスク、自動 system UI マスクと結合される。WP原文 vs Figmaプレースホルダ、Google Map埋め込み等の false-positive 抑制に使用。各矩形 {x,y,width,height,label?} 内のピクセルは差分検出/matchRate 分母から除外される
 - anchors: 同幅・異高入力（レスポンシブ縦伸び）の位置整合検査（省略可）。各要素 {x,y,width,height,mode,label?,tolerancePx?} を design 画像のピクセル座標で宣言する。mode は top-ratio（上端を高さ比で写像）または bottom-fixed（下端固定）。tolerancePx 既定2。宣言領域を screenshot 内で同定し、期待位置とのズレが許容内かをアンカー毎に PASS/FAIL で返す。未指定時は従来どおりピクセル比較のみ
 - local_alignment_tolerance_px: 採点領域ごとの局所平行移動の許容上限（省略可、opt-in）。指定した場合、structure が閾値未満の領域で ±N px の再整列を試し、整列後に構造 0.95 以上なら位置ずれを minor issue として採点に残す。ラスタライザ差・丸め誤差による数pxのズレ向け（例: Figma 正本 vs Flutter/Skia 実測）。未指定時は 1px の座標差でも従来どおり FAIL を維持する
-- rasterization_tolerance: same-token-rasterization 分類を合否に効かせるか（省略可、opt-in、既定 false）。領域の全画素が共通 bg→fg 軸上のブレンドで前景トークン・トポロジ・インク量が一致すると4拘束で証明された領域を「同一内容物のラスタライザ差」として採点する。別描画エンジン同士の比較 (Figma 正本 vs Flutter/Skia 実測) で文字列のストローク被覆差を実害と区別する向け。証明は平行移動に不変なので、内容物が数pxずれていても合否は通る。ずれ量は same_token_content_offset の position issue (1.5px 以上 minor、3.5px 以上 major) として返るので、位置を詰める場合はこの issue を見る。1-5px幅の枠線・区切り線が±3px以内で平行移動しただけと証明された領域も色の critical にせず、local_displacement の minor position issue としてずれ量を返す。未指定時は分類証拠がレポートに残るだけで合否は従来どおり
+- rasterization_tolerance: same-token-rasterization 分類を合否に効かせるか（省略可、opt-in、既定 false）。領域の全画素が共通 bg→fg 軸上のブレンドで前景トークン・トポロジ・インク量が一致すると4拘束で証明された領域を「同一内容物のラスタライザ差」として採点する。1px級の細ストロークは骨格/被覆、複数色族は色族ごとの形状一致、全幅区切り線は行プロファイル、孤立形状は往復輪郭で別途証明する。別描画エンジン同士の比較 (Figma 正本 vs Flutter/Skia 実測) で文字列のストローク被覆差を実害と区別する向け。証明は平行移動に不変なので、内容物が数pxずれていても合否は通る。単一のずれ量を高確度で推定できる場合は same_token_content_offset の position issue (1.5px 以上 minor、3.5px 以上 major) として返し、複数色族・孤立形状では proof evidence の dx/dy も残すので、位置を詰める場合はこれらを見る。1-5px幅の枠線・区切り線が±3px以内で平行移動しただけと証明された領域も色の critical にせず、local_displacement の minor position issue としてずれ量を返す。font-weight/線幅置換と2px以上の全体ずれは証明しない。未指定時は分類証拠がレポートに残るだけで合否は従来どおり
 - mask_system_ui: モバイル実機/Simulator撮影のOSステータスバー/ナビゲーションバーを自動マスクするか。capture_device指定時は既定true、それ以外は既定false。set_ignore_regionsで追加の微調整が可能
 - auto_mask_dynamic: screenshot_url経路で同じページを2回撮り、変わった領域を自動マスクする（既定true）。時計/カウンタ/カルーセル等が毎回差分に出て収束しなくなるのを防ぐ
 
@@ -554,7 +554,7 @@ export const registerCompareDesign = (server: McpServer): void => {
       .boolean()
       .optional()
       .describe(
-        "same-token-rasterization 分類を合否に効かせるかの opt-in (既定 false)。領域内の全画素が共通 bg→fg 軸上のブレンドであり前景トークン・トポロジ (Hausdorff)・インク量が一致すると4拘束で証明された領域を「同一内容物のラスタライザ差」として採点する (構造・色誤差を解消済みにし critical を minor へ)。別描画エンジン同士の比較 (Figma 正本 vs Flutter/Skia 実測など) で、同じトークンで描かれた文字列のストローク被覆差を実害と区別するための許容。証明は平行移動に不変なので数pxの位置ずれは合否に効かず、ずれ量は same_token_content_offset の position issue (1.5px 以上 minor、3.5px 以上 major) として返る。未指定時は分類証拠をレポートに残すだけで合否は従来どおり。",
+        "same-token-rasterization 分類を合否に効かせるかの opt-in (既定 false)。領域内の全画素が共通 bg→fg 軸上のブレンドであり前景トークン・トポロジ (Hausdorff)・インク量が一致すると4拘束で証明された領域を「同一内容物のラスタライザ差」として採点する (構造・色誤差を解消済みにし critical を minor へ)。1px級の細ストロークは骨格/被覆、複数色族は色族ごとの形状一致、全幅区切り線は行プロファイル、孤立形状は往復輪郭で別途証明する。別描画エンジン同士の比較 (Figma 正本 vs Flutter/Skia 実測など) で、同じトークンで描かれた文字列のストローク被覆差を実害と区別するための許容。証明は平行移動に不変なので数pxの位置ずれは合否に効かず、単一のずれ量を高確度で推定できる場合は same_token_content_offset の position issue (1.5px 以上 minor、3.5px 以上 major) として返し、複数色族・孤立形状では proof evidence の dx/dy も残す。font-weight/線幅置換と2px以上の全体ずれは証明しない。未指定時は分類証拠をレポートに残すだけで合否は従来どおり。",
       ),
   };
 

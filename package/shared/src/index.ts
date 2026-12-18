@@ -132,10 +132,13 @@ export {
   type FlatRegionColorComparison,
 } from "./signal/flat-region-color.js";
 export {
+  blendAlphaAndResidual,
   classifyGlyphEdgeRasterization,
   classifySameTokenRasterization,
+  classifySameTokenRasterizationDetailed,
   detectFontWeightSubstitution,
   estimateContentOffset,
+  resolveRasterWindow,
   type ContentOffset,
   type GlyphEdgeRasterEvidence,
   type SameTokenRasterEvidence,
@@ -194,7 +197,7 @@ export {
   type FrameMismatch,
   type TemporalVerdict,
 } from "./signal/temporal-align.js";
-export { detectHighTextureRegion } from "./signal/texture.js";
+export { detectHighTextureRegion, measureTextureGradientScore } from "./signal/texture.js";
 export {
   detectToastBands,
   type DetectToastBandsOptions,
