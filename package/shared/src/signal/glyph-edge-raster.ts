@@ -996,7 +996,7 @@ const meanRidgeWidth = (mask: Uint8Array, width: number, height: number): number
 // stroke 幅は alpha そのものではなく、低alpha足跡の質量/周長と高alpha核の
 // 中心線幅から推る。alpha を 0..1 に留めるのは、軸外れや背景推定の揺らぎで
 // 負・過剰な被覆が幅推定へ逆流するのを止めるため。
-const measureStrokeWeightProfile = (
+export const measureStrokeWeightProfile = (
   pixels: Uint8ClampedArray,
   width: number,
   window: RasterWindow,
@@ -1065,7 +1065,7 @@ const measureStrokeWeightProfile = (
 
 // strict / thin-stroke の証明が成立しそうな窓だけへ適用する。証明と独立に
 // 全窓で発火させると、テキストでない線幅差まで same-token 判定を止めてしまう。
-const detectFontWeightSubstitutionAtHalo = (
+export const detectFontWeightSubstitutionAtHalo = (
   designPixels: Uint8ClampedArray,
   screenshotPixels: Uint8ClampedArray,
   width: number,
@@ -1142,6 +1142,12 @@ const detectFontWeightSubstitutionAtHalo = (
  * こちらは位置を共有しない同一トークンを許容する。欠落・色違い・太さ違いの
  * 実害は各拘束が弾くため、このクラスに入れば要素レベルでは一致とみなせる。
  */
+// TEMP-PROBE: ゲート死因の計装。probe 専用でコミットしない。
+export const probeEvents: string[] = [];
+const probeAt = (tag: string, bbox: DiffBoundingBox, extra = "") => {
+  probeEvents.push(`${tag} @${bbox.x},${bbox.y} ${bbox.w}x${bbox.h}${extra ? ` ${extra}` : ""}`);
+};
+
 const classifySameTokenRasterizationAtHalo = (
   designPixels: Uint8ClampedArray,
   screenshotPixels: Uint8ClampedArray,
@@ -1153,7 +1159,10 @@ const classifySameTokenRasterizationAtHalo = (
   ignoreMask?: Uint8Array,
 ): SameTokenRasterEvidence | undefined => {
   const window = resolveRasterWindow(width, height, bbox, halo);
-  if (!window) return undefined;
+  if (!window) {
+    probeAt("strict/window-null", bbox, `halo=${halo}`);
+    return undefined;
+  }
   const background = resolveMatchingBackground(
     designPixels,
     screenshotPixels,
@@ -1161,7 +1170,10 @@ const classifySameTokenRasterizationAtHalo = (
     window,
     ignoreMask,
   );
-  if (!background) return undefined;
+  if (!background) {
+    probeAt("strict/bg-null", bbox, `halo=${halo}`);
+    return undefined;
+  }
   const designForeground = foregroundExtreme(designPixels, width, window, background, ignoreMask);
   const screenshotForeground = foregroundExtreme(
     screenshotPixels,
@@ -1170,14 +1182,19 @@ const classifySameTokenRasterizationAtHalo = (
     background,
     ignoreMask,
   );
-  if (!designForeground || !screenshotForeground) return undefined;
+  if (!designForeground || !screenshotForeground) {
+    probeAt("strict/fg-null", bbox, `halo=${halo}`);
+    return undefined;
+  }
   if (maxChannelDelta(designForeground, screenshotForeground) > FOREGROUND_TOKEN_TOLERANCE) {
+    probeAt("strict/fg-token", bbox, `halo=${halo}`);
     return undefined;
   }
   if (
     !isOnAxisBlend(designPixels, width, window, background, designForeground, ignoreMask) ||
     !isOnAxisBlend(screenshotPixels, width, window, background, screenshotForeground, ignoreMask)
   ) {
+    probeAt("strict/off-axis", bbox, `halo=${halo}`);
     return undefined;
   }
   const designInk = inkCoverage(
@@ -1201,7 +1218,10 @@ const classifySameTokenRasterizationAtHalo = (
   const inkLimit =
     effectiveShape <= TIGHT_TOPOLOGY_SHAPE ? RELAXED_INK_COVERAGE_DELTA : MAX_INK_COVERAGE_DELTA;
   // NaN は比較が常に false になり上限判定を素通りし、スキーマ検証で比較全体を落とす。
-  if (!Number.isFinite(inkDelta) || inkDelta > inkLimit) return undefined;
+  if (!Number.isFinite(inkDelta) || inkDelta > inkLimit) {
+    probeAt("strict/ink", bbox, `halo=${halo} ink=${inkDelta.toFixed(3)} limit=${inkLimit}`);
+    return undefined;
+  }
 
   const changedPixelCount = countChangedPixels(
     designPixels,
@@ -1210,7 +1230,10 @@ const classifySameTokenRasterizationAtHalo = (
     window,
     ignoreMask,
   );
-  if (changedPixelCount === 0) return undefined;
+  if (changedPixelCount === 0) {
+    probeAt("strict/no-change", bbox, `halo=${halo}`);
+    return undefined;
+  }
 
   const contentOffset = estimateContentOffset(
     designPixels,
@@ -1271,6 +1294,15 @@ const THIN_STROKE_EMPTY_ALPHA = 0.15;
 // linewidth 差は >=2.6・>=0.40。両側を分ける閾値をこの中間に置く。
 const THIN_STROKE_MAX_FOOTPRINT_RATIO = 2.2;
 const THIN_STROKE_MAX_NEW_STRONG_RATIO = 0.38;
+// WHY(#376): 1px 未満ストロークでは足跡数比・新規強インク比が AA 量子化ノイズと
+// 太字化の実差分を分けられない（実測 correct 0.43-0.53 vs 閾値 0.38・ノイズ幅の内側）。
+// 足跡の「数」は ±1px ドリフトで正解側でも爆発するが「幅」（質量/周長）は安定で、
+// fixture 計測で correct med 1.24 max 1.93・linewidth med 2.45-3.65 と分かれる。
+// 幅比が小さい窓は同一幅の positive proof として被覆ゲートの落ちを救済する。
+const THIN_STROKE_WIDTH_PROOF_RATIO = 2.0;
+// 幅証明と連立させる位置包含率の下限。ラスタライズ揺らぎの正解窓は
+// 足跡位置がほぼ一致するため 1 に近く、欠落・線幅差・ずれは大きく落ちる。
+const THIN_STROKE_CONTAINMENT_PROOF = 0.85;
 // 緩和段のトポロジ上限。別フォントの細グリフは shift-tolerant Hausdorff で
 // 0.4 前後まで出る。グリフ欠落・要素欠落は 0.5 超の空隙を作るのでここで切る。
 const THIN_STROKE_TOPOLOGY_SHAPE = 0.5;
@@ -1286,7 +1318,47 @@ interface ThinStrokeCoverage {
   screenshotFoot: number;
   newStrongShot: number;
   newStrongDesign: number;
+  bothFoot: number;
 }
+
+// WHY(#376): インク重心色。高 alpha 画素の加重平均色を返す。
+// 1px 未満ストロークでは最深画素がトークン色に届かず、極値同士の軸残差は
+// 常に閾値を超えて測定不能になる。AA で薄まる画素は bg→fg 軸の「上」を
+// 薄まるので重心は軸の近くに残り、色相の違う別トークンだけが軸から外れる。
+const inkCentroidColor = (
+  pixels: Uint8ClampedArray,
+  width: number,
+  window: RasterWindow,
+  background: readonly number[],
+  foreground: readonly number[],
+  ignoreMask?: Uint8Array,
+  pixelOffset?: PixelOffset,
+): readonly number[] | undefined => {
+  let weightSum = 0;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  for (let y = window.top; y < window.bottom; y++) {
+    for (let x = window.left; x < window.right; x++) {
+      const index = y * width + x;
+      if (ignoreMask?.[index]) continue;
+      const sourceIndex = shiftedIndex(pixels, width, x, y, pixelOffset);
+      if (sourceIndex < 0) continue;
+      const color = colorAt(pixels, sourceIndex);
+      const alpha = Math.min(
+        1,
+        Math.max(0, blendAlphaAndResidual(color, background, foreground).alpha),
+      );
+      if (alpha < 0.05) continue;
+      weightSum += alpha;
+      r += color[0] * alpha;
+      g += color[1] * alpha;
+      b += color[2] * alpha;
+    }
+  }
+  if (weightSum < 1) return undefined;
+  return [r / weightSum, g / weightSum, b / weightSum];
+};
 
 // 被覆差検分のための窓内計数。design 側は素直に走査し、screenshot 側は
 // shotOffset だけずらした位置を読むことで ±1px ドリフトと被覆差が
@@ -1308,6 +1380,7 @@ const measureThinStrokeCoverage = (
   let screenshotFoot = 0;
   let newStrongShot = 0;
   let newStrongDesign = 0;
+  let bothFoot = 0;
   for (let y = window.top; y < window.bottom; y++) {
     for (let x = window.left; x < window.right; x++) {
       const index = y * width + x;
@@ -1336,11 +1409,20 @@ const measureThinStrokeCoverage = (
       screenshotInk += s;
       if (d >= THIN_STROKE_FOOT_ALPHA) designFoot++;
       if (s >= THIN_STROKE_FOOT_ALPHA) screenshotFoot++;
+      if (d >= THIN_STROKE_FOOT_ALPHA && s >= THIN_STROKE_FOOT_ALPHA) bothFoot++;
       if (s >= THIN_STROKE_STRONG_ALPHA && d < THIN_STROKE_EMPTY_ALPHA) newStrongShot++;
       if (d >= THIN_STROKE_STRONG_ALPHA && s < THIN_STROKE_EMPTY_ALPHA) newStrongDesign++;
     }
   }
-  return { designInk, screenshotInk, designFoot, screenshotFoot, newStrongShot, newStrongDesign };
+  return {
+    designInk,
+    screenshotInk,
+    designFoot,
+    screenshotFoot,
+    newStrongShot,
+    newStrongDesign,
+    bothFoot,
+  };
 };
 
 const classifyThinStrokeRasterizationAtHalo = (
@@ -1354,7 +1436,10 @@ const classifyThinStrokeRasterizationAtHalo = (
   ignoreMask?: Uint8Array,
 ): SameTokenRasterEvidence | undefined => {
   const window = resolveRasterWindow(width, height, bbox, halo);
-  if (!window) return undefined;
+  if (!window) {
+    probeAt("thin/window-null", bbox, `halo=${halo} off=${shotOffset.dx},${shotOffset.dy}`);
+    return undefined;
+  }
   const background = resolveMatchingBackground(
     designPixels,
     screenshotPixels,
@@ -1363,7 +1448,10 @@ const classifyThinStrokeRasterizationAtHalo = (
     ignoreMask,
     shotOffset,
   );
-  if (!background) return undefined;
+  if (!background) {
+    probeAt("thin/bg-null", bbox, `halo=${halo} off=${shotOffset.dx},${shotOffset.dy}`);
+    return undefined;
+  }
   const designForeground = foregroundExtreme(designPixels, width, window, background, ignoreMask);
   const screenshotForeground = foregroundExtreme(
     screenshotPixels,
@@ -1373,18 +1461,48 @@ const classifyThinStrokeRasterizationAtHalo = (
     ignoreMask,
     shotOffset,
   );
-  if (!designForeground || !screenshotForeground) return undefined;
+  if (!designForeground || !screenshotForeground) {
+    probeAt("thin/fg-null", bbox, `halo=${halo} off=${shotOffset.dx},${shotOffset.dy}`);
+    return undefined;
+  }
   // 前景トークンは最深値の画素差ではなく「互いが共通 bg→fg 軸上にあるか」で
   // 見る。1px 未満ストロークでは最深画素が真のトークン色に届かないため、
   // 同一トークンでも極値の差が fg 閾値 (24) を超えて誤 FAIL になる。
   // 色相が違う別トークンは相手側軸から外れるためここで弾ける。
-  if (
-    blendAlphaAndResidual(screenshotForeground, background, designForeground).residual >
-      RASTER_BLEND_RESIDUAL ||
-    blendAlphaAndResidual(designForeground, background, screenshotForeground).residual >
-      RASTER_BLEND_RESIDUAL
-  ) {
-    return undefined;
+  // WHY(#376): 極値の相互軸残差は 1px 未満ストロークで測定不能（極値がトークン色に
+  // 届かず常に閾値超過・thin 段の全窓を殺していた実測あり）。重心色で検分し直す。
+  // 計測不能な時はこの門を適用しない — 適用しても誤殺にしかならず、
+  // 色相変化の検出は厚いストロークでは strict 段が担う。
+  const designCentroid = inkCentroidColor(
+    designPixels,
+    width,
+    window,
+    background,
+    designForeground,
+    ignoreMask,
+  );
+  const screenshotCentroid = inkCentroidColor(
+    screenshotPixels,
+    width,
+    window,
+    background,
+    screenshotForeground,
+    ignoreMask,
+    shotOffset,
+  );
+  if (designCentroid && screenshotCentroid) {
+    const crossResidual = Math.max(
+      blendAlphaAndResidual(screenshotCentroid, background, designForeground).residual,
+      blendAlphaAndResidual(designCentroid, background, screenshotForeground).residual,
+    );
+    if (crossResidual > RASTER_BLEND_RESIDUAL) {
+      probeAt(
+        "thin/cross-axis",
+        bbox,
+        `halo=${halo} off=${shotOffset.dx},${shotOffset.dy} centroidResidual=${crossResidual.toFixed(1)}`,
+      );
+      return undefined;
+    }
   }
   if (
     !isOnAxisBlend(designPixels, width, window, background, designForeground, ignoreMask) ||
@@ -1398,6 +1516,7 @@ const classifyThinStrokeRasterizationAtHalo = (
       shotOffset,
     )
   ) {
+    probeAt("thin/off-axis", bbox, `halo=${halo} off=${shotOffset.dx},${shotOffset.dy}`);
     return undefined;
   }
   // インクの質量比ではなく足跡・新規強インクで被覆差を検分する。
@@ -1412,14 +1531,81 @@ const classifyThinStrokeRasterizationAtHalo = (
     shotOffset,
     ignoreMask,
   );
-  const { designInk, screenshotInk, designFoot, screenshotFoot, newStrongShot, newStrongDesign } =
-    coverage;
-  if (designFoot < 4 || screenshotFoot < 4) return undefined;
+  const {
+    designInk,
+    screenshotInk,
+    designFoot,
+    screenshotFoot,
+    newStrongShot,
+    newStrongDesign,
+    bothFoot,
+  } = coverage;
+  if (designFoot < 4 || screenshotFoot < 4) {
+    probeAt(
+      "thin/foot-lt4",
+      bbox,
+      `halo=${halo} off=${shotOffset.dx},${shotOffset.dy} dFoot=${designFoot} sFoot=${screenshotFoot}`,
+    );
+    return undefined;
+  }
   const footprintRatio =
     Math.max(designFoot, screenshotFoot) / Math.min(designFoot, screenshotFoot);
-  if (footprintRatio > THIN_STROKE_MAX_FOOTPRINT_RATIO) return undefined;
   const newStrongRatio = Math.max(newStrongShot / screenshotFoot, newStrongDesign / designFoot);
-  if (newStrongRatio > THIN_STROKE_MAX_NEW_STRONG_RATIO) return undefined;
+  const coverageRejected =
+    footprintRatio > THIN_STROKE_MAX_FOOTPRINT_RATIO ||
+    newStrongRatio > THIN_STROKE_MAX_NEW_STRONG_RATIO;
+  if (coverageRejected) {
+    // WHY(#376): 被覆ゲートの落ちが AA ノイズ由来か太字化由来かを幅で検分する。
+    // 両側とも同じ窓・bg・fg で幅を推り、比が小さければインク量の差は
+    // 同一幅のラスタライズ揺らぎと証明できるので救済する。太字化は幅比が
+    // 大きいまま残り、ここで落ちる。計測不能（足跡不足・稜線なし）の時は
+    // 救済せず従来どおり落とす。
+    const designProfile = measureStrokeWeightProfile(
+      designPixels,
+      width,
+      window,
+      background,
+      designForeground,
+      ignoreMask,
+    );
+    const screenshotProfile = measureStrokeWeightProfile(
+      screenshotPixels,
+      width,
+      window,
+      background,
+      screenshotForeground,
+      ignoreMask,
+      shotOffset,
+    );
+    const widthRatio =
+      designProfile && screenshotProfile
+        ? Math.max(designProfile.footprintWidth, screenshotProfile.footprintWidth) /
+          Math.max(1e-9, Math.min(designProfile.footprintWidth, screenshotProfile.footprintWidth))
+        : undefined;
+    // WHY(#376): 幅比だけの証明は位置を見ないため、探索幅を超えたドリフトや
+    //      グリフ欠落まで救済してしまう（ガード試験 3 件の落下で実測）。
+    //      同一内容のラスタライズ揺らぎはインクの「位置」を動かさないので、
+    //      採取した shotOffset で両側の足跡が互いに含まれる事（位置を尊重する
+    //      包含率）を幅比と連立させる。欠落・線幅の環・ずれは包含率が落ちて残る。
+    const containment = Math.min(
+      bothFoot / Math.max(1, designFoot),
+      bothFoot / Math.max(1, screenshotFoot),
+    );
+    if (
+      widthRatio === undefined ||
+      widthRatio > THIN_STROKE_WIDTH_PROOF_RATIO ||
+      containment < THIN_STROKE_CONTAINMENT_PROOF
+    ) {
+      probeAt(
+        footprintRatio > THIN_STROKE_MAX_FOOTPRINT_RATIO
+          ? "thin/footprint-ratio"
+          : "thin/newstrong",
+        bbox,
+        `halo=${halo} off=${shotOffset.dx},${shotOffset.dy} fp=${footprintRatio.toFixed(2)} ns=${newStrongRatio.toFixed(2)} wr=${widthRatio === undefined ? "unmeasured" : widthRatio.toFixed(2)}`,
+      );
+      return undefined;
+    }
+  }
   const changedPixelCount = countChangedPixels(
     designPixels,
     screenshotPixels,

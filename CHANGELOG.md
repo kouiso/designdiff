@@ -47,6 +47,8 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 - `AGENTS.md` now requires a CHANGELOG entry with every user-facing change.
 - Pinned remaining Dependabot medium/low transitive alerts via `pnpm.overrides`: `qs@^6.16.0`, `body-parser@^2.3.0`, `@hono/node-server@^1.19.15`, `@humanfs/node@^0.16.8`, `@babel/core@^7.29.7`.
 
+- Thin-stroke same-token rasterization rescue now requires a joint proof instead of width ratio alone (#376). Sub-pixel strokes can no longer pass the relaxed coverage gates on stroke-width similarity only: the rescue additionally requires positional containment — at the sampled screenshot offset, at least 85% of each side's ink footprint (alpha >= 0.1) must coincide with ink on the other side. Width-only proof was blind to translation beyond the ±1px sampling range, missing glyphs, and thin linewidth rings because stroke width is position-invariant; the added containment term rejects all three while still rescuing anti-aliasing noise of identical content, whose ink positions do not move. Hue protection in the thin stage now uses alpha-weighted ink-centroid colors instead of extreme-pixel cross-axis residuals, because sub-pixel stroke extremes never reach the token color and made the residual unmeasurable. Guard tests for over-±1px drift, linewidth rings, and glyph loss pass again, and the hm-gate1 fixture suite keeps zero false passes.
+
 ### Fixed
 
 - Scroll capture fixed-band detection now tolerates small localized pixel changes in the system status bar (clock or notification icons). A few changing pixels no longer truncate the detected fixed header and leak immutable browser/system rows into body overlap voting, while rows changed across more than 5% of their pixels still count as moving content.
