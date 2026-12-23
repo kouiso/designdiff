@@ -135,7 +135,9 @@ try {
     if (message.type() === "error") consoleErrors.push(sanitizeConsoleMessage(message.text()));
   });
   page.on("crash", () => rendererCrashes.push("renderer crashed"));
-  await expect(page.getByText("Unmeasured score fixture", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Unmeasured score fixture", exact: true }),
+  ).toBeVisible();
   assert.equal(await page.evaluate(() => typeof window.electronAPI?.project?.list), "function");
   const checkScore = async (name, count) => {
     const values = page.getByTestId("score-ring-value");
@@ -157,9 +159,13 @@ try {
     });
   };
   await checkScore("home", 1);
-  await page.getByText("Unmeasured score fixture", { exact: true }).click();
+  await page.getByRole("heading", { name: "Unmeasured score fixture", exact: true }).click();
   await expect(page.getByText("Fixture design", { exact: true })).toBeVisible();
-  await checkScore("project", 2);
+  await checkScore("project", 1);
+  // ページ一覧はナビゲーターのツリーへ移り、点数の輪ではなく読み上げ文言で未計測を示す。
+  await expect(page.getByTestId("navigator").locator('button:has-text("判定 未実行")')).toHaveCount(
+    1,
+  );
   await page.getByRole("button", { name: "比較を開始", exact: true }).click();
   await expect(page.getByText("デザインと実装を比較", { exact: true })).toBeVisible();
   const compareValue = page.getByTestId("inspector-score-value");
