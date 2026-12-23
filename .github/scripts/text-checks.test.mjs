@@ -597,7 +597,10 @@ test("workflow は既定ブランチの検査ファイルだけを資格情報�
 
 test("workflow の起動条件: issue のラベルの付け外しと PR の下書き化・下書き解除で動く", () => {
   assert.match(WORKFLOW, /issues:\n\s+types: \[[^\]]*\blabeled\b[^\]]*\bunlabeled\b[^\]]*\]/);
-  assert.match(WORKFLOW, /pull_request_target:\n\s+types: \[[^\]]*\bconverted_to_draft\b[^\]]*\]/);
+  assert.match(
+    readWorkflow("text-checks-pr-signal.yml"),
+    /pull_request:\n\s+types: \[[^\]]*\bconverted_to_draft\b[^\]]*\]/,
+  );
 });
 
 test("workflow の concurrency: 件名だけの編集は本文の検査と別の group に分ける", () => {
@@ -1468,4 +1471,441 @@ test("runEventChecks: 件名だけの編集は API を読まず、自分の結�
   assert.equal(skipped.skipped, true);
   assert.deepEqual(ownCore.failures, []);
   assert.equal(own.calls.filter(([name]) => name === "createComment").length, 0);
+});
+
+// ここから PR 本文の中継（signal → relay）の試験。
+// workflow は各テストの中で読む。ファイルが無い時に、全テストではなく該当のテストだけを赤にするため。
+const WORKFLOW_DIR = path.join(ROOT, ".github/workflows");
+function readWorkflow(name) {
+  return readFileSync(path.join(WORKFLOW_DIR, name), "utf8");
+}
+// コメント中の語に試験が引っかからないよう、行全体のコメントと行末の注記を落とす。
+const stripComments = (yaml) =>
+  yaml
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("#"))
+    .map((line) => line.replace(/\s+#\s.*$/, ""))
+    .join("\n");
+const sparseList = (yaml) =>
+  yaml
+    .match(/sparse-checkout: \|\n((?:\s+\.github\/[^\n]+\n)+)/)?.[1]
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+// run: と script: の中身だけを取り出す。if や concurrency の式はシェルや JS に展開されないので対象外。
+function inlineCode(yaml) {
+  const lines = yaml.split("\n");
+  const blocks = [];
+  lines.forEach((line, i) => {
+    const m = line.match(/^(\s*)(?:- )?(?:run|script):\s*(.*)$/);
+    if (!m) return;
+    if (!m[2].startsWith("|")) {
+      blocks.push(m[2]);
+      return;
+    }
+    const indent = line.search(/run:|script:/);
+    for (const next of lines.slice(i + 1)) {
+      if (next.trim() && next.search(/\S/) <= indent) break;
+      blocks.push(next);
+    }
+  });
+  return blocks.join("\n");
+}
+
+test("どの workflow にも、公開リポで起動を止められる PR の特権イベントが残っていない", () => {
+  const banned = join("pull_request", "_target");
+  for (const name of readdirSync(WORKFLOW_DIR)) {
+    assert.ok(!readWorkflow(name).includes(banned), name);
+  }
+});
+
+test("signal は権限・checkout・secret を持たず、固定の文字を出すだけ", () => {
+  const yaml = stripComments(readWorkflow("text-checks-pr-signal.yml"));
+  assert.match(
+    yaml,
+    /^on:\n {2}pull_request:\n {4}types: \[opened, edited, reopened, ready_for_review, converted_to_draft\]\n/m,
+  );
+  assert.match(yaml, /^permissions: \{\}$/m);
+  assert.equal([...yaml.matchAll(/permissions:/g)].length, 1);
+  assert.doesNotMatch(yaml, /uses:|checkout|secrets|env:|\$\{\{/);
+  assert.equal([...yaml.matchAll(/run:/g)].length, 1);
+  assert.match(yaml, /run: echo "[a-z -]+"\n/);
+});
+
+test("relay は signal の完了だけで起き、結論を問わず pull_request の実行だけを扱う", () => {
+  const signalName = readWorkflow("text-checks-pr-signal.yml").match(/^name: (.+)$/m)[1];
+  const yaml = stripComments(readWorkflow("text-checks-pr-relay.yml"));
+  assert.ok(
+    yaml.includes(
+      `on:\n  workflow_run:\n    workflows: ["${signalName}"]\n    types: [completed]\n`,
+    ),
+  );
+  assert.match(yaml, /if: github\.event\.workflow_run\.event == 'pull_request'\n/);
+  assert.doesNotMatch(yaml, /conclusion/);
+  assert.match(yaml, /cancel-in-progress: true/);
+  const group = yaml.match(/group: (.+)/)[1];
+  for (const part of ["workflow_run.event", "head_repository.id", "head_branch"]) {
+    assert.ok(group.includes(part), part);
+  }
+});
+
+test("relay の権限はちょうど4つ", () => {
+  const yaml = stripComments(readWorkflow("text-checks-pr-relay.yml"));
+  assert.equal([...yaml.matchAll(/permissions:/g)].length, 1);
+  assert.deepEqual(
+    yaml
+      .match(/^permissions:\n((?: {2}[^\n]+\n)+)/m)[1]
+      .trim()
+      .split("\n")
+      .map((line) => line.trim()),
+    ["contents: read", "issues: write", "pull-requests: write", "statuses: write"],
+  );
+});
+
+test("relay は既定ブランチだけを取り出し、PR のコードも成果物も使わず、式をコードへ埋めない", () => {
+  const yaml = stripComments(readWorkflow("text-checks-pr-relay.yml"));
+  assert.ok(yaml.includes("ref: $" + "{{ github.event.repository.default_branch }}\n"));
+  assert.equal([...yaml.matchAll(/\bref:/g)].length, 1);
+  assert.ok(yaml.includes("persist-credentials: false"));
+  assert.doesNotMatch(yaml, /repository: /);
+  assert.doesNotMatch(yaml, /pull_request\.head|workflow_run\.head_sha|refs\/pull/);
+  assert.doesNotMatch(yaml, /artifact|gh run download|git fetch|git checkout/i);
+  const code = inlineCode(yaml);
+  assert.ok(code.includes("checks.relayWorkflowRun"));
+  assert.ok(!code.includes("$" + "{{"));
+  assert.deepEqual(sparseList(yaml), sparseList(WORKFLOW));
+  assert.ok(yaml.includes("secrets.PUBLIC_TEXT_EXTRA"));
+  const uses = (text) => [...text.matchAll(/\buses: (\S+)/g)].map((m) => m[1]);
+  assert.deepEqual(uses(yaml), uses(WORKFLOW));
+});
+
+const SHA_A = "a".repeat(40);
+const SHA_B = "b".repeat(40);
+const BASE_ID = 1;
+const FORK_ID = 2;
+
+function pr(number, { repoId = BASE_ID, ref = "feature/x", sha = SHA_A, ...rest } = {}) {
+  return {
+    number,
+    body: `本文${number}`,
+    user: { login: "someone" },
+    draft: false,
+    head: { sha, ref, repo: repoId === null ? null : { id: repoId } },
+    base: { repo: { id: BASE_ID } },
+    ...rest,
+  };
+}
+
+function runPayload({
+  repoId = BASE_ID,
+  branch = "feature/x",
+  sha = SHA_A,
+  owner = "kouiso",
+} = {}) {
+  return {
+    repository: { id: BASE_ID },
+    workflow_run: {
+      event: "pull_request",
+      conclusion: "success",
+      head_sha: sha,
+      head_branch: branch,
+      head_repository: { id: repoId, owner: { login: owner } },
+      // fork からの PR では空になるので、番号の出どころに使わないことを確かめる
+      pull_requests: [{ number: 999 }],
+    },
+  };
+}
+
+function relayGithub({ matched = [], open = matched, failOn = () => false } = {}) {
+  const calls = [];
+  const record = (name) => async (args) => {
+    calls.push([name, args]);
+    if (failOn(name, args)) throw Object.assign(new Error("api failure"), { status: 500 });
+    return {};
+  };
+  const pulls = { list: {} };
+  const issues = {
+    listComments: {},
+    updateComment: record("updateComment"),
+    createComment: record("createComment"),
+  };
+  const github = {
+    paginate: async (method, args) => {
+      const name = method === pulls.list ? "pulls.list" : "listComments";
+      await record(name)(args);
+      if (method !== pulls.list) return [];
+      return args.head ? matched : open;
+    },
+    rest: { pulls, issues, repos: { createCommitStatus: record("status") } },
+  };
+  const of = (name) => calls.filter(([n]) => n === name).map(([, args]) => args);
+  return { github, calls, of };
+}
+
+const GREEN = () => ({ ok: true, hits: [], notices: [] });
+const FORMAT_GREEN = () => ({ ok: true, problems: [] });
+
+async function relay(fake, { payload = runPayload(), ...impl } = {}) {
+  const logs = fakeCore();
+  const result = await caller.relayWorkflowRun({
+    github: fake.github,
+    context: {
+      repo: { owner: "kouiso", repo: "designdiff" },
+      serverUrl: "https://github.com",
+      runId: 77,
+      payload,
+    },
+    core: logs.core,
+    config,
+    processEnv: { PUBLIC_TEXT_EXTRA: "", RUNNER_TEMP: tmpdir() },
+    runPublicCheckImpl: impl.runPublicCheckImpl ?? GREEN,
+    runFormatCheckImpl: impl.runFormatCheckImpl ?? FORMAT_GREEN,
+  });
+  return { result, ...logs };
+}
+
+const states = (fake) => fake.of("status").map((s) => `${s.sha.slice(0, 1)}:${s.state}`);
+
+test("relay: 同じリポの PR は API の番号と head を使い、pending から success にする", async () => {
+  const fake = relayGithub({ matched: [pr(5)] });
+  const { failures } = await relay(fake);
+  assert.deepEqual(failures, []);
+  assert.deepEqual(fake.of("pulls.list")[0], {
+    owner: "kouiso",
+    repo: "designdiff",
+    state: "open",
+    head: "kouiso:feature/x",
+    per_page: 100,
+  });
+  assert.equal(fake.of("listComments")[0].issue_number, 5);
+  assert.deepEqual(states(fake), ["a:pending", "a:success"]);
+  const last = fake.of("status").at(-1);
+  assert.equal(last.context, "text-checks / PR 本文");
+  assert.equal(last.target_url, "https://github.com/kouiso/designdiff/actions/runs/77");
+});
+
+test("relay: fork の PR も head の持ち主とブランチで見つける", async () => {
+  const fake = relayGithub({ matched: [pr(6, { repoId: FORK_ID })] });
+  await relay(fake, { payload: runPayload({ repoId: FORK_ID, owner: "forker" }) });
+  assert.equal(fake.of("pulls.list")[0].head, "forker:feature/x");
+  assert.equal(fake.of("listComments")[0].issue_number, 6);
+});
+
+test("relay: head が進んでいても今の本文を見て、今の head へ結果を付ける", async () => {
+  const fake = relayGithub({ matched: [pr(5, { sha: SHA_B })] });
+  let seen = "";
+  await relay(fake, {
+    runPublicCheckImpl: (text) => {
+      seen = text;
+      return GREEN();
+    },
+  });
+  assert.equal(seen, "本文5");
+  assert.deepEqual(states(fake), ["b:pending", "b:success"]);
+});
+
+test("relay: 同じ head の PR が2件なら両方を検査し、同じ commit には悪い方の結果を付ける", async () => {
+  const fake = relayGithub({ matched: [pr(5), pr(7)] });
+  const { failures } = await relay(fake, {
+    runPublicCheckImpl: (text) =>
+      text === "本文5"
+        ? { ok: false, hits: [{ rule: "金額", line: 1, count: 1 }], notices: [] }
+        : GREEN(),
+  });
+  assert.deepEqual(
+    fake.of("listComments").map((a) => a.issue_number),
+    [5, 7],
+  );
+  assert.deepEqual(states(fake), ["a:pending", "a:failure"]);
+  assert.match(fake.of("status").at(-1).description, /#5 公開内容チェック: 金額/);
+  assert.equal(failures.length, 1);
+});
+
+test("relay: 別ブランチでも同じ commit を head にする PR の違反は success で隠さない", async () => {
+  const other = pr(8, { ref: "other" });
+  const fake = relayGithub({ matched: [pr(5)], open: [pr(5), other] });
+  await relay(fake, {
+    runFormatCheckImpl: (text) =>
+      text === "本文8" ? { ok: false, problems: ["見出しがありません"] } : FORMAT_GREEN(),
+  });
+  assert.deepEqual(states(fake), ["a:pending", "a:failure"]);
+});
+
+test("relay: 別のリポの同名ブランチ、別のブランチ、消えた fork、別の base は対象にしない", async () => {
+  const fake = relayGithub({
+    matched: [
+      pr(1, { repoId: FORK_ID }),
+      pr(2, { ref: "feature/y" }),
+      pr(3, { repoId: null }),
+      pr(4, { base: { repo: { id: 9 } } }),
+    ],
+  });
+  const { failures, infos } = await relay(fake);
+  assert.deepEqual(failures, []);
+  assert.equal(infos.length, 1);
+  assert.equal(fake.calls.length, 1);
+});
+
+test("relay: 該当の PR が無ければ info を出して正常に終える", async () => {
+  const fake = relayGithub();
+  const { failures, infos } = await relay(fake);
+  assert.deepEqual(failures, []);
+  assert.equal(infos.length, 1);
+  assert.equal(fake.of("status").length, 0);
+});
+
+test("relay: 壊れた payload は API を呼ばずに失敗にする", async () => {
+  const broken = [
+    (p) => delete p.workflow_run,
+    (p) => delete p.repository,
+    (p) => {
+      p.workflow_run.event = "push";
+    },
+    (p) => {
+      p.workflow_run.head_sha = "A".repeat(40);
+    },
+    (p) => {
+      p.workflow_run.head_sha = `${SHA_A}\n`;
+    },
+    (p) => {
+      p.workflow_run.head_sha = [SHA_A];
+    },
+    (p) => {
+      p.workflow_run.head_branch = "";
+    },
+    (p) => {
+      p.workflow_run.head_branch = 3;
+    },
+    (p) => {
+      p.workflow_run.head_repository = null;
+    },
+    (p) => {
+      p.workflow_run.head_repository.id = "1";
+    },
+    (p) => {
+      p.workflow_run.head_repository.owner.login = "";
+    },
+  ];
+  for (const mutate of broken) {
+    const payload = runPayload();
+    mutate(payload);
+    const fake = relayGithub({ matched: [pr(5)] });
+    const { failures } = await relay(fake, { payload });
+    assert.equal(failures.length, 1, mutate.toString());
+    assert.equal(fake.calls.length, 0, mutate.toString());
+  }
+});
+
+test("relay: 悪意のあるブランチ名は引数のまま渡し、ログにも状態にも出さない", async () => {
+  for (const branch of ["$(id)", "a\"b'c", "x\n::error::y", "z&state=closed"]) {
+    const fake = relayGithub({ matched: [pr(5, { ref: branch })] });
+    const logs = await relay(fake, { payload: runPayload({ branch }) });
+    const query = fake.of("pulls.list")[0];
+    assert.equal(query.head, `kouiso:${branch}`);
+    assert.equal(query.state, "open");
+    const written = JSON.stringify([
+      logs.infos,
+      logs.warnings,
+      logs.failures,
+      fake.of("status"),
+      fake.of("createComment"),
+    ]);
+    assert.ok(!written.includes(JSON.stringify(branch).slice(1, -1)), JSON.stringify(branch));
+  }
+});
+
+test("relay: 公開内容に当たれば failure にし、当たった文字は状態に書かない", async () => {
+  const text = FAKE.メールアドレス;
+  const fake = relayGithub({ matched: [pr(5, { body: text })] });
+  const { failures } = await relay(fake, { runPublicCheckImpl: caller.runPublicCheck });
+  assert.deepEqual(states(fake), ["a:pending", "a:failure"]);
+  const { description } = fake.of("status").at(-1);
+  assert.match(description, /メールアドレス/);
+  assert.ok(!description.includes("example.com"));
+  assert.match(fake.of("createComment")[0].body, /公開内容チェック: 要確認/);
+  assert.equal(failures.length, 1);
+});
+
+test("relay: 書き方の不足は failure、説明は140文字まで", async () => {
+  const fake = relayGithub({ matched: [pr(5, { body: "x" })] });
+  await relay(fake, { runFormatCheckImpl: caller.runFormatCheck });
+  assert.deepEqual(states(fake), ["a:pending", "a:failure"]);
+  assert.match(fake.of("status").at(-1).description, /書き方チェック: \d+件不足/);
+
+  const long = relayGithub({ matched: [pr(5)] });
+  await relay(long, {
+    runPublicCheckImpl: () => ({
+      ok: false,
+      hits: Array.from({ length: 40 }, (_, i) => ({
+        rule: `追加の禁止語 ${i} 番目`,
+        line: 1,
+        count: 1,
+      })),
+      notices: [],
+    }),
+  });
+  assert.equal(Array.from(long.of("status").at(-1).description).length, 140);
+});
+
+test("relay: ボットと下書きは書き方を飛ばし、公開内容は見る", async () => {
+  for (const override of [{ user: { login: "dependabot[bot]" } }, { draft: true }]) {
+    const fake = relayGithub({ matched: [pr(5, override)] });
+    let publicRuns = 0;
+    await relay(fake, {
+      runPublicCheckImpl: () => {
+        publicRuns += 1;
+        return GREEN();
+      },
+      runFormatCheckImpl: () => {
+        throw new Error("書き方は飛ばす");
+      },
+    });
+    assert.equal(publicRuns, 1);
+    assert.deepEqual(states(fake), ["a:pending", "a:success"]);
+  }
+});
+
+test("relay: 検査が例外なら error にして job を落とし、残りの PR も検査する", async () => {
+  const fake = relayGithub({ matched: [pr(5), pr(7, { sha: SHA_B })] });
+  const { failures } = await relay(fake, {
+    runPublicCheckImpl: (text) => {
+      if (text === "本文5") throw new Error("boom");
+      return GREEN();
+    },
+  });
+  assert.deepEqual(states(fake), ["a:pending", "b:pending", "a:error", "b:success"]);
+  assert.equal(failures.length, 1);
+});
+
+test("relay: コメントの API が落ちた PR は error、他の PR は続ける", async () => {
+  const fake = relayGithub({
+    matched: [pr(5), pr(7, { sha: SHA_B })],
+    failOn: (name, args) => name === "listComments" && args.issue_number === 5,
+  });
+  const { failures } = await relay(fake);
+  assert.deepEqual(states(fake), ["a:pending", "b:pending", "a:error", "b:success"]);
+  assert.equal(failures.length, 1);
+});
+
+test("relay: 同じ commit の PR を調べる API が落ちたら error", async () => {
+  const fake = relayGithub({
+    matched: [pr(5)],
+    failOn: (name, args) => name === "pulls.list" && !args.head,
+  });
+  const { failures } = await relay(fake);
+  assert.deepEqual(states(fake), ["a:pending", "a:error"]);
+  assert.equal(failures.length, 1);
+});
+
+test("relay: PR を探す API が落ちたら例外のまま job を落とす", async () => {
+  const fake = relayGithub({ failOn: (name) => name === "pulls.list" });
+  await assert.rejects(relay(fake), /api failure/);
+});
+
+test("relay: 状態を書けない時は job を落とし、検査は続ける", async () => {
+  const fake = relayGithub({ matched: [pr(5)], failOn: (name) => name === "status" });
+  const { failures } = await relay(fake);
+  assert.equal(fake.of("listComments").length, 1);
+  assert.equal(fake.of("status").length, 2);
+  assert.equal(failures.length, 1);
 });
