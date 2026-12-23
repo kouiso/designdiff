@@ -41,11 +41,12 @@ commit status の値は次のとおり。説明には規則の名前と件数な
 ## 中継の限界
 
 - relay の定義と caller は既定ブランチの版が使われる。導入する PR 自身では動作を確かめられず、既定ブランチへ入った後に効く。
-- PR に merge conflict がある間、`pull_request` は起動しないので、本文の編集は検査されない。
+- PR に merge conflict がある間、`pull_request` は起動しないので、本文の編集は検査されない。push で conflict を解消すると `synchronize` で起動し、今の本文を検査し直す。
 - 外部の初回投稿者の PR は、実行の承認待ちになる。承認されるまで検査が走らないことがある。
 - signal は PR 側の定義が使われるので、PR から書き換えや削除ができる。その場合は PR 本文の検査が起きない。下の CODEOWNERS レビューで止める。
 - 件名だけの編集や base の変更でも、本文を検査し直す。同じ結果なら通知コメントは変わらないので害は無い。
-- 起動する操作は以前と同じで、push（`synchronize`）では起きない。push した後の新しい commit には status が付かないので、この status は必須チェックに向かない。
+- push（`synchronize`）でも起動し、新しい head に status を付ける。
+- head の commit message に `[skip ci]` があると、signal は起動しない。
 - PR を探す API が失敗した時は head が分からないので status を書き換えられない。relay の実行が赤になる。
 - status を2回とも書けない時は、前の status が残る。relay の実行が赤になる。
 - concurrency の group 名は大文字小文字を区別しない。同じリポの中で大文字小文字だけが違うブランチの検査が重なると、片方が取り消されて `pending` が残ることがある。本文を編集すれば再実行される。

@@ -1523,7 +1523,7 @@ test("signal は権限・checkout・secret を持たず、固定の文字を出�
   const yaml = stripComments(readWorkflow("text-checks-pr-signal.yml"));
   assert.match(
     yaml,
-    /^on:\n {2}pull_request:\n {4}types: \[opened, edited, reopened, ready_for_review, converted_to_draft\]\n/m,
+    /^on:\n {2}pull_request:\n {4}types: \[opened, edited, reopened, synchronize, ready_for_review, converted_to_draft\]\n/m,
   );
   assert.match(yaml, /^permissions: \{\}$/m);
   assert.equal([...yaml.matchAll(/permissions:/g)].length, 1);

@@ -4,7 +4,7 @@ name: Text Checks PR Signal
 # この定義は PR 側の版が使われうるので、権限もコードの取り出しも持たせず、イベントの値も使わない。
 on:
   pull_request:
-    types: [opened, edited, reopened, ready_for_review, converted_to_draft]
+    types: [opened, edited, reopened, synchronize, ready_for_review, converted_to_draft]
 
 permissions: {}
 
