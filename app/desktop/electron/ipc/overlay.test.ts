@@ -84,6 +84,16 @@ const invoke = async (handlers: Map<string, Handler>, channel: string, ...args: 
   return handler({}, ...args);
 };
 
+const createDeferred = <T>() => {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (reason: Error) => void = () => undefined;
+  const promise = new Promise<T>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+};
+
 const VALID_BASE64 = "aGVsbG8=";
 
 describe("registerOverlayHandlers", () => {
@@ -447,4 +457,63 @@ describe("繋がらないときの粘り方", () => {
     expect(probed.some((url) => url.includes("localhost"))).toBe(true);
     expect(mocks.webContents.loadURL).toHaveBeenCalledWith("http://127.0.0.1:5173/");
   }, 20_000);
+
+  it("読み込み中に閉じたら、試し直さずに終わること", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve({ ok: true })),
+    );
+    const load = createDeferred<undefined>();
+    mocks.webContents.loadURL.mockReturnValueOnce(load.promise).mockResolvedValue(undefined);
+    const handlers = await registerAndCollect();
+
+    const opening = invoke(handlers, "overlay:open", "https://example.test/");
+    const settled = expect(opening).rejects.toThrow(/取り消/);
+    await vi.waitFor(() => expect(mocks.webContents.loadURL).toHaveBeenCalledTimes(1));
+    await invoke(handlers, "overlay:close");
+    load.reject(new Error("net::ERR_FAILED"));
+
+    await settled;
+    expect(mocks.WebContentsView).toHaveBeenCalledTimes(1);
+    expect(mocks.mainWindow.contentView.removeChildView).toHaveBeenCalledTimes(1);
+  });
+
+  it("接続を確かめている間に閉じたら、表示を作らないこと", async () => {
+    const probe = createDeferred<{ ok: boolean }>();
+    const fetchMock = vi.fn(() => probe.promise);
+    vi.stubGlobal("fetch", fetchMock);
+    const handlers = await registerAndCollect();
+
+    const opening = invoke(handlers, "overlay:open", "http://localhost:5173/");
+    const settled = expect(opening).rejects.toThrow(/取り消/);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await invoke(handlers, "overlay:close");
+    probe.resolve({ ok: true });
+
+    await settled;
+    expect(mocks.WebContentsView).not.toHaveBeenCalled();
+    expect(mocks.mainWindow.removeListener).toHaveBeenCalledWith("resize", expect.any(Function));
+  });
+
+  it("取り消した読み込みの後始末で、開き直したサイトを壊さないこと", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve({ ok: true })),
+    );
+    const load = createDeferred<undefined>();
+    mocks.webContents.loadURL.mockReturnValueOnce(load.promise).mockResolvedValue(undefined);
+    const handlers = await registerAndCollect();
+
+    const opening = invoke(handlers, "overlay:open", "https://example.test/old");
+    const settled = expect(opening).rejects.toThrow(/取り消/);
+    await vi.waitFor(() => expect(mocks.webContents.loadURL).toHaveBeenCalledTimes(1));
+    await invoke(handlers, "overlay:close");
+    await invoke(handlers, "overlay:open", "https://example.test/new");
+    mocks.mainWindow.removeListener.mockClear();
+    load.reject(new Error("net::ERR_FAILED"));
+
+    await settled;
+    expect(mocks.mainWindow.removeListener).not.toHaveBeenCalled();
+    await expect(invoke(handlers, "overlay:set-image", VALID_BASE64, 0.5)).resolves.toBeUndefined();
+  });
 });

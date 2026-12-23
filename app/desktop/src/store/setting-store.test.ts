@@ -123,3 +123,25 @@ describe("Figma のログイン状態", () => {
     expect(useSettingStore.getState().oauthState).toEqual({ mode: "pat" });
   });
 });
+
+describe("自動再比較", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useSettingStore.setState({ autoCompare: false });
+    window.electronAPI.getFigmaToken = vi.fn().mockResolvedValue(null);
+  });
+
+  it("初めて使う時は切になっている", async () => {
+    await useSettingStore.getState().loadSettings();
+    expect(useSettingStore.getState().autoCompare).toBe(false);
+  });
+
+  it.each([true, false])("%s にした値を次の起動で読み戻す", async (value) => {
+    useSettingStore.getState().setAutoCompare(value);
+    useSettingStore.setState({ autoCompare: !value });
+
+    await useSettingStore.getState().loadSettings();
+
+    expect(useSettingStore.getState().autoCompare).toBe(value);
+  });
+});

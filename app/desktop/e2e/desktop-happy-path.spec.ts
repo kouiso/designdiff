@@ -113,17 +113,16 @@ test.describe("Desktop Happy Path E2E", () => {
     });
   });
 
-  // 設定はダイアログではなくヘッダーのナビゲーションから開くページになっている。
   test.describe("設定画面", () => {
-    test("ヘッダーの設定から設定画面へ遷移できること", async ({ page }) => {
+    test("ナビゲーションの設定から設定の窓を開けること", async ({ page }) => {
       await page.goto("/");
       await page.waitForLoadState("networkidle");
 
       await openSettings(page);
 
       await expect(page.getByRole("heading", { name: "設定", exact: true })).toBeVisible();
-      await expect(page.getByText("Figma接続")).toBeVisible();
-      await expect(page.getByText("外観")).toBeVisible();
+      await expect(page.getByText("Figma トークン", { exact: true })).toBeVisible();
+      await expect(page.getByText("ダークモード", { exact: true })).toBeVisible();
 
       await page.screenshot({
         path: path.join(EVIDENCE_DIR, "e2e-desktop-settings.png"),

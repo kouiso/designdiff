@@ -6,11 +6,11 @@ import {
   useNavItems,
 } from "@/component/layout/nav-control";
 
-import type { Page } from "../../app";
+import type { NavTarget } from "../../app";
 
 // ネイティブビューの幅は実装ページの表示幅そのもの。左の欄を置くと
 // ブレークポイントと実測の差分が変わるので、ライブオーバーレイでは上に出す。
-export function OverlayTopBar({ onNavigate }: { onNavigate: (page: Page) => void }) {
+export function OverlayTopBar({ onNavigate }: { onNavigate: (page: NavTarget) => void }) {
   const { navItems, settingsItem, activeId } = useNavItems("live_overlay");
 
   return (

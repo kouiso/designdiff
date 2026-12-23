@@ -178,6 +178,8 @@ export function useCanvasZoomPan({
   // キーボードショートカット
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // WHY: 上に開いた窓の中のキー操作（Space でのスイッチの切り替えなど）を奪わない。
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       if (e.code === "Space" && !e.repeat) {
         e.preventDefault();
         panRef.current.isSpacePressed = true;

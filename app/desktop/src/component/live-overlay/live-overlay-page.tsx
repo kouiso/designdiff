@@ -27,7 +27,8 @@ export function LiveOverlayPage({ onNavigate }: LiveOverlayPageProps) {
     getOverlay().then((overlay) => {
       if (cancelled || !overlay) return;
 
-      if (!useOverlayStore.getState().isOpen) {
+      const { isOpen: siteIsOpen, isLoading } = useOverlayStore.getState();
+      if (!siteIsOpen && !isLoading) {
         overlay.close();
       }
 

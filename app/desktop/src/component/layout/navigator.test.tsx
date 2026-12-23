@@ -50,7 +50,7 @@ describe("Navigator の機能一覧", () => {
 
   it("ロゴでホームへ、新規比較で比較画面へ移れる", () => {
     const { onNavigate } = renderNavigator("compare");
-    fireEvent.click(screen.getByText("FigDiff"));
+    fireEvent.click(screen.getByRole("button", { name: "FigDiff" }));
     expect(onNavigate).toHaveBeenCalledWith("home");
     fireEvent.click(screen.getByRole("button", { name: "新規比較" }));
     expect(onNavigate).toHaveBeenCalledWith("compare");

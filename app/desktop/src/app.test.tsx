@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Project } from "@figdiff/shared";
@@ -31,6 +31,8 @@ const projectsById = new Map([
   [projectA.id, projectA],
   [projectB.id, projectB],
 ]);
+
+const { openSite: originalOpenSite, closeSite: originalCloseSite } = useOverlayStore.getState();
 
 afterEach(cleanup);
 
@@ -66,6 +68,14 @@ beforeEach(() => {
     },
   });
 
+  useOverlayStore.setState({
+    openSite: originalOpenSite,
+    closeSite: originalCloseSite,
+    url: "",
+    isOpen: false,
+    isLoading: false,
+    error: null,
+  });
   useProjectListStore.setState({
     projects: [],
     isLoading: false,
@@ -98,15 +108,64 @@ describe("App", () => {
     expect(window.electronAPI.project.load).toHaveBeenCalledWith(projectB.id);
   });
 
-  it("設定へ遷移するとタブ選択が外れて設定画面だけが残る", async () => {
+  it("設定は窓で開き、開いているタブと画面をそのまま残す", async () => {
     render(<App />);
+
+    const trigger = screen.getByRole("button", { name: "設定" });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole("dialog", { name: "設定" });
+    expect(useTabStore.getState().activeTabId).toBe("tab-a");
+    expect(screen.getByTestId("page-tab-strip")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "閉じる" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("ライブオーバーレイから設定を開くと、窓を隠すサイトの表示を閉じる", () => {
+    const closeSite = vi.fn();
+    useOverlayStore.setState({ closeSite });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "ライブオーバーレイ" }));
+    expect(closeSite).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
 
-    await waitFor(() => {
-      expect(useTabStore.getState().activeTabId).toBeNull();
-    });
-    expect(screen.queryByTestId("project-view")).not.toBeInTheDocument();
+    expect(closeSite).toHaveBeenCalledOnce();
+    expect(screen.getByRole("dialog", { name: "設定" })).toBeInTheDocument();
+  });
+
+  it("サイトの読み込み中に設定を開いても、後からサイトが窓を隠さない", async () => {
+    const pending = Promise.withResolvers<undefined>();
+    vi.mocked(window.electronAPI.overlay.open).mockReturnValueOnce(pending.promise);
+    useOverlayStore.setState({ url: "http://localhost:3000" });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "ライブオーバーレイ" }));
+    await waitFor(() => expect(window.electronAPI.overlay.open).toHaveBeenCalled());
+    vi.mocked(window.electronAPI.overlay.close).mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    await waitFor(() => expect(window.electronAPI.overlay.close).toHaveBeenCalled());
+    await act(async () => pending.resolve(undefined));
+
+    expect(screen.getByRole("dialog", { name: "設定" })).toBeInTheDocument();
+    expect(useOverlayStore.getState()).toMatchObject({ isOpen: false, isLoading: false });
+  });
+
+  it("サイトの読み込み中にライブオーバーレイのタブを離れたら、読み込みを取り消す", async () => {
+    const pending = Promise.withResolvers<undefined>();
+    vi.mocked(window.electronAPI.overlay.open).mockReturnValueOnce(pending.promise);
+    useOverlayStore.setState({ url: "http://localhost:3000" });
+    useTabStore.getState().setTabPage("tab-a", "live_overlay");
+    render(<App />);
+    await waitFor(() => expect(window.electronAPI.overlay.open).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByText("Project B"));
+    await waitFor(() => expect(useOverlayStore.getState().isLoading).toBe(false));
+    await act(async () => pending.reject(new Error("cancelled")));
+    expect(useOverlayStore.getState().error).toBeNull();
   });
 
   it("ライブオーバーレイへ遷移した後ホームへ戻ると開いていたサイトを閉じる", async () => {
@@ -160,20 +219,32 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "ホーム" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("設定表示中にタブが選択されたら設定を閉じてタブ内容へ戻る", async () => {
+  it("最後のタブを閉じると専用の案内を出し、ボタンでホームへ移る", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    await waitFor(() => {
-      expect(useTabStore.getState().activeTabId).toBeNull();
-    });
+    fireEvent.click(screen.getByLabelText("Project A を閉じる"));
+    expect(screen.queryByTestId("empty-window")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Project B を閉じる"));
 
-    fireEvent.click(within(screen.getByTestId("project-tab-bar")).getByText("Project B"));
+    expect(await screen.findByTestId("empty-window")).toBeInTheDocument();
+    expect(screen.queryByTestId("navigator")).not.toBeInTheDocument();
 
-    await waitFor(() => {
-      expect(useTabStore.getState().activeTabId).toBe("tab-b");
+    fireEvent.click(screen.getByRole("button", { name: "プロジェクトを開く" }));
+    expect(screen.queryByTestId("empty-window")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "ホーム" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("ホームを見ている時に最後のタブを閉じても、ホームのまま変わらない", () => {
+    useTabStore.setState({
+      tabs: [{ id: "tab-a", projectId: projectA.id, label: projectA.name, page: "project_view" }],
     });
-    expect(screen.getAllByText("Project B").length).toBeGreaterThan(0);
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "ホーム" }));
+    fireEvent.click(screen.getByLabelText("Project A を閉じる"));
+
+    expect(useTabStore.getState().tabs).toEqual([]);
+    expect(screen.queryByTestId("empty-window")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "ホーム" })).toHaveAttribute("aria-current", "page");
   });
 });
 

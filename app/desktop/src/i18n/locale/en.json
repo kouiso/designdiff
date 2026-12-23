@@ -52,6 +52,11 @@
     "pageCount": "{{count}} pages",
     "quickCompare": "Quick Compare (Legacy)"
   },
+  "emptyWindow": {
+    "title": "No project is open",
+    "hint": "Open a project from <b>+</b> at the top, or with the button below.",
+    "open": "Open a project"
+  },
   "project": {
     "pageTitle": "Select a Frame to Compare",
     "pageDescription": "Choose the frame you want to compare from the Figma file and load the design image.",
@@ -293,7 +298,6 @@
     "title": "Settings",
     "description": "Configure FigDiff preferences.",
     "pageDescription": "Connection settings and behavior options for FigDiff",
-    "figmaConnection": "Figma Connection",
     "figmaConnected": "Figma connected",
     "logout": "Logout",
     "loginWithFigma": "Login with Figma",
@@ -301,8 +305,6 @@
     "usePat": "Use a Personal Access Token instead",
     "hidePat": "Hide PAT",
     "oauthStatusLoadFailed": "Failed to load Figma connection status.",
-    "appearance": "Appearance",
-    "compareSettings": "Compare Settings",
     "token": "Figma Personal Access Token",
     "tokenMasked": "••••••••••••••••",
     "tokenPlaceholder": "figd_...",
@@ -317,15 +319,17 @@
     "light": "Light",
     "darkMode": "Dark Mode",
     "darkModeDesc": "Use dark color scheme",
-    "threshold": "Default Diff Threshold",
-    "thresholdDesc": "Values above this threshold are treated as differences.",
+    "threshold": "Diff threshold",
+    "thresholdDesc": "Pixels above this difference count as a diff",
     "language": "Language",
     "languageDesc": "Select display language",
     "languageJapanese": "Japanese",
     "languageEnglish": "English",
     "autoCompare": "Auto Re-Compare",
-    "autoCompareDesc": "Automatically run comparison after screenshot capture",
-    "toggleTheme": "Toggle theme"
+    "autoCompareDesc": "Runs again when an input changes",
+    "toggleTheme": "Toggle theme",
+    "figmaToken": "Figma token",
+    "figmaTokenDesc": "Used to load frames"
   },
   "tokenDialog": {
     "title": "Figma Token Required",

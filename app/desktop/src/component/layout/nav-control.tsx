@@ -14,11 +14,11 @@ import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/util";
 import { useSettingStore } from "@/store/setting-store";
 
-import type { Page } from "../../app";
+import type { NavTarget, Page } from "../../app";
 import type { LucideIcon } from "lucide-react";
 
 export interface NavItem {
-  id: Page;
+  id: NavTarget;
   icon: LucideIcon;
   label: string;
 }
@@ -46,7 +46,7 @@ export function NavButton({
 }: {
   item: NavItem;
   active: boolean;
-  onNavigate: (page: Page) => void;
+  onNavigate: (page: NavTarget) => void;
   className?: string;
 }) {
   const Icon = item.icon;

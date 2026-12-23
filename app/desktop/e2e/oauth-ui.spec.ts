@@ -19,8 +19,10 @@ test.describe("OAuth UI 描画検証", () => {
     await page.waitForLoadState("networkidle");
     await openSettings(page);
 
-    await expect(page.getByText("Figma接続")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Figma でログイン" })).toBeVisible();
+    await expect(page.getByText("Figma トークン", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("dialog").getByRole("button", { name: "Figma でログイン" }),
+    ).toBeVisible();
 
     // PAT は畳まれた状態が既定。OAuth を先に見せる作りになっている。
     await expect(page.getByPlaceholder("figd_...")).toBeHidden();
@@ -39,7 +41,9 @@ test.describe("OAuth UI 描画検証", () => {
     await page.waitForLoadState("networkidle");
     await openSettings(page);
 
-    await expect(page.getByRole("button", { name: "Figma でログイン" })).toBeEnabled();
+    await expect(
+      page.getByRole("dialog").getByRole("button", { name: "Figma でログイン" }),
+    ).toBeEnabled();
 
     await revealPatInput(page);
     const patInput = page.getByPlaceholder("figd_...");

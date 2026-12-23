@@ -180,14 +180,14 @@ export const TabBar = ({ onNavigate }: TabBarProps) => {
   return (
     <div
       style={{
-        height: 40,
+        height: 42,
         flexShrink: 0,
         display: "flex",
         alignItems: "center",
         gap: 4,
         padding: "0 8px",
         borderBottom: "1px solid var(--border)",
-        background: "var(--bg)",
+        background: "var(--surface)",
         overflowX: "auto",
       }}
       className="scroll"

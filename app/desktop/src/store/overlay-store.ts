@@ -57,6 +57,9 @@ interface OverlayState {
   }) => Promise<void>;
 }
 
+// WHY: 読み込み中に閉じた後で終わった open の結果を捨てるため、閉じるたびに進める。
+let closeGeneration = 0;
+
 export const useOverlayStore = create<OverlayState>((set, get) => ({
   url: "",
   isOpen: false,
@@ -88,9 +91,11 @@ export const useOverlayStore = create<OverlayState>((set, get) => ({
     const trimmed = url.trim();
     if (!trimmed) return;
 
+    const generation = closeGeneration;
     set({ isLoading: true, error: null });
 
     const overlay = await getOverlay();
+    if (generation !== closeGeneration) return;
     if (!overlay) {
       set({
         error: "Overlay is only available in desktop mode",
@@ -101,13 +106,16 @@ export const useOverlayStore = create<OverlayState>((set, get) => ({
 
     try {
       await overlay.open(trimmed);
+      if (generation !== closeGeneration) return;
       set({ isOpen: true, isLoading: false, currentUrl: trimmed });
     } catch (e) {
+      if (generation !== closeGeneration) return;
       set({ error: String(e), isLoading: false });
     }
   },
 
   closeSite: async () => {
+    closeGeneration += 1;
     try {
       const { stopToggle } = get();
       await stopToggle();
@@ -116,6 +124,7 @@ export const useOverlayStore = create<OverlayState>((set, get) => ({
     } finally {
       set({
         isOpen: false,
+        isLoading: false,
         currentUrl: null,
         overlayImageBase64: null,
         showOverlay: false,
@@ -399,14 +408,17 @@ export const useOverlayStore = create<OverlayState>((set, get) => ({
   startFromActiveSession: async (session) => {
     const { implementationUrl, designImagePath } = session;
     if (!implementationUrl) return;
+    const generation = closeGeneration;
     get().setUrl(implementationUrl);
     if (get().isOpen) {
       const overlay = await getOverlay();
       if (overlay) {
         try {
           await overlay.open(implementationUrl);
+          if (generation !== closeGeneration) return;
           set({ currentUrl: implementationUrl });
         } catch (e) {
+          if (generation !== closeGeneration) return;
           set({ error: String(e) });
           return;
         }
@@ -414,9 +426,11 @@ export const useOverlayStore = create<OverlayState>((set, get) => ({
     } else {
       await get().openSite();
     }
+    if (generation !== closeGeneration) return;
     if (designImagePath && window.electronAPI?.activeSession) {
       try {
         const base64 = await window.electronAPI.activeSession.readImage(designImagePath);
+        if (generation !== closeGeneration) return;
         if (base64) {
           await get().setOverlayImage(base64);
         }
