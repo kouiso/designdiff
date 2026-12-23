@@ -72,7 +72,7 @@ function ScreenshotLoader({
   const { t } = useTranslation();
 
   return (
-    <div className="flex min-w-[min(260px,100%)] flex-1 flex-wrap items-center gap-2">
+    <div className="flex min-w-[min(340px,100%)] flex-1 flex-wrap items-center gap-2">
       <StepDot done={hasScreenshot} fallback="2" />
       <span className="whitespace-nowrap font-medium text-sm">{t("compare.screenshotLabel")}</span>
       {hasScreenshot ? (
