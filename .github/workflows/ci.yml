@@ -59,7 +59,8 @@ jobs:
 
   e2e:
     name: E2E (Playwright)
-    runs-on: ${{ vars.RUNNER_LINUX }}
+    # WHY: ubuntu-latest は 26.04 へ進み、Playwright 1.60 が chromium を入れられない
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     if: github.event.pull_request.draft == false
     steps:

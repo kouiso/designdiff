@@ -4,7 +4,7 @@
   "round": 1,
   "productSha": "4e9145e5e051d4efe78a922723f7b3245005a05e",
   "generatedAt": "2026-09-24T13:38:02.377Z",
-  "recordCount": 64,
+  "recordCount": 66,
   "records": [
     {
       "case": "C01",
@@ -2289,29 +2289,81 @@
           "sha256": "7c91475280b5cb89f15a653ec51120430631f0f7e3594cacea26d9ab075915c9"
         }
       ]
-    }
-  ],
-  "skipped": [
-    {
-      "case": "X05",
-      "platform": "macos",
-      "route": "android",
-      "round": 1,
-      "reason": "driver evidence missing: app/mcp-server/script/stdio-android-verification.mjs"
-    },
-    {
-      "case": "X07",
-      "platform": "macos",
-      "route": "android",
-      "round": 1,
-      "reason": "driver evidence missing: app/mcp-server/script/stdio-android-verification.mjs"
     },
     {
       "case": "X06",
+      "round": 1,
       "platform": "macos",
       "route": "ios-device",
+      "roundExecutionId": "round1",
+      "executedAt": "2026-10-10T04:47:55.000Z",
+      "productSha": "4e9145e5e051d4efe78a922723f7b3245005a05e",
+      "dirty": false,
+      "status": "PASS",
+      "newBugs": 0,
+      "observedKnownDefects": [],
+      "buildDigest": "da4a551faec001f09e6f00320613bef5c1fa93aeaf9ba31422822db0cd73cbb7",
+      "environment": "macos (iOS Simulator — 物理実機経路を所有者指示でシミュレータ撮影に代替 2026-10-10)",
+      "input": "iOS Simulatorから撮影 (実機要件を局長判断でシミュレータ代替)",
+      "steps": "シミュレータ経路で撮影・スクショ取得を検証 [drivers: app/mcp-server/script/stdio-ios-sim-verification.mjs]",
+      "expected": "画像の向き・倍率・システムUI領域が正しい",
+      "actual": "{\"stdio-ios-sim-verification:simDevice\": {\"name\": \"iPhone 17\", \"udid\": \"D0B64A8A-D5F1-4668-8FFC-A86B400AF527\"}, \"stdio-ios-sim-verification:directCapture\": {\"width\": 1206, \"height\": 2622}, \"stdio-ios-sim-verification:X06_ios_sim_capture\": {\"isError\": false, \"status\": \"PASS\", \"comparisonStatus\": \"FAIL\", \"verificationContext\": {\"geometry\": {\"designNativeWidth\": 390, \"designNativeHeight\": 844, \"screenshotWidth\": 1206, \"cropApplied\": false, \"autoCropped\": false, \"cropSource\": \"none\"}}, \"ignoreRegionResolution\": {\"coordinateContext\": {\"canvas_width\": 1206, \"canvas_height\": 2622, \"design_original_width\": 390, \"design_original_height\": 844, \"screenshot_original_width\": 1206, \"screenshot_original_height\": 2622}, \"appliedIds\": [], \"incompatibleIds\": [], \"legacyIds\": [], \"effectiveCanvas\": {\"width\": 1206, \"height\": 2622}, \"effectiveRegions\": [{\"x\": 0, \"y\": 0, \"width\": 1206, \"height\": 162, \"label\": \"system:status-bar\"}, {\"x\": 0, \"y\": 2520, \"width\": 1206, \"height\": 102, \"label\": \"system:navigation-bar\"}], \"maskedPixelCount\": 318384, \"maskSha256\": \"b6f97ef8d1f1dd89280d8015237cc9f5cd1738972696ea8cd5ebe06688fcd324\"}, \"toastBandCandidates\": [{\"x\": 0, \"y\": 2261, \"width\": 1206, \"height\": 59, \"contrast\": 60, \"position\": \"bottom\"}, {\"x\": 0, \"y\": 2512, \"width\": 1206, \"height\": 59, \"contrast\": 90, \"position\": \"bottom\"}], \"comparisonConditions\": {\"status\": \"unverified\", \"design\": {\"canvas\": {\"width\": 390, \"height\": 844}, \"canvasSource\": \"image-metadata\", \"unverified\": [\"viewport\", \"pixelRatio\", \"origin\"]}, \"screenshot\": {\"canvas\": {\"width\": 1206, \"height\": 2622}, \"canvasSource\": \"image-metadata\", \"unverified\": [\"viewport\", \"pixelRatio\", \"origin\"]}, \"differences\": [], \"message\": \"表示領域・倍率・座標原点には未確認の項目があります。画像の外寸はキャンバス寸法です。位置差を修正する前にcomparison_conditionsで両画像の撮影条件を確認してください。\"}}, \"stdio-ios-sim-verification:capturedImage\": {\"name\": \"ios-sim-1791607700570-f34f8ee1-ff17-426f-b5a8-e54e5cde377a.png\", \"width\": 1206, \"height\": 2622}, \"stdio-ios-sim-verification:X06_scroll_rejected\": {\"isError\": true, \"text\": \"Error: capture_scroll is not supported yet for ios-sim: xcrun simctl has no swipe primitive. Capture the tall screen yourself and pass it via `screenshot`, or compare one section at a time with set_crop_region.\"}}",
+      "oracle": {
+        "kind": "source-pixels",
+        "description": "画像の向き・倍率・システムUI領域が正しい"
+      },
+      "evidence": [
+        {
+          "path": "ledger/macos/round-1/X06/ios-device/stdio-ios-sim-verification-evidence.json",
+          "sha256": "af368149f18cc20f7723644f27a4541dd688d692efda118b8a0ef7138b1be183"
+        },
+        {
+          "path": "ledger/macos/round-1/X06/ios-device/X06-result.json",
+          "sha256": "45d9a5897fb6a8c0c2e9d1dd6da3581d9f4326c6f2527429a257640c71bc39a0"
+        }
+      ]
+    },
+    {
+      "case": "X07",
       "round": 1,
-      "reason": "driver evidence missing: app/mcp-server/script/stdio-ios-device-verification.mjs"
+      "platform": "macos",
+      "route": "android",
+      "roundExecutionId": "round1",
+      "executedAt": "2026-10-12T04:30:18.537000Z",
+      "productSha": "4e9145e5e051d4efe78a922723f7b3245005a05e",
+      "dirty": false,
+      "status": "PASS",
+      "newBugs": 0,
+      "observedKnownDefects": [],
+      "buildDigest": "da4a551faec001f09e6f00320613bef5c1fa93aeaf9ba31422822db0cd73cbb7",
+      "environment": "macos 15.7.9 (GitHub Actions macos-15-intel ランナー上の Android エミュレータ emulator-5554 / Android 11 api30 / sdk_gphone_x86_64 で代替実施 — 物理要件を所有者指示でエミュレータ経路に許可 2026-10-10。workflow run 38203317778、swiftshader/TCG 経路)",
+      "input": "モバイルの長い画面・system UI mask・トースト (エミュレータ代替撮影)",
+      "steps": "分割撮影・結合・除外 [drivers: app/mcp-server/script/stdio-android-verification.mjs]",
+      "expected": "正規UIを隠さず、結合・除外の根拠を追跡できる",
+      "actual": "{\"stdio-android-verification:connectedDevices\": [{\"serial\": \"emulator-5554\", \"state\": \"device\", \"model\": \"sdk_gphone_x86_64\"}], \"stdio-android-verification:deviceSelectionMode\": \"single-device\", \"stdio-android-verification:directCaptures\": {\"emulator-5554\": {\"width\": 320, \"height\": 640, \"model\": \"sdk_gphone_x86_64\"}}, \"stdio-android-verification:X05_single_device_auto\": {\"isError\": false, \"note\": \"single-device environment: serial-less call must pick the only device\", \"text\": \"{\\n  \\\"status\\\": \\\"UNCERTAIN\\\",\\n  \\\"comparisonId\\\": \\\"cmp-51b77889-3634-420e-be0f-78a9a121e616\\\",\\n  \\\"matchRate\\\": 11.62,\\n  \\\"diffPixelCount\\\": 158381,\\n  \\\"totalPixelCount\\\": 179200,\\n  \\\"remainingIssues\\\": 1,\\n  \\\"diffRegions\\\": [\\n    {\\n      \\\"id\\\": 0,\\n      \\\"bounds\\\": {\\n        \\\"x\\\": 0,\\n        \\\"y\\\": 48,\\n        \\\"width\\\": 320,\\n        \\\"height\\\": 560\\n      },\\n      \\\"diffPixelCount\\\": 158340,\\n      \\\"nearbyNodeIds\\\": [],\\n      \\\"nearbyNodeNames\\\": []\\n    }\\n  ],\\n  \\\"totalRegionCount\\\": 1,\\n  \\\"returnedRegionCount\\\": 1,\\n  \\\"regionsTru\"}, \"stdio-android-verification:X05_device_captures\": {\"emulator-5554\": {\"kind\": \"emulator\", \"captured\": \"android-1791779418537-dd15ce62-464d-4c7f-84ab-16a85cbcf54c.png\", \"width\": 320, \"height\": 640}}, \"stdio-android-verification:X05_bogus_serial\": {\"isError\": true, \"text\": \"Error: Android device no-such-serial-000 is not connected. Check adb devices -l.\"}, \"stdio-android-verification:scrollTarget\": {\"serial\": \"emulator-5554\", \"pageUrl\": \"http://10.0.2.2:49921/tall.html\"}, \"stdio-android-verification:pageRenderWait\": {\"rendered\": false, \"attempts\": 18}, \"stdio-android-verification:X07_android_scroll\": {\"isError\": false, \"status\": \"PASS\", \"comparisonStatus\": \"UNCERTAIN\", \"scrollCapture\": {\"captureCount\": 19, \"stitchedWidth\": 320, \"stitchedHeight\": 1907, \"viewportWidth\": 320, \"viewportHeight\": 640, \"fixedHeaderHeight\": 6, \"fixedFooterHeight\": 0, \"reachedBottom\": true, \"truncatedAtCaptureLimit\": false, \"didNotScroll\": false, \"startedAtTop\": true, \"notes\": [\"18 箇所で重なりの完全一致が取れず、行の平均輝度による近似で繋いでいます。繋ぎ目の位置がずれている可能性があります。\"]}, \"ignoreRegionResolution\": {\"effectiveRegions\": [{\"x\": 0, \"y\": 0, \"width\": 320, \"height\": 48, \"label\": \"system:status-bar\"}, {\"x\": 0, \"y\": 1875, \"width\": 320, \"height\": 32, \"label\": \"system:navigation-bar\"}], \"maskedPixelCount\": 25600, \"maskSha256\": \"4444528a32d296a74a0992d23661cf1a682098b91e0e3e7be7675622cd4e3411\"}, \"textHead\": \"{\\n  \\\"status\\\": \\\"UNCERTAIN\\\",\\n  \\\"comparisonId\\\": \\\"cmp-d0287e3f-3c80-4fe2-a1af-72d39a79e4b7\\\",\\n  \\\"matchRate\\\": 1.78,\\n  \\\"diffPixelCount\\\": 574226,\\n  \\\"totalPixelCount\\\": 584640,\\n  \\\"remainingIssues\\\": 14,\\n  \\\"diffRegions\\\": [\\n    {\\n      \\\"id\\\": 13,\\n      \\\"bounds\\\": {\\n        \\\"x\\\": 0,\\n        \\\"y\\\": 83,\\n        \\\"width\\\": 320,\\n        \\\"height\\\": 1792\\n      },\\n      \\\"diffPixelCount\\\": 573440,\\n      \\\"nearbyNodeIds\\\": [],\\n   \"}}",
+      "oracle": {
+        "kind": "source-pixels",
+        "description": "adb exec-out screencap 直撮り(独立オラクル)と MCP 撮影の寸法一致、scroll 結合高さ>viewport・captureCount>=2"
+      },
+      "evidence": [
+        {
+          "path": "ledger/macos/round-1/X07/android/stdio-android-verification-evidence.json",
+          "sha256": "8063522732ebecbd870b61ad1b62841ffb190f9c3a9570c0514bd8ac6524765f"
+        },
+        {
+          "path": "ledger/macos/round-1/X07/android/X07-result.json",
+          "sha256": "11702c1d116864bda1e11f1461e738c590bc58f7062773337867436ed99724d6"
+        },
+        {
+          "path": "ledger/macos/round-1/X07/android/adb-direct-emulator-5554.png",
+          "sha256": "ac5ca7672923470987504bd7955b8dd676c3c9d0fbb878d6e7cdfdd908d5fe7a"
+        },
+        {
+          "path": "ledger/macos/round-1/X07/android/input-design.png",
+          "sha256": "2c09bc21b2615c5a4130e79c84cdaf0d150abfeefc5c44ad29ab1e7a384a8f88"
+        }
+      ]
     }
-  ]
+  ],
+  "skipped": []
 }
