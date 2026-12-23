@@ -6,7 +6,16 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -32,11 +41,13 @@ const patchedDigests = async ({ repoRoot, sha, path, patchBytes }) => {
     const target = join(tmp, path);
     let base = null;
     try {
-      base = (await execFileAsync("git", ["show", `${sha}:${path}`], {
-        cwd: repoRoot,
-        encoding: "buffer",
-        maxBuffer: 64 * 1024 * 1024,
-      })).stdout;
+      base = (
+        await execFileAsync("git", ["show", `${sha}:${path}`], {
+          cwd: repoRoot,
+          encoding: "buffer",
+          maxBuffer: 64 * 1024 * 1024,
+        })
+      ).stdout;
     } catch {
       base = null; // 凍結 SHA に無いパス = パッチが新規作成するファイル
     }
@@ -47,7 +58,11 @@ const patchedDigests = async ({ repoRoot, sha, path, patchBytes }) => {
     await execFileAsync("git", ["apply", "--include", path, patchFile], { cwd: tmp });
     const result = await readFile(target);
     const lf = result.toString("latin1").replace(/\r\n/g, "\n");
-    return [sha256(result), sha256(Buffer.from(lf, "latin1")), sha256(Buffer.from(lf.replace(/\n/g, "\r\n"), "latin1"))];
+    return [
+      sha256(result),
+      sha256(Buffer.from(lf, "latin1")),
+      sha256(Buffer.from(lf.replace(/\n/g, "\r\n"), "latin1")),
+    ];
   } catch {
     return [];
   } finally {

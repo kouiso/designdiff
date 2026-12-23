@@ -11,10 +11,14 @@ import { readHarnessPatches } from "./assemble-campaign-ledger.mjs";
 
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 const git = (cwd, ...args) =>
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", ...args], {
-    cwd,
-    encoding: "utf8",
-  });
+  execFileSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", ...args],
+    {
+      cwd,
+      encoding: "utf8",
+    },
+  );
 
 const PATH = "app/desktop/e2e/driver.mjs";
 const FROZEN_TEXT = "a();\nb();\nc();\n";
@@ -40,7 +44,8 @@ const setup = async () => {
       join(round, "harness-patches.json"),
       JSON.stringify({ patches: [{ path: PATH, sha256: digest, reason: "t" }] }),
     );
-  const cleanup = () => Promise.all([rm(repo, { recursive: true }), rm(round, { recursive: true })]);
+  const cleanup = () =>
+    Promise.all([rm(repo, { recursive: true }), rm(round, { recursive: true })]);
   return { repo, round, frozen, record, cleanup };
 };
 
