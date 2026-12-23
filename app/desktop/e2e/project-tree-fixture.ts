@@ -71,6 +71,13 @@ export async function installFakeElectronApi(page: Page): Promise<void> {
         },
         readLocalImage: async (path: string) => draw(path.includes("/screen-")),
         ignoreRegion: { list: async () => [] },
+        // ネイティブビューは無いので、呼び出しを受けるだけにする。
+        overlay: {
+          open: async () => {},
+          close: async () => {},
+          updateOffset: async () => {},
+          onNavigated: () => () => {},
+        },
       },
     });
   }, FIXTURE_PROJECT_NAME);

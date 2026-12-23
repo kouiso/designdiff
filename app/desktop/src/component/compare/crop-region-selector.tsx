@@ -32,12 +32,19 @@ export function CropRegionSelector() {
     img.src = src;
   }, [designImage, screenshotImage]);
 
-  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
+  // 狭い窓では canvas を縮めて表示するので、表示上の位置を画素の座標へ戻す。
+  const pointOf = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const ratio = rect.width > 0 ? canvas.width / rect.width : 1;
+    return { x: (e.clientX - rect.left) * ratio, y: (e.clientY - rect.top) * ratio };
+  };
 
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const point = pointOf(e);
+    if (!point) return;
+    const { x, y } = point;
 
     setStartPos({ x, y });
     setCurrentPos({ x, y });
@@ -47,13 +54,8 @@ export function CropRegionSelector() {
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!isSelecting) return;
 
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
-
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-
-    setCurrentPos({ x, y });
+    const point = pointOf(e);
+    if (point) setCurrentPos(point);
   };
 
   const handleMouseUp = () => {
@@ -135,7 +137,7 @@ export function CropRegionSelector() {
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
           onMouseLeave={handleMouseUp}
-          className="cursor-crosshair border bg-muted"
+          className="h-auto max-w-full cursor-crosshair border bg-muted"
           role="img"
           aria-label={t("crop.canvasLabel")}
         />
