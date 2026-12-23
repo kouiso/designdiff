@@ -6,6 +6,7 @@ import type {
   IgnoreRegionCoordinateContext,
 } from "@figdiff/shared";
 
+import { summarizeComparison } from "@/component/compare/compare-score";
 import { COMPARE_THRESHOLD } from "@/lib/compare-threshold";
 import { getFigmaNodeVerifier, type FigmaNodeVerificationSource } from "@/lib/platform";
 import {
@@ -17,6 +18,11 @@ import {
   verifyDesktopFix,
 } from "@/service/fix-verification";
 import { compareImages, type DesktopCompareResult } from "@/service/image-compare";
+import {
+  type RevisionedPageTarget,
+  revisionedTarget,
+  usePageResultStore,
+} from "@/store/page-result-store";
 import { useProjectStore } from "@/store/project-store";
 import { useTabStore } from "@/store/tab-store";
 
@@ -36,6 +42,7 @@ export interface ConfiguredFixTarget extends FigmaNodeVerificationSource {
 
 interface CompareState {
   designImage: string | null;
+  designTarget: RevisionedPageTarget | null;
   screenshotImage: string | null;
   compareResult: DesktopCompareResult | null;
   lastComparisonGeometry: IgnoreRegionCoordinateContext | null;
@@ -144,8 +151,21 @@ const fixTargetCondition = (
   target: ConfiguredFixTarget | null,
 ): FixComparisonConditions["fixTarget"] => (target ? copyFixTargetCondition(target) : null);
 
+// result が null は比較の失敗。前回の点数が現在の状態に見えんように消す。
+// 切り抜いた範囲の点数はページの点数やないので、記録も削除もせん。
+const updatePageResult = (
+  target: RevisionedPageTarget | null,
+  { cropRegion }: FixComparisonConditions,
+  result: DesktopCompareResult | null,
+): void => {
+  if (!target || cropRegion) return;
+  if (result) usePageResultStore.getState().record(target, summarizeComparison(result));
+  else usePageResultStore.getState().clear(target);
+};
+
 export const useCompareStore = create<CompareState>((set, get) => ({
   designImage: null,
+  designTarget: null,
   screenshotImage: null,
   compareResult: null,
   lastComparisonGeometry: null,
@@ -166,8 +186,11 @@ export const useCompareStore = create<CompareState>((set, get) => ({
   setDesignImage: (image) => {
     comparisonGeneration += 1;
     fixTargetLoadGeneration += 1;
+    // 画面に載るデザインと帰属先を同時に固定する。読み込みだけ先に進んだ別ページへは付けん。
+    const { comparisonTarget } = useProjectStore.getState();
     set({
       designImage: image,
+      designTarget: comparisonTarget ? revisionedTarget(comparisonTarget) : null,
       compareResult: null,
       lastComparisonGeometry: null,
       currentComparison: null,
@@ -213,7 +236,14 @@ export const useCompareStore = create<CompareState>((set, get) => ({
       return;
     }
     const generation = ++comparisonGeneration;
-    const { designImage, screenshotImage, cropRegion, ignoreRegionEntries, fixTarget } = get();
+    const {
+      designImage,
+      designTarget,
+      screenshotImage,
+      cropRegion,
+      ignoreRegionEntries,
+      fixTarget,
+    } = get();
     if (!designImage || !screenshotImage) {
       set({ error: "compare.errorBothImagesRequired" });
       return;
@@ -271,6 +301,7 @@ export const useCompareStore = create<CompareState>((set, get) => ({
         lastComparisonGeometry: result.comparisonGeometry,
         isComparing: false,
       });
+      updatePageResult(designTarget, conditions, result);
     } catch (e) {
       if (generation !== comparisonGeneration) return;
       if (!projectTargetIsCurrent(fileKey, nodeId)) {
@@ -284,6 +315,7 @@ export const useCompareStore = create<CompareState>((set, get) => ({
         });
         return;
       }
+      updatePageResult(designTarget, conditions, null);
       set({
         error: String(e),
         isComparing: false,
@@ -465,6 +497,7 @@ export const useCompareStore = create<CompareState>((set, get) => ({
     fixTargetLoadGeneration += 1;
     set({
       designImage: null,
+      designTarget: null,
       screenshotImage: null,
       compareResult: null,
       lastComparisonGeometry: null,

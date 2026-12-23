@@ -180,7 +180,11 @@ export const ProjectView = ({ onNavigate }: ProjectViewProps) => {
 
   const handleCompare = async (source: DesignSource) => {
     const inputUrl = source.type === "figma" ? source.figmaUrl : source.filePath;
-    await useProjectStore.getState().loadDesign(inputUrl);
+    const target =
+      currentProject && selectedPageId
+        ? { projectId: currentProject.id, pageId: selectedPageId }
+        : null;
+    await useProjectStore.getState().loadDesign(inputUrl, target);
     const { frameImage } = useProjectStore.getState();
     if (frameImage) {
       useCompareStore.getState().setDesignImage(frameImage);

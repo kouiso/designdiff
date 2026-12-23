@@ -4,6 +4,7 @@ import type { Frame } from "@figdiff/shared";
 import { isTokenError, parseDesignInput } from "@figdiff/shared";
 
 import { getPlatform } from "@/lib/platform";
+import type { PageTarget } from "@/store/page-result-store";
 import { useSettingStore } from "@/store/setting-store";
 
 interface ProjectState {
@@ -13,8 +14,9 @@ interface ProjectState {
   isLoading: boolean;
   error: string | null;
   currentFileKey: string | null;
+  comparisonTarget: PageTarget | null;
 
-  loadDesign: (input: string) => Promise<void>;
+  loadDesign: (input: string, target?: PageTarget | null) => Promise<void>;
   selectFrame: (frame: Frame) => Promise<void>;
   clearError: () => void;
   reset: () => void;
@@ -27,9 +29,17 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   isLoading: false,
   error: null,
   currentFileKey: null,
+  comparisonTarget: null,
 
-  loadDesign: async (input: string) => {
-    set({ isLoading: true, error: null, frames: [], selectedFrame: null, frameImage: null });
+  loadDesign: async (input, target = null) => {
+    set({
+      isLoading: true,
+      error: null,
+      frames: [],
+      selectedFrame: null,
+      frameImage: null,
+      comparisonTarget: null,
+    });
     try {
       const parsed = parseDesignInput(input);
 
@@ -37,7 +47,12 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
       if (parsed.type === "local_path") {
         const base64 = await platform.file.readLocalImage(parsed.filePath);
-        set({ frameImage: `data:image/png;base64,${base64}`, isLoading: false });
+        // 帰属先は画像と同じ set で書く。先に書くと、後から終わった別の読み込みの画像と食い違う。
+        set({
+          frameImage: `data:image/png;base64,${base64}`,
+          isLoading: false,
+          comparisonTarget: target,
+        });
         return;
       }
 
@@ -45,12 +60,16 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 
       if (parsed.nodeId) {
         const base64 = await platform.figma.getFrameImage(parsed.fileKey, parsed.nodeId);
-        set({ frameImage: `data:image/png;base64,${base64}`, isLoading: false });
+        set({
+          frameImage: `data:image/png;base64,${base64}`,
+          isLoading: false,
+          comparisonTarget: target,
+        });
         return;
       }
 
       const frames = await platform.figma.getFrames(parsed.fileKey);
-      set({ frames, isLoading: false });
+      set({ frames, frameImage: null, isLoading: false, comparisonTarget: target });
     } catch (e) {
       const errorMsg = String(e);
       if (isTokenError(errorMsg)) {
@@ -92,5 +111,6 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       isLoading: false,
       error: null,
       currentFileKey: null,
+      comparisonTarget: null,
     }),
 }));

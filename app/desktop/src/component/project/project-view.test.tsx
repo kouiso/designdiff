@@ -436,7 +436,10 @@ describe("ProjectView", () => {
       fireEvent.click(screen.getByText("Compare"));
 
       await waitFor(() => {
-        expect(mockLoadDesign).toHaveBeenCalledWith("https://www.figma.com/design/ABC/File");
+        expect(mockLoadDesign).toHaveBeenCalledWith("https://www.figma.com/design/ABC/File", {
+          projectId: "p1",
+          pageId: "pg1",
+        });
         expect(onNavigate).toHaveBeenCalledWith("compare");
       });
     });

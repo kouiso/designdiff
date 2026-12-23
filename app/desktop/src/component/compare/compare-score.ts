@@ -2,6 +2,7 @@ import type { DiffVerdict } from "@figdiff/shared";
 
 import type { ScoreTone } from "@/component/ui/score-ring";
 import type { DesktopCompareResult } from "@/service/image-compare";
+import type { PageResult } from "@/store/page-result-store";
 
 export function clampScore(value: number | null): number | null {
   if (value === null) return null;
@@ -18,6 +19,15 @@ export function getVerdict(compareResult: DesktopCompareResult | null): DiffVerd
 
 // 数字の色は点数やのうて判定に合わせる。一致率が高いだけで緑にすると、
 // 構造が違う回に緑の大きい数字が出て、判定バッジより先に目へ入る。
+// ツリーに残す値もインスペクタと同じ定義から作り、物差しを2つにせん。
+export function summarizeComparison(compareResult: DesktopCompareResult): PageResult {
+  return {
+    score: clampScore(compareResult.matchRate),
+    verdict: getVerdict(compareResult),
+    issueCount: compareResult.diffReport?.issues.length ?? null,
+  };
+}
+
 export const VERDICT_TONE: Record<DiffVerdict, ScoreTone> = {
   pass: "pass",
   fail: "fail",

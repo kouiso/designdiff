@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { Project, ProjectPage, DesignSource } from "@figdiff/shared";
 
 import { getPlatform } from "@/lib/platform";
+import { usePageResultStore } from "@/store/page-result-store";
 
 interface ProjectSummary {
   id: string;
@@ -111,6 +112,7 @@ export const useProjectListStore = create<ProjectListState>((set, get) => ({
     try {
       const platform = await getPlatform();
       await platform.project.delete(projectId);
+      usePageResultStore.getState().invalidateProject(projectId);
       const { currentProject } = get();
       if (currentProject?.id === projectId) {
         set({ currentProject: null, selectedPageId: null, selectedSourceId: null });
@@ -163,6 +165,7 @@ export const useProjectListStore = create<ProjectListState>((set, get) => ({
       currentProject: updated,
       selectedPageId: selectedPageId === pageId ? (updated.pages[0]?.id ?? null) : selectedPageId,
     });
+    usePageResultStore.getState().invalidatePage(currentProject.id, pageId);
   },
 
   selectPage: (pageId) => {
@@ -180,6 +183,7 @@ export const useProjectListStore = create<ProjectListState>((set, get) => ({
       updatedAt: new Date().toISOString(),
     };
     set({ currentProject: updated });
+    usePageResultStore.getState().invalidatePage(currentProject.id, pageId);
   },
 
   removeDesignSource: (pageId, sourceId) => {
@@ -195,6 +199,7 @@ export const useProjectListStore = create<ProjectListState>((set, get) => ({
       updatedAt: new Date().toISOString(),
     };
     set({ currentProject: updated });
+    usePageResultStore.getState().invalidatePage(currentProject.id, pageId);
   },
 
   selectSource: (sourceId) => {
