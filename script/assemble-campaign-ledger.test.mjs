@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { readHarnessPatches } from "./assemble-campaign-ledger.mjs";
 
@@ -81,5 +82,47 @@ test("対象パスを触る .patch が無い宣言は拒否する", async () => 
     assert.deepEqual(await readHarnessPatches(ctx.round, ctx.frozen, ctx.repo), []);
   } finally {
     await ctx.cleanup();
+  }
+});
+
+const evidenceDir = resolve(dirname(fileURLToPath(import.meta.url)), "../docs/evidence");
+const partialPaths = ["linux-wsl", "macos", "repository", "windows"].flatMap((platform) =>
+  [1, 2].map((round) => join("ledger", platform, `round-${round}`, "records.json")),
+);
+// NOTE: 後から追加した4記録は台帳の末尾にあるので、並び順は比べない。
+const byRun = ({ runs, ...ledger }) => ({
+  ...ledger,
+  runs: Object.fromEntries(
+    runs.map((run) => [`${run.case}/${run.round}/${run.platform}/${run.route}`, run]),
+  ),
+});
+const readJson = async (path) => JSON.parse(await readFile(path, "utf8"));
+
+test("platform 別の記録を --merge し直すとコミット済みの台帳と同じ記録がそろう", async () => {
+  const merged = await mkdtemp(join(tmpdir(), "figdiff-asm-merge-"));
+  try {
+    for (const path of partialPaths) {
+      await mkdir(dirname(join(merged, path)), { recursive: true });
+      await copyFile(join(evidenceDir, path), join(merged, path));
+    }
+    const committed = await readJson(join(evidenceDir, "campaign-ledger.json"));
+    execFileSync(process.execPath, [
+      fileURLToPath(new URL("./assemble-campaign-ledger.mjs", import.meta.url)),
+      ...["--merge", merged, "--sha", committed.productSha],
+      ...["--rounds", join(evidenceDir, "campaign-rounds.json")],
+    ]);
+    const actual = await readJson(join(merged, "campaign-ledger.json"));
+    assert.equal(actual.runs.length, committed.runs.length);
+    assert.deepEqual(byRun(actual), byRun(committed));
+  } finally {
+    await rm(merged, { recursive: true });
+  }
+});
+
+test("platform 別の記録に skipped が残らず、件数が recordCount と一致する", async () => {
+  for (const path of partialPaths) {
+    const partial = await readJson(join(evidenceDir, path));
+    assert.deepEqual(partial.skipped, [], path);
+    assert.equal(partial.records.length, partial.recordCount, path);
   }
 });
