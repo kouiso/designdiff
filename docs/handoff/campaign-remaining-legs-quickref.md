@@ -1,5 +1,7 @@
 # 残り16レグ 実行クイックリファレンス（windows 12 + macos 実機 4）
 
+> 2026-12-23 追記: この16記録は 2026-10-12 までに台帳へ入った。以下は当時の手順。今の結果は `campaign-final-report.md` を見る。
+
 対象: [PBI #156](https://github.com/kouiso/designdiff/issues/156) 残 NOT RUN 16記録。
 実行手順の正本は `campaign-remaining-platforms.md`。こちらは「必要な driver だけを入れた manifest を用意済み」の差分版。
 
