@@ -47,7 +47,7 @@ describe("PageTabStrip", () => {
     expect(tabNames()).toEqual(["pass", "fail", "warn"]);
     expect(screen.getByRole("button", { name: "判定不能ページ" })).toHaveAttribute(
       "aria-current",
-      "page",
+      "true",
     );
   });
 
@@ -83,13 +83,14 @@ describe("PageTabStrip", () => {
   it("比較画面では比較中のページがアクティブで、他のタブは project_view へ", () => {
     openPages("fail", "warn");
     useCompareStore.setState({
-      designTarget: { projectId: "p1", pageId: "fail", revision: "0:0" },
+      designTarget: { projectId: "p1", pageId: "fail", sourceId: "s1", revision: "0:0:0" },
     });
     const { onNavigate } = renderStrip("compare");
     const active = screen.getByRole("button", { name: "不合格ページ" });
-    expect(active).toHaveAttribute("aria-current", "page");
+    expect(active).toHaveAttribute("aria-current", "true");
     fireEvent.click(active);
-    expect(onNavigate).not.toHaveBeenCalled();
+    expect(useProjectListStore.getState().selectedPageId).toBe("fail");
+    expect(onNavigate).toHaveBeenCalledWith("project_view");
     fireEvent.click(screen.getByRole("button", { name: "合格ページ" }));
     expect(useProjectListStore.getState().selectedPageId).toBe("pass");
     expect(onNavigate).toHaveBeenCalledWith("project_view");
@@ -98,11 +99,22 @@ describe("PageTabStrip", () => {
   it("比較中のタブを閉じると隣のページの project_view へ移る", () => {
     openPages("fail");
     useCompareStore.setState({
-      designTarget: { projectId: "p1", pageId: "fail", revision: "0:0" },
+      designTarget: { projectId: "p1", pageId: "fail", sourceId: "s1", revision: "0:0:0" },
     });
     const { onNavigate } = renderStrip("compare");
     close("不合格ページ");
     expect(useProjectListStore.getState().selectedPageId).toBe("pass");
+    expect(onNavigate).toHaveBeenCalledWith("project_view");
+  });
+
+  it("比較中の最後のタブを閉じたら、ページ未選択の project_view へ移る", () => {
+    useCompareStore.setState({
+      designTarget: { projectId: "p1", pageId: "pass", sourceId: "s1", revision: "0:0:0" },
+    });
+    const { onNavigate } = renderStrip("compare");
+    close("合格ページ");
+    expect(useProjectListStore.getState().selectedPageId).toBeNull();
+    expect(useTabStore.getState().tabs[0]?.openPageIds).toEqual([]);
     expect(onNavigate).toHaveBeenCalledWith("project_view");
   });
 

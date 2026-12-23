@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { verdictColor } from "@/component/compare/compare-score";
 import { useActivePageId, useOpenPage } from "@/hook/use-active-page";
-import { pageResultKey, usePageResultStore } from "@/store/page-result-store";
+import { pageResultKey, summarizePage, usePageResultStore } from "@/store/page-result-store";
 import { useProjectListStore } from "@/store/project-list-store";
 import { useTabStore } from "@/store/tab-store";
 
@@ -36,9 +36,9 @@ export function PageTabStrip({ currentPage, onNavigate, trailing }: PageTabStrip
 
   const handleClose = (pageId: string) => {
     const wasShown = pageId === activePageId;
-    const nextPageId = closePageTab(pageId, activePageId);
-    // 比較中のページのタブを閉じたら、隣のページの画面へ移る。
-    if (currentPage === "compare" && wasShown && nextPageId) onNavigate("project_view");
+    closePageTab(pageId, activePageId);
+    // 比較中のページのタブを閉じたら project_view へ。隣が無ければページ未選択になる。
+    if (currentPage === "compare" && wasShown) onNavigate("project_view");
   };
 
   return (
@@ -50,7 +50,8 @@ export function PageTabStrip({ currentPage, onNavigate, trailing }: PageTabStrip
       <div className="flex min-w-0 items-stretch overflow-x-auto">
         {pages.map((page) => {
           const active = page.id === activePageId;
-          const result = project ? results[pageResultKey(project.id, page.id)] : undefined;
+          const sourceResults = project ? results[pageResultKey(project.id, page.id)] : undefined;
+          const { result, compared, total } = summarizePage(sourceResults, page.designSources);
           return (
             <div
               key={page.id}
@@ -73,7 +74,8 @@ export function PageTabStrip({ currentPage, onNavigate, trailing }: PageTabStrip
                 type="button"
                 className="flex h-full items-center gap-2 pr-1 pl-3.5"
                 onClick={() => openPage(page.id)}
-                aria-current={active ? "page" : undefined}
+                aria-current={active ? "true" : undefined}
+                title={total > 1 ? t("tree.sourceCoverage", { total, compared }) : undefined}
                 style={{
                   color: active ? "var(--fg)" : "var(--muted-fg)",
                   fontSize: 12.5,

@@ -35,7 +35,7 @@ interface ProjectListState {
   removePage: (pageId: string) => void;
   selectPage: (pageId: string) => void;
   setAddingPage: (isAddingPage: boolean) => void;
-  closePageTab: (pageId: string, shownPageId: string | null) => string | null;
+  closePageTab: (pageId: string, shownPageId: string | null) => void;
 
   addDesignSource: (pageId: string, source: DesignSource) => void;
   removeDesignSource: (pageId: string, sourceId: string) => void;
@@ -141,7 +141,18 @@ export const useProjectListStore = create<ProjectListState>((set, get) => ({
       const updated = { ...currentProject, updatedAt: new Date().toISOString() };
       const platform = await getPlatform();
       await platform.project.save(updated);
-      set({ currentProject: updated });
+      // 閉じたツリーは一覧のページ数を出すので、保存した内容に合わせる。
+      const summary = {
+        id: updated.id,
+        name: updated.name,
+        implementationUrl: updated.implementationUrl,
+        pageCount: updated.pages.length,
+        updatedAt: updated.updatedAt,
+      };
+      set({
+        currentProject: updated,
+        projects: get().projects.map((item) => (item.id === updated.id ? summary : item)),
+      });
     } catch (e) {
       set({ error: String(e) });
     }
@@ -189,7 +200,7 @@ export const useProjectListStore = create<ProjectListState>((set, get) => ({
     const { tabs, activeTabId } = useTabStore.getState();
     const tab = tabs.find((item) => item.id === activeTabId);
     const { selectedPageId } = get();
-    if (!tab) return selectedPageId;
+    if (!tab) return;
     const open = tab.openPageIds ?? [];
     const rest = open.filter((id) => id !== pageId);
     const isActive = pageId === selectedPageId || pageId === shownPageId;
@@ -198,7 +209,6 @@ export const useProjectListStore = create<ProjectListState>((set, get) => ({
     // 選択を先に移す。逆順やと、選択中のまま外したタブが同期で開き直される。
     set({ selectedPageId: nextPageId, selectedSourceId: null });
     useTabStore.getState().setPageTabs(tab.id, rest, nextPageId);
-    return nextPageId;
   },
 
   addDesignSource: (pageId, source) => {
@@ -212,7 +222,6 @@ export const useProjectListStore = create<ProjectListState>((set, get) => ({
       updatedAt: new Date().toISOString(),
     };
     set({ currentProject: updated });
-    usePageResultStore.getState().invalidatePage(currentProject.id, pageId);
   },
 
   removeDesignSource: (pageId, sourceId) => {
@@ -228,7 +237,9 @@ export const useProjectListStore = create<ProjectListState>((set, get) => ({
       updatedAt: new Date().toISOString(),
     };
     set({ currentProject: updated });
-    usePageResultStore.getState().invalidatePage(currentProject.id, pageId);
+    usePageResultStore
+      .getState()
+      .invalidateSource({ projectId: currentProject.id, pageId, sourceId });
   },
 
   selectSource: (sourceId) => {

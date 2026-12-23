@@ -49,9 +49,11 @@ export function seedWorkspace(): void {
   });
   usePageResultStore.setState({
     results: {
-      [pageResultKey("p1", "pass")]: { score: 100, verdict: "pass", issueCount: 0 },
-      [pageResultKey("p1", "fail")]: { score: 96, verdict: "fail", issueCount: 3 },
-      [pageResultKey("p1", "warn")]: { score: 88, verdict: "inconclusive", issueCount: null },
+      [pageResultKey("p1", "pass")]: { s1: { score: 100, verdict: "pass", issueCount: 0 } },
+      [pageResultKey("p1", "fail")]: { s1: { score: 96, verdict: "fail", issueCount: 3 } },
+      [pageResultKey("p1", "warn")]: {
+        s1: { score: 88, verdict: "inconclusive", issueCount: null },
+      },
     },
   });
 }

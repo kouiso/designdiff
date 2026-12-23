@@ -7,7 +7,12 @@ import type { Page } from "@/app";
 import { verdictColor, VERDICT_TONE } from "@/component/compare/compare-score";
 import { STATUS_LABELS } from "@/component/ui/status-pill";
 import { useActivePageId, useOpenPage } from "@/hook/use-active-page";
-import { pageResultKey, summarizeProject, usePageResultStore } from "@/store/page-result-store";
+import {
+  pageResultKey,
+  summarizePage,
+  summarizeProject,
+  usePageResultStore,
+} from "@/store/page-result-store";
 import { useProjectListStore } from "@/store/project-list-store";
 import { useTabStore } from "@/store/tab-store";
 
@@ -28,7 +33,9 @@ interface PageRowProps {
 
 function PageRow({ projectId, page, active, onOpen }: PageRowProps) {
   const { t } = useTranslation();
-  const result = usePageResultStore((s) => s.results[pageResultKey(projectId, page.id)]);
+  const sourceResults = usePageResultStore((s) => s.results[pageResultKey(projectId, page.id)]);
+  const { result, compared, total } = summarizePage(sourceResults, page.designSources);
+  const sourceCoverage = total > 1 ? t("tree.sourceCoverage", { total, compared }) : undefined;
   const issueCount = result?.issueCount ?? null;
   const verdictLabel = STATUS_LABELS[result ? VERDICT_TONE[result.verdict] : "idle"];
 
@@ -37,7 +44,8 @@ function PageRow({ projectId, page, active, onOpen }: PageRowProps) {
       type="button"
       className="flex w-full items-center gap-[7px] px-2 py-1.5 text-left"
       onClick={() => onOpen(page.id)}
-      aria-current={active ? "page" : undefined}
+      aria-current={active ? "true" : undefined}
+      title={sourceCoverage}
       style={{
         borderRadius: "var(--radius-sm-token)",
         color: active ? "var(--fg)" : "var(--muted-fg)",
@@ -69,6 +77,7 @@ function PageRow({ projectId, page, active, onOpen }: PageRowProps) {
           ? t("tree.issueUnmeasured", { value: t("common.notMeasured") })
           : t("tree.issueCount", { count: issueCount })}
       </span>
+      {sourceCoverage && <span className="sr-only">{sourceCoverage}</span>}
     </button>
   );
 }

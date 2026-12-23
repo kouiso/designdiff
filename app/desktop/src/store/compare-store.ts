@@ -19,8 +19,10 @@ import {
 } from "@/service/fix-verification";
 import { compareImages, type DesktopCompareResult } from "@/service/image-compare";
 import {
+  isCurrentTarget,
+  type PageTarget,
+  pageResultKey,
   type RevisionedPageTarget,
-  revisionedTarget,
   usePageResultStore,
 } from "@/store/page-result-store";
 import { useProjectStore } from "@/store/project-store";
@@ -40,10 +42,18 @@ export interface ConfiguredFixTarget extends FigmaNodeVerificationSource {
   designImage: string;
 }
 
+/** スクリーンショットはソースやなくページに属する。 */
+type ScreenshotPage = Pick<PageTarget, "projectId" | "pageId">;
+
 interface CompareState {
   designImage: string | null;
   designTarget: RevisionedPageTarget | null;
   screenshotImage: string | null;
+  /**
+   * スクリーンショットが属するページ。空文字はページに紐づかん簡易比較、
+   * null はまだどのデザインとも組んでいない。
+   */
+  screenshotOwner: string | null;
   compareResult: DesktopCompareResult | null;
   lastComparisonGeometry: IgnoreRegionCoordinateContext | null;
   currentComparison: FixComparisonSnapshot | null;
@@ -61,7 +71,7 @@ interface CompareState {
   error: string | null;
 
   setDesignImage: (image: string) => void;
-  setScreenshotImage: (image: string | null) => void;
+  setScreenshotImage: (image: string | null, page?: ScreenshotPage) => void;
   setError: (error: string | null) => void;
   setIgnoreRegionEntries: (entries: IgnoreRegionConfigEntry[]) => void;
   runComparison: () => Promise<void>;
@@ -106,6 +116,22 @@ useTabStore.subscribe((state) => {
   useProjectStore.getState().reset();
   useCompareStore.getState().reset();
 });
+
+const ownerOf = (page: ScreenshotPage | null): string =>
+  page ? pageResultKey(page.projectId, page.pageId) : "";
+
+// 別のページのスクリーンショットで点数を付けんように、デザインと組み直すたびに確かめる。
+const screenshotFor = (
+  { screenshotImage, screenshotOwner }: CompareState,
+  target: PageTarget | null,
+): Pick<CompareState, "screenshotImage" | "screenshotOwner"> => {
+  const owner = ownerOf(target);
+  if (!screenshotImage) return { screenshotImage: null, screenshotOwner: null };
+  if (screenshotOwner !== null && screenshotOwner !== owner) {
+    return { screenshotImage: null, screenshotOwner: null };
+  }
+  return { screenshotImage, screenshotOwner: owner };
+};
 
 const copyIgnoreRegionEntries = (
   entries: readonly IgnoreRegionConfigEntry[],
@@ -167,6 +193,7 @@ export const useCompareStore = create<CompareState>((set, get) => ({
   designImage: null,
   designTarget: null,
   screenshotImage: null,
+  screenshotOwner: null,
   compareResult: null,
   lastComparisonGeometry: null,
   currentComparison: null,
@@ -189,8 +216,9 @@ export const useCompareStore = create<CompareState>((set, get) => ({
     // 画面に載るデザインと帰属先を同時に固定する。読み込みだけ先に進んだ別ページへは付けん。
     const { comparisonTarget } = useProjectStore.getState();
     set({
+      ...screenshotFor(get(), comparisonTarget),
       designImage: image,
-      designTarget: comparisonTarget ? revisionedTarget(comparisonTarget) : null,
+      designTarget: comparisonTarget,
       compareResult: null,
       lastComparisonGeometry: null,
       currentComparison: null,
@@ -204,10 +232,20 @@ export const useCompareStore = create<CompareState>((set, get) => ({
     });
   },
 
-  setScreenshotImage: (image) => {
+  setScreenshotImage: (image, page) => {
+    const { designImage, designTarget } = get();
+    let owner: string | null = null;
+    if (image && page) owner = ownerOf(page);
+    else if (image && designImage) owner = ownerOf(designTarget);
+    // 別ページ向けに置かれたら、載っているデザインを外す。残すと取り違えて比較できてしまう。
+    if (page && designImage && owner !== ownerOf(designTarget)) {
+      useProjectStore.getState().reset();
+      get().reset();
+    }
     comparisonGeneration += 1;
     set({
       screenshotImage: image,
+      screenshotOwner: owner,
       compareResult: null,
       lastComparisonGeometry: null,
       currentComparison: null,
@@ -330,6 +368,7 @@ export const useCompareStore = create<CompareState>((set, get) => ({
 
   loadFixTarget: async (targetNodeId) => {
     const projectState = useProjectStore.getState();
+    const { comparisonTarget } = projectState;
     const fileKey = projectState.currentFileKey;
     const frameNodeId = projectState.selectedFrame?.id ?? null;
     const projectGenerationAtStart = projectTargetGeneration;
@@ -378,7 +417,9 @@ export const useCompareStore = create<CompareState>((set, get) => ({
       const designImage = `data:image/png;base64,${source.imageBase64}`;
       comparisonGeneration += 1;
       set({
+        ...screenshotFor(get(), comparisonTarget),
         designImage,
+        designTarget: comparisonTarget,
         compareResult: null,
         lastComparisonGeometry: null,
         currentComparison: null,
@@ -499,6 +540,7 @@ export const useCompareStore = create<CompareState>((set, get) => ({
       designImage: null,
       designTarget: null,
       screenshotImage: null,
+      screenshotOwner: null,
       compareResult: null,
       lastComparisonGeometry: null,
       currentComparison: null,
@@ -517,3 +559,14 @@ export const useCompareStore = create<CompareState>((set, get) => ({
     });
   },
 }));
+
+// 比較中のソースやページが消えたら、その画像と結果を画面に残さん。
+usePageResultStore.subscribe(() => {
+  const targets = [
+    useCompareStore.getState().designTarget,
+    useProjectStore.getState().comparisonTarget,
+  ];
+  if (targets.every((target) => !target || isCurrentTarget(target))) return;
+  useProjectStore.getState().reset();
+  useCompareStore.getState().reset();
+});

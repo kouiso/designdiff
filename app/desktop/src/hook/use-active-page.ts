@@ -18,10 +18,8 @@ export function useOpenPage(
   currentPage: Page,
   onNavigate: (page: Page) => void,
 ): (pageId: string) => void {
-  const activePageId = useActivePageId(currentPage);
   const selectPage = useProjectListStore((s) => s.selectPage);
   return (pageId) => {
-    if (currentPage === "compare" && pageId === activePageId) return;
     selectPage(pageId);
     if (currentPage !== "project_view") onNavigate("project_view");
   };

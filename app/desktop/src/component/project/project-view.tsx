@@ -22,7 +22,7 @@ import { Input } from "@/component/ui/input";
 import { ScoreRing } from "@/component/ui/score-ring";
 import { StatusPill } from "@/component/ui/status-pill";
 import { useCompareStore } from "@/store/compare-store";
-import { pageResultKey, usePageResultStore } from "@/store/page-result-store";
+import { pageResultKey, summarizePage, usePageResultStore } from "@/store/page-result-store";
 import { generateId, useProjectListStore } from "@/store/project-list-store";
 import { useProjectStore } from "@/store/project-store";
 import { useSettingStore } from "@/store/setting-store";
@@ -44,7 +44,8 @@ interface PageHeaderProps {
 
 function PageHeader({ projectId, implementationUrl, page, isFigmaConnected }: PageHeaderProps) {
   const { t } = useTranslation();
-  const result = usePageResultStore((s) => s.results[pageResultKey(projectId, page.id)]);
+  const sourceResults = usePageResultStore((s) => s.results[pageResultKey(projectId, page.id)]);
+  const { result, compared, total } = summarizePage(sourceResults, page.designSources);
   const tone = result ? VERDICT_TONE[result.verdict] : undefined;
 
   return (
@@ -77,7 +78,9 @@ function PageHeader({ projectId, implementationUrl, page, isFigmaConnected }: Pa
           {page.name}
         </h1>
         <p className="mt-1" style={{ color: "var(--muted-fg)", fontSize: 13 }}>
-          {t("projectView.sourceCount", { count: page.designSources.length })}
+          {total > 1
+            ? t("tree.sourceCoverage", { total, compared })
+            : t("projectView.sourceCount", { count: total })}
         </p>
       </div>
       <ScoreRing score={result?.score ?? null} tone={tone} size={80} stroke={7} />
@@ -98,7 +101,15 @@ export const ProjectView = ({ onNavigate }: ProjectViewProps) => {
   const projectError = useProjectStore((s) => s.error);
   const figmaToken = useSettingStore((s) => s.figmaToken);
   const oauthState = useSettingStore((s) => s.oauthState);
-  const screenshotImage = useCompareStore((s) => s.screenshotImage);
+  // 別ページ向けのスクリーンショットは比較に使わんので、読み込み済みとは見せん。
+  const isScreenshotReady = useCompareStore(
+    (s) =>
+      !!s.screenshotImage &&
+      (!s.screenshotOwner ||
+        (!!currentProject &&
+          !!selectedPageId &&
+          s.screenshotOwner === pageResultKey(currentProject.id, selectedPageId))),
+  );
   const setScreenshotImage = useCompareStore((s) => s.setScreenshotImage);
 
   const [newSourceLabel, setNewSourceLabel] = useState("");
@@ -205,7 +216,11 @@ export const ProjectView = ({ onNavigate }: ProjectViewProps) => {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
-        setScreenshotImage(reader.result);
+        const page =
+          currentProject && selectedPageId
+            ? { projectId: currentProject.id, pageId: selectedPageId }
+            : undefined;
+        setScreenshotImage(reader.result, page);
       }
     };
     reader.onerror = () => {
@@ -218,9 +233,10 @@ export const ProjectView = ({ onNavigate }: ProjectViewProps) => {
     const inputUrl = source.type === "figma" ? source.figmaUrl : source.filePath;
     const target =
       currentProject && selectedPageId
-        ? { projectId: currentProject.id, pageId: selectedPageId }
+        ? { projectId: currentProject.id, pageId: selectedPageId, sourceId: source.id }
         : null;
-    await useProjectStore.getState().loadDesign(inputUrl, target);
+    // 追い越された読み込みは、画面を移さずに捨てる。
+    if ((await useProjectStore.getState().loadDesign(inputUrl, target)) === false) return;
     const { frameImage } = useProjectStore.getState();
     if (frameImage) {
       useCompareStore.getState().setDesignImage(frameImage);
@@ -428,7 +444,7 @@ export const ProjectView = ({ onNavigate }: ProjectViewProps) => {
                   <ImagePlus size={30} style={{ color: "var(--cobalt)" }} />
                   <h2 style={{ fontSize: 16, fontWeight: 760 }}>{t("compare.screenshotLabel")}</h2>
                   <p style={{ color: "var(--muted-fg)", fontSize: 13 }}>
-                    {screenshotImage
+                    {isScreenshotReady
                       ? t("compare.screenshotLoaded")
                       : t("compare.screenshotInstruction")}
                   </p>

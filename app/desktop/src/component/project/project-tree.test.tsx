@@ -2,8 +2,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useCompareStore } from "@/store/compare-store";
+import { pageResultKey, usePageResultStore } from "@/store/page-result-store";
 import { useProjectListStore } from "@/store/project-list-store";
-import { seedWorkspace } from "@/test-fixture/workspace-fixture";
+import { seedWorkspace, workspaceProject } from "@/test-fixture/workspace-fixture";
 
 import { ProjectTree } from "./project-tree";
 
@@ -51,27 +52,62 @@ describe("ProjectTree のページ行", () => {
 
   it("選択中ページを示し、別の画面からのクリックは project_view へ移る", () => {
     const { onNavigate } = renderTree("convergence");
-    expect(row("合格ページ")).toHaveAttribute("aria-current", "page");
+    expect(row("合格ページ")).toHaveAttribute("aria-current", "true");
     fireEvent.click(row("不合格ページ"));
     expect(useProjectListStore.getState().selectedPageId).toBe("fail");
     expect(onNavigate).toHaveBeenCalledWith("project_view");
   });
 
-  it("比較画面では比較中のページを示し、そのページのクリックは留まる", () => {
+  it("比較画面では比較中のページを示し、そのページのクリックも project_view へ移る", () => {
     useCompareStore.setState({
-      designTarget: { projectId: "p1", pageId: "warn", revision: "0:0" },
+      designTarget: { projectId: "p1", pageId: "warn", sourceId: "s1", revision: "0:0:0" },
     });
     const { onNavigate } = renderTree("compare");
-    expect(row("判定不能ページ")).toHaveAttribute("aria-current", "page");
+    expect(row("判定不能ページ")).toHaveAttribute("aria-current", "true");
     expect(row("合格ページ")).not.toHaveAttribute("aria-current");
     fireEvent.click(row("判定不能ページ"));
-    expect(onNavigate).not.toHaveBeenCalled();
-    fireEvent.click(row("合格ページ"));
+    expect(useProjectListStore.getState().selectedPageId).toBe("warn");
     expect(onNavigate).toHaveBeenCalledWith("project_view");
   });
 
   it("帰属ページが分からん比較では、どのページも選択中にしない", () => {
     renderTree("compare");
     expect(row("合格ページ")).not.toHaveAttribute("aria-current");
+  });
+});
+
+describe("ソースが複数あるページ", () => {
+  it("最も悪いソースの結果と、何件中何件を比較したかを示す", () => {
+    const source = (id: string) => ({
+      type: "local_image" as const,
+      id,
+      label: id,
+      filePath: "/a.png",
+    });
+    useProjectListStore.setState({
+      currentProject: {
+        ...workspaceProject,
+        pages: workspaceProject.pages.map((page) =>
+          page.id === "fail"
+            ? { ...page, designSources: [source("s1"), source("s2"), source("s3")] }
+            : page,
+        ),
+      },
+    });
+    usePageResultStore.setState({
+      results: {
+        [pageResultKey("p1", "fail")]: {
+          s1: { score: 100, verdict: "pass", issueCount: 0 },
+          s2: { score: 40, verdict: "fail", issueCount: 5 },
+        },
+      },
+    });
+    renderTree();
+
+    const target = row("不合格ページ");
+    expect(target).toHaveTextContent("判定 FAIL");
+    expect(target).toHaveTextContent("課題 5件");
+    expect(target).toHaveTextContent("デザインソース 3件中2件を比較");
+    expect(target).toHaveAttribute("title", "デザインソース 3件中2件を比較");
   });
 });

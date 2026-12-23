@@ -412,6 +412,7 @@
     "newProject": "Add project"
   },
   "tree": {
+    "sourceCoverage": "Compared {{compared}} of {{total}} design sources",
     "verdict": "Verdict: {{value}}",
     "issueCount": "Issues: {{count}}",
     "issueUnmeasured": "Issues: {{value}}",
@@ -426,6 +427,7 @@
     "close": "Close page {{name}}"
   },
   "projectView": {
+    "addPage": "Add page",
     "sourceCount": "Design sources: {{count}}",
     "selectPage": "Select a page in the tree"
   }

@@ -412,6 +412,7 @@
     "newProject": "プロジェクトを追加"
   },
   "tree": {
+    "sourceCoverage": "デザインソース {{total}}件中{{compared}}件を比較",
     "verdict": "判定 {{value}}",
     "issueCount": "課題 {{count}}件",
     "issueUnmeasured": "課題 {{value}}",
@@ -426,6 +427,7 @@
     "close": "{{name}} ページを閉じる"
   },
   "projectView": {
+    "addPage": "画面を追加",
     "sourceCount": "デザインソース {{count}}件",
     "selectPage": "左のツリーからページを選んでください"
   }

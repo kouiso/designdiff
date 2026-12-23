@@ -200,7 +200,9 @@ describe("ProjectView", () => {
   it("選択中ページの実スコア・判定・デザインソース数を出す", () => {
     useProjectListStore.setState({ currentProject: PROJECT_WITH_SOURCE, selectedPageId: "pg1" });
     usePageResultStore.setState({
-      results: { [pageResultKey("p1", "pg1")]: { score: 96, verdict: "fail", issueCount: 2 } },
+      results: {
+        [pageResultKey("p1", "pg1")]: { s1: { score: 96, verdict: "fail", issueCount: 2 } },
+      },
     });
     render(<ProjectView onNavigate={vi.fn()} />);
     const header = within(screen.getByTestId("page-header"));
@@ -213,7 +215,7 @@ describe("ProjectView", () => {
     it("+ ボタンでページ追加フォームが表示される", () => {
       useProjectListStore.setState({ currentProject: BASE_PROJECT });
       renderWorkspace();
-      fireEvent.click(screen.getByRole("button", { name: "Add page" }));
+      fireEvent.click(screen.getByRole("button", { name: "画面を追加" }));
       expect(screen.getByPlaceholderText("Page name")).toBeInTheDocument();
     });
 
@@ -481,6 +483,7 @@ describe("ProjectView", () => {
         expect(mockLoadDesign).toHaveBeenCalledWith("https://www.figma.com/design/ABC/File", {
           projectId: "p1",
           pageId: "pg1",
+          sourceId: "src1",
         });
         expect(onNavigate).toHaveBeenCalledWith("compare");
       });
