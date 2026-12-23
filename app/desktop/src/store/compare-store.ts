@@ -72,6 +72,11 @@ interface CompareState {
 
   setDesignImage: (image: string) => void;
   setScreenshotImage: (image: string | null, page?: ScreenshotPage) => void;
+  /**
+   * 時間のかかる取得の開始時に呼ぶ。返り値が false なら、その間にページが変わったか
+   * 後の操作に追い越されたので、結果もエラーも捨てる。
+   */
+  beginScreenshotLoad: () => () => boolean;
   setError: (error: string | null) => void;
   setIgnoreRegionEntries: (entries: IgnoreRegionConfigEntry[]) => void;
   runComparison: () => Promise<void>;
@@ -92,6 +97,7 @@ let comparisonGeneration = 0;
 let comparisonSnapshotSequence = 0;
 let fixTargetLoadGeneration = 0;
 let projectTargetGeneration = 0;
+let screenshotGeneration = 0;
 
 useProjectStore.subscribe((state, previous) => {
   if (
@@ -232,7 +238,14 @@ export const useCompareStore = create<CompareState>((set, get) => ({
     });
   },
 
+  beginScreenshotLoad: () => {
+    const generation = ++screenshotGeneration;
+    const page = ownerOf(get().designTarget);
+    return () => generation === screenshotGeneration && page === ownerOf(get().designTarget);
+  },
+
   setScreenshotImage: (image, page) => {
+    screenshotGeneration += 1;
     const { designImage, designTarget } = get();
     let owner: string | null = null;
     if (image && page) owner = ownerOf(page);
@@ -534,6 +547,7 @@ export const useCompareStore = create<CompareState>((set, get) => ({
   },
 
   reset: () => {
+    screenshotGeneration += 1;
     comparisonGeneration += 1;
     fixTargetLoadGeneration += 1;
     set({

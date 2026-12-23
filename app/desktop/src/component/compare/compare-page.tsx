@@ -201,6 +201,7 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
     const trimmed = screenshotPath.trim();
     if (!trimmed) return;
 
+    const isCurrent = useCompareStore.getState().beginScreenshotLoad();
     setIsLoadingScreenshot(true);
     try {
       const platform = await getPlatform();
@@ -216,9 +217,11 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
         base64 = await platform.file.readLocalImage(trimmed);
       }
 
+      if (!isCurrent()) return;
       setScreenshotImage(`data:image/png;base64,${base64}`);
       setViewMode("transparent_overlay");
     } catch (e) {
+      if (!isCurrent()) return;
       setError(`${t("compare.loadFailed")}: ${String(e)}`);
     } finally {
       setIsLoadingScreenshot(false);
