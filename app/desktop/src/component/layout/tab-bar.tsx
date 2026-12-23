@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Folder, Home, Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -10,12 +10,32 @@ import { summarizeProject, usePageResultStore } from "@/store/page-result-store"
 import { useProjectListStore } from "@/store/project-list-store";
 import { useTabStore } from "@/store/tab-store";
 
-function OpenProjectMenu() {
+import type { Page } from "../../app";
+
+const MENU_WIDTH = 256;
+const MENU_MARGIN = 8;
+
+interface TabBarProps {
+  onNavigate: (page: Page) => void;
+}
+
+// 矢印キーの移動先。端まで行ったら反対側へ回る。
+const nextItemIndex = (key: string, current: number, count: number): number | null => {
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  if (key === "ArrowDown") return (current + 1) % count;
+  if (key === "ArrowUp") return (current - 1 + count) % count;
+  return null;
+};
+
+function OpenProjectMenu({ onNavigate }: TabBarProps) {
   const { t } = useTranslation();
   const projects = useProjectListStore((s) => s.projects);
   const tabs = useTabStore((s) => s.tabs);
   const results = usePageResultStore((s) => s.results);
   const [isOpen, setOpen] = useState(false);
+  const [position, setPosition] = useState({ left: 0, top: 0 });
+  const headingId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const closed = projects.filter((project) => !tabs.some((tab) => tab.projectId === project.id));
@@ -24,9 +44,19 @@ function OpenProjectMenu() {
     if (!isOpen) return;
     containerRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      triggerRef.current?.focus();
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
+      const items = [
+        ...(containerRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []),
+      ];
+      const current = items.findIndex((item) => item === document.activeElement);
+      const next = nextItemIndex(event.key, current, items.length);
+      if (next === null) return;
+      event.preventDefault();
+      items[next]?.focus();
     };
     const handleMouseDown = (event: MouseEvent) => {
       if (event.target instanceof Node && containerRef.current?.contains(event.target)) return;
@@ -42,7 +72,7 @@ function OpenProjectMenu() {
 
   const goHome = () => {
     setOpen(false);
-    useTabStore.getState().setActiveTab(null);
+    onNavigate("home");
   };
 
   const handleTrigger = () => {
@@ -50,6 +80,12 @@ function OpenProjectMenu() {
     if (useOverlayStore.getState().isOpen) {
       goHome();
       return;
+    }
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (rect) {
+      // タブが多いと＋は右端に寄る。窓の外へはみ出さん位置に収める。
+      const left = Math.min(rect.left, window.innerWidth - MENU_WIDTH - MENU_MARGIN);
+      setPosition({ left: Math.max(MENU_MARGIN, left), top: rect.bottom + 4 });
     }
     setOpen((current) => !current);
   };
@@ -70,10 +106,11 @@ function OpenProjectMenu() {
       </button>
       {isOpen && (
         <div
-          role="menu"
-          aria-label={t("tabMenu.title")}
-          className="scroll fixed z-50 mt-1 max-h-80 w-64 overflow-auto p-1"
+          data-testid="open-project-menu"
+          className="scroll fixed z-50 max-h-80 overflow-auto p-1"
           style={{
+            ...position,
+            width: MENU_WIDTH,
             background: "var(--surface)",
             border: "1px solid var(--border-strong)",
             borderRadius: "var(--radius-lg-token)",
@@ -81,6 +118,7 @@ function OpenProjectMenu() {
           }}
         >
           <div
+            id={headingId}
             className="px-2.5 py-1.5 font-bold"
             style={{ fontSize: 11, color: "var(--faint-fg)" }}
           >
@@ -91,45 +129,47 @@ function OpenProjectMenu() {
               {t("tabMenu.allOpen")}
             </div>
           )}
-          {closed.map((project) => {
-            const summary = summarizeProject(results, project.id);
-            return (
-              <button
-                key={project.id}
-                type="button"
-                role="menuitem"
-                className="fd-btn ghost w-full"
-                onClick={() => {
-                  setOpen(false);
-                  useTabStore.getState().openTab(project.id, project.name);
-                }}
-              >
-                <Folder size={15} aria-hidden="true" style={{ color: "var(--cobalt)" }} />
-                <span className="min-w-0 flex-1 truncate text-left">{project.name}</span>
-                <span
-                  className="mono"
-                  style={{
-                    fontSize: 11,
-                    color:
-                      summary.score === null ? "var(--muted-fg)" : verdictColor(summary.verdict),
+          <div role="menu" aria-labelledby={headingId}>
+            {closed.map((project) => {
+              const summary = summarizeProject(results, project.id);
+              return (
+                <button
+                  key={project.id}
+                  type="button"
+                  role="menuitem"
+                  className="fd-btn ghost w-full"
+                  onClick={() => {
+                    setOpen(false);
+                    useTabStore.getState().openTab(project.id, project.name);
                   }}
                 >
-                  {summary.score ?? "—"}
-                </span>
-              </button>
-            );
-          })}
-          <button type="button" role="menuitem" className="fd-btn ghost w-full" onClick={goHome}>
-            <Home size={15} aria-hidden="true" />
-            {t("tabMenu.home")}
-          </button>
+                  <Folder size={15} aria-hidden="true" style={{ color: "var(--cobalt)" }} />
+                  <span className="min-w-0 flex-1 truncate text-left">{project.name}</span>
+                  <span
+                    className="mono"
+                    style={{
+                      fontSize: 11,
+                      color:
+                        summary.score === null ? "var(--muted-fg)" : verdictColor(summary.verdict),
+                    }}
+                  >
+                    {summary.score ?? "—"}
+                  </span>
+                </button>
+              );
+            })}
+            <button type="button" role="menuitem" className="fd-btn ghost w-full" onClick={goHome}>
+              <Home size={15} aria-hidden="true" />
+              {t("tabMenu.home")}
+            </button>
+          </div>
         </div>
       )}
     </div>
   );
 }
 
-export const TabBar = () => {
+export const TabBar = ({ onNavigate }: TabBarProps) => {
   const { t } = useTranslation();
   const tabs = useTabStore((s) => s.tabs);
   const activeTabId = useTabStore((s) => s.activeTabId);
@@ -181,7 +221,6 @@ export const TabBar = () => {
               fontFamily: "inherit",
             }}
           >
-            {/* 案件の中で最も悪い判定の色 */}
             <span
               aria-hidden="true"
               data-testid="project-tab-dot"
@@ -234,7 +273,7 @@ export const TabBar = () => {
           </button>
         );
       })}
-      <OpenProjectMenu />
+      <OpenProjectMenu onNavigate={onNavigate} />
     </div>
   );
 };

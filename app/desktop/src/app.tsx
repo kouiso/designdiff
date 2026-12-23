@@ -4,6 +4,7 @@ import { ComparePage } from "./component/compare/compare-page";
 import { ConvergencePage } from "./component/convergence/convergence-page";
 import { HomePage } from "./component/home/home-page";
 import { Navigator } from "./component/layout/navigator";
+import { OverlayTopBar } from "./component/layout/overlay-top-bar";
 import { PageTabStrip } from "./component/layout/page-tab-strip";
 import { TabBar } from "./component/layout/tab-bar";
 import { LiveOverlayPage } from "./component/live-overlay/live-overlay-page";
@@ -125,21 +126,26 @@ export const App = () => {
     handleNavigate("home");
   };
 
+  const isOverlayPage = !showHome && currentPage === "live_overlay";
   const isWorkspace = !showHome && (currentPage === "compare" || currentPage === "project_view");
 
   return (
     <ErrorBoundary>
       <div className="flex h-screen flex-col bg-background text-foreground">
-        <TabBar />
-        <div className="flex min-h-0 flex-1">
-          <Navigator
-            currentPage={showHome ? "home" : currentPage}
-            onNavigate={handleNavigate}
-            onCreateProject={handleCreateProject}
-          />
+        <TabBar onNavigate={handleNavigate} />
+        <div className={cn("flex min-h-0 flex-1", isOverlayPage && "flex-col")}>
+          {isOverlayPage ? (
+            <OverlayTopBar onNavigate={handleNavigate} />
+          ) : (
+            <Navigator
+              currentPage={showHome ? "home" : currentPage}
+              onNavigate={handleNavigate}
+              onCreateProject={handleCreateProject}
+            />
+          )}
           <main
             className={cn(
-              "flex min-w-0 flex-1 flex-col overflow-hidden",
+              "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
               showHome
                 ? "p-6"
                 : isWorkspace || currentPage === "live_overlay" || currentPage === "settings"

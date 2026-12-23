@@ -166,7 +166,7 @@ export interface OAuthAPI {
 export interface OverlayAPI {
   open(url: string): Promise<void>;
   close(): Promise<void>;
-  updateOffset(offset: number, left?: number): Promise<void>;
+  updateOffset(offset: number): Promise<void>;
   setOverlayImage(base64: string, opacity: number): Promise<void>;
   updateOpacity(opacity: number): Promise<void>;
   removeOverlay(): Promise<void>;

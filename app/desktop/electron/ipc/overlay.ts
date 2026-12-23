@@ -22,7 +22,6 @@ let resizeHandler: (() => void) | null = null;
 const OVERLAY_PARTITION = "persist:overlay";
 const FALLBACK_PANEL_OFFSET = 130;
 let panelOffset = FALLBACK_PANEL_OFFSET;
-let panelLeft = 0;
 
 const sleep = (ms: number): Promise<void> => {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -157,9 +156,9 @@ const resizeOverlay = (win: BrowserWindow): void => {
   if (!overlayView) return;
   const [width, height] = win.getContentSize();
   overlayView.setBounds({
-    x: panelLeft,
+    x: 0,
     y: panelOffset,
-    width: width - panelLeft,
+    width,
     height: height - panelOffset,
   });
 };
@@ -264,10 +263,9 @@ export const registerOverlayHandlers = (): void => {
     }
   });
 
-  ipcMain.handle("overlay:update-offset", async (_event, offset: number, left?: number) => {
+  ipcMain.handle("overlay:update-offset", async (_event, offset: number) => {
     if (!overlayView || typeof offset !== "number" || offset <= 0) return;
     panelOffset = Math.round(offset);
-    if (typeof left === "number" && left >= 0) panelLeft = Math.round(left);
     const win = getMainWindow();
     if (win) resizeOverlay(win);
   });
@@ -282,7 +280,6 @@ export const registerOverlayHandlers = (): void => {
       closeOverlayView(win, overlayView);
       overlayView = null;
       panelOffset = FALLBACK_PANEL_OFFSET;
-      panelLeft = 0;
     }
   });
 

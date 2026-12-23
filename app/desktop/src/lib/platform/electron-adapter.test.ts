@@ -250,8 +250,8 @@ describe("electronAdapter 残りの経路", () => {
   });
 
   it("overlay.updateOffset がずれ量をそのまま渡す", () => {
-    electronOverlayAdapter.updateOffset(140, 250);
-    expect(window.electronAPI.overlay.updateOffset).toHaveBeenCalledWith(140, 250);
+    electronOverlayAdapter.updateOffset({ x: 4, y: -8 });
+    expect(window.electronAPI.overlay.updateOffset).toHaveBeenCalledWith({ x: 4, y: -8 });
   });
 
   it("overlay.updateOpacity / removeOverlay / captureScreenshot が届く", () => {

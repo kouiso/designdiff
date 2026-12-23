@@ -195,16 +195,33 @@ describe("ワークスペースの枠", () => {
     });
   });
 
-  it.each([
-    "ホーム",
-    "収束",
-    "設定",
-    "ライブオーバーレイ",
-  ])("%s でもナビゲーターが残る", (label) => {
+  it.each(["ホーム", "収束", "設定"])("%s でもナビゲーターが残る", (label) => {
     render(<App />);
     const nav = () => screen.getByRole("navigation", { name: "Main navigation" });
     fireEvent.click(within(nav()).getByRole("button", { name: label }));
     expect(nav()).toBeInTheDocument();
+    expect(screen.getByTestId("navigator")).toBeInTheDocument();
+  });
+
+  it("ライブオーバーレイは左の欄を出さず、上の帯から移れる", () => {
+    render(<App />);
+    const nav = () => screen.getByRole("navigation", { name: "Main navigation" });
+    fireEvent.click(within(nav()).getByRole("button", { name: "ライブオーバーレイ" }));
+    expect(screen.queryByTestId("navigator")).not.toBeInTheDocument();
+    const bar = within(screen.getByTestId("overlay-top-bar"));
+    expect(bar.getByRole("button", { name: "設定" })).toBeInTheDocument();
+    expect(bar.getByRole("button", { name: "テーマ切替" })).toBeInTheDocument();
+    expect(bar.getByRole("button", { name: "新規比較" })).toBeInTheDocument();
+    fireEvent.click(bar.getByRole("button", { name: "収束" }));
+    expect(screen.getByTestId("navigator")).toBeInTheDocument();
+  });
+
+  it("ライブオーバーレイ表示中の ＋ はホームへ移る", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "ライブオーバーレイ" }));
+    useOverlayStore.setState({ isOpen: true });
+    fireEvent.click(screen.getByRole("button", { name: "新しいタブ" }));
+    expect(screen.queryByTestId("overlay-top-bar")).not.toBeInTheDocument();
     expect(screen.getByTestId("navigator")).toBeInTheDocument();
   });
 

@@ -434,10 +434,10 @@ export function LiveOverlayPanel({ onNavigate }: LiveOverlayPanelProps) {
 
   const sendPanelOffset = useCallback(async () => {
     if (!panelRef.current) return;
-    const { bottom, left } = panelRef.current.getBoundingClientRect();
+    const bottom = panelRef.current.getBoundingClientRect().bottom;
     if (bottom <= 0) return;
     const overlay = await getOverlay();
-    await overlay?.updateOffset(bottom, left);
+    await overlay?.updateOffset(bottom);
   }, []);
 
   useEffect(() => {
@@ -445,7 +445,7 @@ export function LiveOverlayPanel({ onNavigate }: LiveOverlayPanelProps) {
     if (!isOpen) return;
     if (!shouldMeasurePanel) return;
     sendPanelOffset();
-    // 窓の幅でナビゲーターの幅とパネルの折り返しが変わるので、測り直す。
+    // 窓の幅で上の帯とパネルの折り返しが変わるので、測り直す。
     window.addEventListener("resize", sendPanelOffset);
     return () => window.removeEventListener("resize", sendPanelOffset);
   }, [isOpen, overlayImageBase64, overlayViewMode, sendPanelOffset]);
