@@ -282,6 +282,20 @@ describe("registerOverlayHandlers", () => {
     await invoke(handlers, "overlay:update-offset", 200);
     expect(mocks.view.setBounds).toHaveBeenCalled();
   });
+
+  // 左のナビゲーターはネイティブビューより下に描かれるので、左端も避けんと隠れる。
+  it("左端の指定があれば、その右側だけに重ねること", async () => {
+    const handlers = await registerAndCollect();
+    await invoke(handlers, "overlay:open", "https://example.test/");
+
+    await invoke(handlers, "overlay:update-offset", 200, 250.4);
+    expect(mocks.view.setBounds).toHaveBeenLastCalledWith({
+      x: 250,
+      y: 200,
+      width: 1280 - 250,
+      height: 800 - 200,
+    });
+  });
 });
 
 describe("表示の切り替え", () => {

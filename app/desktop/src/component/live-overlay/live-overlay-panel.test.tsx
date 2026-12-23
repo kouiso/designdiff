@@ -127,7 +127,7 @@ describe("LiveOverlayPanel", () => {
     await vi.waitFor(() => {
       expect(mockUpdateOffset).toHaveBeenCalled();
     });
-    expect(mockUpdateOffset).toHaveBeenCalledWith(140);
+    expect(mockUpdateOffset).toHaveBeenCalledWith(140, 0);
   });
 
   it("mount時にURLがpre-setされていたらopenSiteが呼ばれる", async () => {
