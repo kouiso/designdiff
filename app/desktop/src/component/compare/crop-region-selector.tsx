@@ -37,7 +37,7 @@ export function CropRegionSelector() {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const ratio = rect.width > 0 ? canvas.width / rect.width : 1;
+    const ratio = canvas.clientWidth > 0 ? canvas.width / canvas.clientWidth : 1;
     return { x: (e.clientX - rect.left) * ratio, y: (e.clientY - rect.top) * ratio };
   };
 

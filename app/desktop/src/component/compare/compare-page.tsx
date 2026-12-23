@@ -386,7 +386,7 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
               </div>
             </div>
 
-            <div className="fd-dot-grid min-h-[240px] flex-1">
+            <div className="fd-dot-grid min-h-[120px] flex-1">
               {hasDesign || hasScreenshot ? <CompareCanvas /> : <EmptyCanvasState />}
             </div>
 
