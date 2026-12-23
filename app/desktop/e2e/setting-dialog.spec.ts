@@ -83,6 +83,18 @@ test("自動再比較は切なら比較せず、入れると画像の変更だ�
   );
 });
 
+test("比較の画面の上で開いた設定でも、Space でスイッチを切り替えられる", async ({ page }) => {
+  await page.getByRole("button", { name: "Compare" }).click();
+  await loadScreenshot(page, "/fixture/screen-defect.png");
+  await expect(page.getByRole("button", { name: "変更", exact: true })).toBeVisible();
+
+  await openSettings(page);
+  const autoCompare = page.getByRole("switch", { name: "自動再比較" });
+  await autoCompare.focus();
+  await page.keyboard.press("Space");
+  await expect(autoCompare).toHaveAttribute("aria-checked", "true");
+});
+
 test("最後のタブを閉じると専用の案内が出て、ホームから開き直せる", async ({ page }) => {
   await page.getByLabel(`${FIXTURE_PROJECT_NAME} を閉じる`).click();
   await expect(

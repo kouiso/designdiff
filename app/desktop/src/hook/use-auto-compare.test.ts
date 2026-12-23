@@ -93,6 +93,35 @@ describe("useAutoCompare", () => {
     expect(runComparison).toHaveBeenCalledTimes(1);
   });
 
+  it("修正の確かめの対象の読み込みが失敗したら、比較せずに理由を残す", () => {
+    useCompareStore.setState({
+      runComparison: originalRunComparison,
+      designImage: DESIGN,
+      screenshotImage: SCREENSHOT,
+      isLoadingFixTarget: true,
+    });
+    renderHook(() => useAutoCompare());
+
+    act(() =>
+      useCompareStore.setState({ fixError: "Error: load failed", isLoadingFixTarget: false }),
+    );
+    expect(useCompareStore.getState().fixError).toBe("Error: load failed");
+    expect(useCompareStore.getState().isComparing).toBe(false);
+  });
+
+  it("読み込みの失敗が残っている画面を開いても比較せず、画像を替えたら比較する", () => {
+    useCompareStore.setState({
+      designImage: DESIGN,
+      screenshotImage: SCREENSHOT,
+      fixError: "Error: load failed",
+    });
+    renderHook(() => useAutoCompare());
+    expect(runComparison).not.toHaveBeenCalled();
+
+    act(() => useCompareStore.getState().setScreenshotImage(`${SCREENSHOT}-2`));
+    expect(runComparison).toHaveBeenCalledTimes(1);
+  });
+
   it("画面を離れたら比較しない", () => {
     useCompareStore.setState({ designImage: DESIGN });
     const { unmount } = renderHook(() => useAutoCompare());

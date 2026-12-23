@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Project } from "@figdiff/shared";
@@ -31,6 +31,8 @@ const projectsById = new Map([
   [projectA.id, projectA],
   [projectB.id, projectB],
 ]);
+
+const { openSite: originalOpenSite, closeSite: originalCloseSite } = useOverlayStore.getState();
 
 afterEach(cleanup);
 
@@ -66,6 +68,14 @@ beforeEach(() => {
     },
   });
 
+  useOverlayStore.setState({
+    openSite: originalOpenSite,
+    closeSite: originalCloseSite,
+    url: "",
+    isOpen: false,
+    isLoading: false,
+    error: null,
+  });
   useProjectListStore.setState({
     projects: [],
     isLoading: false,
@@ -125,6 +135,37 @@ describe("App", () => {
 
     expect(closeSite).toHaveBeenCalledOnce();
     expect(screen.getByRole("dialog", { name: "設定" })).toBeInTheDocument();
+  });
+
+  it("サイトの読み込み中に設定を開いても、後からサイトが窓を隠さない", async () => {
+    const pending = Promise.withResolvers<undefined>();
+    vi.mocked(window.electronAPI.overlay.open).mockReturnValueOnce(pending.promise);
+    useOverlayStore.setState({ url: "http://localhost:3000" });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "ライブオーバーレイ" }));
+    await waitFor(() => expect(window.electronAPI.overlay.open).toHaveBeenCalled());
+    vi.mocked(window.electronAPI.overlay.close).mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    await waitFor(() => expect(window.electronAPI.overlay.close).toHaveBeenCalled());
+    await act(async () => pending.resolve(undefined));
+
+    expect(screen.getByRole("dialog", { name: "設定" })).toBeInTheDocument();
+    expect(useOverlayStore.getState()).toMatchObject({ isOpen: false, isLoading: false });
+  });
+
+  it("サイトの読み込み中にライブオーバーレイのタブを離れたら、読み込みを取り消す", async () => {
+    const pending = Promise.withResolvers<undefined>();
+    vi.mocked(window.electronAPI.overlay.open).mockReturnValueOnce(pending.promise);
+    useOverlayStore.setState({ url: "http://localhost:3000" });
+    useTabStore.getState().setTabPage("tab-a", "live_overlay");
+    render(<App />);
+    await waitFor(() => expect(window.electronAPI.overlay.open).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByText("Project B"));
+    await waitFor(() => expect(useOverlayStore.getState().isLoading).toBe(false));
+    await act(async () => pending.reject(new Error("cancelled")));
+    expect(useOverlayStore.getState().error).toBeNull();
   });
 
   it("ライブオーバーレイへ遷移した後ホームへ戻ると開いていたサイトを閉じる", async () => {

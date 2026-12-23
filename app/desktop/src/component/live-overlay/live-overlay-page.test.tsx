@@ -1,6 +1,8 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { getOverlay } from "@/lib/platform";
+import { electronOverlayAdapter } from "@/lib/platform/electron-adapter";
 import { useOverlayStore } from "@/store/overlay-store";
 
 import { LiveOverlayPage } from "./live-overlay-page";
@@ -39,5 +41,20 @@ describe("LiveOverlayPage", () => {
     expect(
       screen.queryByText("実装サイトのURL (例: http://localhost:3000)"),
     ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { isLoading: true, closed: 0 },
+    { isLoading: false, closed: 1 },
+  ])("読み込み中なら、画面を開いた時の後始末で閉じない (%o)", async ({ isLoading, closed }) => {
+    const close = vi.fn();
+    const onNavigated = vi.fn(() => () => undefined);
+    const overlay = { ...electronOverlayAdapter, close, onNavigated };
+    vi.mocked(getOverlay).mockResolvedValueOnce(overlay);
+    useOverlayStore.setState({ isLoading });
+    render(<LiveOverlayPage onNavigate={vi.fn()} />);
+    await waitFor(() => expect(onNavigated).toHaveBeenCalled());
+    expect(close).toHaveBeenCalledTimes(closed);
+    useOverlayStore.setState({ isLoading: false });
   });
 });

@@ -18,6 +18,8 @@ import {
 let overlayView: WebContentsView | null = null;
 let overlaySession: Electron.Session | null = null;
 let resizeHandler: (() => void) | null = null;
+// WHY: 読み込み中に閉じたり別のサイトを開いたりした時、古い読み込みの再試行が表示を作り直すのを止める。
+let openGeneration = 0;
 
 const OVERLAY_PARTITION = "persist:overlay";
 const FALLBACK_PANEL_OFFSET = 130;
@@ -41,6 +43,10 @@ const buildConnectionError = (url: string, failures: string[]): Error => {
   return new Error(
     `実装サイトに接続できませんでした: ${url}。dev server が起動しているか、ポート番号が正しいか確認してください。${reason}`,
   );
+};
+
+const assertOpenIsCurrent = (generation: number): void => {
+  if (generation !== openGeneration) throw new Error("サイトの読み込みを取り消しました");
 };
 
 const getMainWindow = (): BrowserWindow | null => {
@@ -203,17 +209,21 @@ const openOverlayUrlWithRetry = async (
   win: BrowserWindow,
   ses: Electron.Session,
   url: string,
+  generation: number,
 ): Promise<void> => {
   let lastError: unknown = null;
   const failures: string[] = [];
 
   for (const candidate of await buildReachableLoadUrlCandidates(url)) {
     for (let attempt = 1; attempt <= 2; attempt += 1) {
+      assertOpenIsCurrent(generation);
       const view = createOverlayView(win, ses);
       try {
         await view.webContents.loadURL(candidate);
+        assertOpenIsCurrent(generation);
         return;
       } catch (error) {
+        assertOpenIsCurrent(generation);
         lastError = error;
         const message = formatErrorMessage(error);
         failures.push(`${candidate}: ${message}`);
@@ -239,6 +249,9 @@ export const registerOverlayHandlers = (): void => {
     const win = getMainWindow();
     if (!win) throw new Error("メインウィンドウが見つかりません");
 
+    openGeneration += 1;
+    const generation = openGeneration;
+
     if (overlayView) {
       closeOverlayView(win, overlayView);
       overlayView = null;
@@ -253,9 +266,9 @@ export const registerOverlayHandlers = (): void => {
     win.on("resize", resizeHandler);
 
     try {
-      await openOverlayUrlWithRetry(win, ses, url);
+      await openOverlayUrlWithRetry(win, ses, url, generation);
     } catch (error) {
-      if (resizeHandler) {
+      if (generation === openGeneration && resizeHandler) {
         win.removeListener("resize", resizeHandler);
         resizeHandler = null;
       }
@@ -271,12 +284,13 @@ export const registerOverlayHandlers = (): void => {
   });
 
   ipcMain.handle("overlay:close", async () => {
+    openGeneration += 1;
     const win = getMainWindow();
+    if (win && resizeHandler) {
+      win.removeListener("resize", resizeHandler);
+      resizeHandler = null;
+    }
     if (win && overlayView) {
-      if (resizeHandler) {
-        win.removeListener("resize", resizeHandler);
-        resizeHandler = null;
-      }
       closeOverlayView(win, overlayView);
       overlayView = null;
       panelOffset = FALLBACK_PANEL_OFFSET;

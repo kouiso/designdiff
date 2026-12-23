@@ -104,6 +104,31 @@ describe("useCanvasZoomPan", () => {
       });
     });
 
+    it("窓が開いている間は Space と Ctrl+0 を横取りしない", () => {
+      const { result } = renderHook(() => useCanvasZoomPan({ initialScale: 2 }));
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      dialog.setAttribute("aria-modal", "true");
+      document.body.appendChild(dialog);
+      const press = (init: KeyboardEventInit) => {
+        const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+        act(() => {
+          dialog.dispatchEvent(event);
+        });
+        return event.defaultPrevented;
+      };
+
+      expect(press({ code: "Space" })).toBe(false);
+      expect(press({ key: "0", ctrlKey: true })).toBe(false);
+      expect(result.current.scale).toBe(2);
+
+      dialog.remove();
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "0", ctrlKey: true }));
+      });
+      expect(result.current.scale).toBe(1);
+    });
+
     it("アンマウント後にキーボードリスナーがクリーンアップされる", () => {
       const { result, unmount } = renderHook(() => useCanvasZoomPan({ initialScale: 2 }));
       expect(result.current.scale).toBe(2);

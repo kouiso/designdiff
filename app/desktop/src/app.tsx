@@ -39,7 +39,7 @@ export const App = () => {
   const [homeRequested, setHomeRequested] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [createRequested, setCreateRequested] = useState(false);
-  const isOverlayOpen = useOverlayStore((s) => s.isOpen);
+  const isOverlayActive = useOverlayStore((s) => s.isOpen || s.isLoading);
   const hasTabs = useTabStore((s) => s.tabs.length > 0);
   const activeProjectId = activeTab?.projectId ?? null;
 
@@ -111,9 +111,9 @@ export const App = () => {
   }, [activeTab, standalonePage]);
 
   useEffect(() => {
-    if (currentPage === "live_overlay" || !isOverlayOpen) return;
+    if (currentPage === "live_overlay" || !isOverlayActive) return;
     useOverlayStore.getState().closeSite();
-  }, [currentPage, isOverlayOpen]);
+  }, [currentPage, isOverlayActive]);
 
   useEffect(() => {
     if (currentPage === "live_overlay") return;

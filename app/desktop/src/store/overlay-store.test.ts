@@ -689,6 +689,59 @@ describe("useOverlayStore", () => {
     });
   });
 
+  describe("読み込み中に閉じた時", () => {
+    const pendingOpen = () => {
+      const deferred = Promise.withResolvers<undefined>();
+      vi.mocked(window.electronAPI.overlay.open).mockReturnValueOnce(deferred.promise);
+      return deferred;
+    };
+
+    it("後から開き終わっても、開いた扱いにしない", async () => {
+      const pending = pendingOpen();
+      useOverlayStore.setState({ url: "http://localhost:3000" });
+      const opening = useOverlayStore.getState().openSite();
+      await vi.waitFor(() => expect(window.electronAPI.overlay.open).toHaveBeenCalled());
+      await useOverlayStore.getState().closeSite();
+      expect(useOverlayStore.getState().isLoading).toBe(false);
+
+      pending.resolve(undefined);
+      await opening;
+      expect(useOverlayStore.getState()).toMatchObject({ isOpen: false, currentUrl: null });
+    });
+
+    it("取り消しによる失敗を、次に開いたサイトの失敗として出さない", async () => {
+      const first = pendingOpen();
+      useOverlayStore.setState({ url: "http://localhost:3000" });
+      const opening = useOverlayStore.getState().openSite();
+      await vi.waitFor(() => expect(window.electronAPI.overlay.open).toHaveBeenCalled());
+      await useOverlayStore.getState().closeSite();
+
+      const second = pendingOpen();
+      const reopening = useOverlayStore.getState().openSite();
+      first.reject(new Error("cancelled"));
+      await opening;
+      expect(useOverlayStore.getState()).toMatchObject({ isLoading: true, error: null });
+      second.resolve(undefined);
+      await reopening;
+      expect(useOverlayStore.getState().isOpen).toBe(true);
+    });
+
+    it("作業中のセッションから開いていた時も、画像とライブ差分を始めない", async () => {
+      const pending = pendingOpen();
+      const starting = useOverlayStore.getState().startFromActiveSession({
+        implementationUrl: "http://localhost:3000",
+        designImagePath: "/tmp/design.png",
+      });
+      await vi.waitFor(() => expect(window.electronAPI.overlay.open).toHaveBeenCalled());
+      await useOverlayStore.getState().closeSite();
+      pending.resolve(undefined);
+      await starting;
+
+      expect(window.electronAPI.activeSession.readImage).not.toHaveBeenCalled();
+      expect(useOverlayStore.getState()).toMatchObject({ isOpen: false, isLiveDiffEnabled: false });
+    });
+  });
+
   describe("startFromActiveSession", () => {
     it("opens overlay via openSite when isOpen is false", async () => {
       vi.mocked(window.electronAPI.overlay.open).mockResolvedValueOnce(undefined);
