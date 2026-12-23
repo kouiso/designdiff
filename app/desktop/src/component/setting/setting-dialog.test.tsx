@@ -98,6 +98,21 @@ describe("SettingsDialog", () => {
       });
     });
 
+    it("Personal Access Token を保存したら、焦点を窓の中のログアウトへ移す", async () => {
+      useSettingStore.setState({
+        setFigmaToken: async (figmaToken) => useSettingStore.setState({ figmaToken }),
+      });
+      renderDialog();
+      fireEvent.click(screen.getByText("代わりに Personal Access Token を使用"));
+      const input = screen.getByPlaceholderText("figd_...");
+      fireEvent.change(input, { target: { value: VALID_TOKEN } });
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "ログアウト" })).toHaveFocus();
+      });
+    });
+
     it("ログインに失敗したら理由を画面に出す", async () => {
       const startFigmaLogin = vi.fn().mockRejectedValue(new Error("consent denied"));
       useSettingStore.setState({ startFigmaLogin });

@@ -192,7 +192,7 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
   const setOverlayOpacity = useCompareStore((s) => s.setOverlayOpacity);
   const clearComparison = useCompareStore((s) => s.clearComparison);
 
-  useAutoCompare();
+  useAutoCompare(currentProjectId, selectedFrame?.name ?? null);
 
   useEffect(() => {
     if (frameImage && !designImage) {

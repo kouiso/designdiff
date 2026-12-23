@@ -78,6 +78,8 @@ function SettingsForm() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [showPatInput, setShowPatInput] = useState(false);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const logoutButtonRef = useRef<HTMLButtonElement>(null);
+  const focusLogoutRef = useRef(false);
 
   useEffect(() => {
     loadOAuthStatus().catch((err: unknown) => {
@@ -99,12 +101,14 @@ function SettingsForm() {
     if (!tokenInput.trim()) return;
     setSaveStatus("saving");
     setErrorMessage(null);
+    focusLogoutRef.current = true;
     try {
       await setFigmaToken(tokenInput.trim());
       setTokenInput("");
       setSaveStatus("saved");
       resetStatusAfter(2000);
     } catch (e) {
+      focusLogoutRef.current = false;
       setSaveStatus("error");
       setErrorMessage(e instanceof Error ? e.message : String(e));
       resetStatusAfter(5000);
@@ -133,6 +137,13 @@ function SettingsForm() {
   };
 
   const isConnected = oauthState.mode === "oauth" || oauthState.mode === "pat" || !!figmaToken;
+
+  useEffect(() => {
+    if (!isConnected || !focusLogoutRef.current) return;
+    // WHY: 保存で入力欄が消えると焦点が窓の外へ落ち、Tab で後ろの画面へ移ってしまう。
+    focusLogoutRef.current = false;
+    logoutButtonRef.current?.focus();
+  }, [isConnected]);
 
   // NOTE: OAuth で繋いだ時の値は人が入れた Personal Access Token ではないので見せない。
   const shownToken = oauthState.mode !== "oauth" && figmaToken ? maskToken(figmaToken) : null;
@@ -219,6 +230,7 @@ function SettingsForm() {
               </span>
             )}
             <button
+              ref={logoutButtonRef}
               type="button"
               className="fd-btn ghost"
               onClick={handleLogout}
