@@ -31,6 +31,9 @@ interface PageResultState {
 export const pageResultKey = (projectId: string, pageId: string): string =>
   JSON.stringify([projectId, pageId]);
 
+const projectKeyPrefix = (projectId: string): string =>
+  `${JSON.stringify([projectId]).slice(0, -1)},`;
+
 // 無効化は画面に出さん内部の版で追う。実行中の比較が後から古い結果を書き戻すのを防ぐ。
 const pageRevisions = new Map<string, number>();
 const projectRevisions = new Map<string, number>();
@@ -74,7 +77,36 @@ export const usePageResultStore = create<PageResultState>((set) => ({
 
   invalidateProject: (projectId) => {
     projectRevisions.set(projectId, (projectRevisions.get(projectId) ?? 0) + 1);
-    const prefix = `${JSON.stringify([projectId]).slice(0, -1)},`;
+    const prefix = projectKeyPrefix(projectId);
     set((state) => ({ results: without(state.results, (key) => key.startsWith(prefix)) }));
   },
 }));
+
+export interface ProjectResultSummary {
+  /** 計測済みページの平均。1ページも測っていなければ null。 */
+  score: number | null;
+  /** 最も悪い判定。結果が無ければ null。 */
+  verdict: DiffVerdict | null;
+  measured: number;
+}
+
+const VERDICT_WORST_FIRST: readonly DiffVerdict[] = ["fail", "inconclusive", "pass"];
+
+export const summarizeProject = (
+  results: Record<string, PageResult>,
+  projectId: string,
+): ProjectResultSummary => {
+  const prefix = projectKeyPrefix(projectId);
+  const own = Object.entries(results)
+    .filter(([key]) => key.startsWith(prefix))
+    .map(([, result]) => result);
+  const scores = own.flatMap((result) => (result.score === null ? [] : [result.score]));
+  const total = scores.reduce((sum, score) => sum + score, 0);
+  return {
+    score: scores.length === 0 ? null : Math.round(total / scores.length),
+    verdict:
+      VERDICT_WORST_FIRST.find((verdict) => own.some((result) => result.verdict === verdict)) ??
+      null,
+    measured: scores.length,
+  };
+};

@@ -40,6 +40,11 @@ export const TONE_COLOR: Record<ScoreTone, string> = {
   warn: "var(--warn)",
 };
 
+/** ツリーやタブの点の色。判定が無い (未計測) ときは薄い色にする。 */
+export function verdictColor(verdict: DiffVerdict | null): string {
+  return verdict ? TONE_COLOR[VERDICT_TONE[verdict]] : "var(--faint-fg)";
+}
+
 export function buildScoreBreakdown(compareResult: DesktopCompareResult | null) {
   if (!compareResult) {
     return [

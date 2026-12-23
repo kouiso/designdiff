@@ -4,6 +4,7 @@ import type { Project, ProjectPage, DesignSource } from "@figdiff/shared";
 
 import { getPlatform } from "@/lib/platform";
 import { usePageResultStore } from "@/store/page-result-store";
+import { useTabStore } from "@/store/tab-store";
 
 interface ProjectSummary {
   id: string;
@@ -21,6 +22,8 @@ interface ProjectListState {
   currentProject: Project | null;
   selectedPageId: string | null;
   selectedSourceId: string | null;
+  /** ページ追加フォームは本文のボタンからも開くので、ツリーの外でも持てる場所に置く。 */
+  isAddingPage: boolean;
 
   loadProjects: () => Promise<void>;
   createProject: (name: string, implementationUrl: string) => Promise<Project>;
@@ -31,6 +34,8 @@ interface ProjectListState {
   addPage: (name: string, path: string) => void;
   removePage: (pageId: string) => void;
   selectPage: (pageId: string) => void;
+  setAddingPage: (isAddingPage: boolean) => void;
+  closePageTab: (pageId: string, shownPageId: string | null) => string | null;
 
   addDesignSource: (pageId: string, source: DesignSource) => void;
   removeDesignSource: (pageId: string, sourceId: string) => void;
@@ -53,6 +58,7 @@ export const useProjectListStore = create<ProjectListState>((set, get) => ({
   currentProject: null,
   selectedPageId: null,
   selectedSourceId: null,
+  isAddingPage: false,
 
   loadProjects: async () => {
     set({ isLoading: true, error: null });
@@ -95,10 +101,15 @@ export const useProjectListStore = create<ProjectListState>((set, get) => ({
       const project = await platform.project.load(projectId);
       if (requestId !== latestOpenProjectRequestId) return;
 
-      const firstPage = project.pages[0];
+      const rememberedPageId = useTabStore
+        .getState()
+        .tabs.find((tab) => tab.projectId === projectId)?.activePageId;
+      const nextPage =
+        project.pages.find((page) => page.id === rememberedPageId) ?? project.pages[0];
       set({
         currentProject: project,
-        selectedPageId: firstPage?.id ?? null,
+        selectedPageId: nextPage?.id ?? null,
+        isAddingPage: false,
         selectedSourceId: null,
         isLoading: false,
       });
@@ -172,6 +183,24 @@ export const useProjectListStore = create<ProjectListState>((set, get) => ({
     set({ selectedPageId: pageId, selectedSourceId: null });
   },
 
+  setAddingPage: (isAddingPage) => set({ isAddingPage }),
+
+  closePageTab: (pageId, shownPageId) => {
+    const { tabs, activeTabId } = useTabStore.getState();
+    const tab = tabs.find((item) => item.id === activeTabId);
+    const { selectedPageId } = get();
+    if (!tab) return selectedPageId;
+    const open = tab.openPageIds ?? [];
+    const rest = open.filter((id) => id !== pageId);
+    const isActive = pageId === selectedPageId || pageId === shownPageId;
+    const neighbour = rest[Math.max(0, open.indexOf(pageId) - 1)] ?? null;
+    const nextPageId = isActive ? neighbour : selectedPageId;
+    // 選択を先に移す。逆順やと、選択中のまま外したタブが同期で開き直される。
+    set({ selectedPageId: nextPageId, selectedSourceId: null });
+    useTabStore.getState().setPageTabs(tab.id, rest, nextPageId);
+    return nextPageId;
+  },
+
   addDesignSource: (pageId, source) => {
     const { currentProject } = get();
     if (!currentProject) return;
@@ -210,3 +239,27 @@ export const useProjectListStore = create<ProjectListState>((set, get) => ({
 
   resetCurrent: () => set({ currentProject: null, selectedPageId: null, selectedSourceId: null }),
 }));
+
+// ページがどこから選ばれても、開いているプロジェクトタブのページタブへ反映する。
+// 削除されたページのタブもここで落とす。
+const syncPageTabs = (): void => {
+  const { currentProject, selectedPageId } = useProjectListStore.getState();
+  const { tabs, activeTabId, setPageTabs } = useTabStore.getState();
+  const tab = tabs.find((item) => item.id === activeTabId);
+  if (!currentProject || tab?.projectId !== currentProject.id) return;
+
+  const pageIds = new Set(currentProject.pages.map((page) => page.id));
+  const previous = tab.openPageIds ?? [];
+  const open = previous.filter((id) => pageIds.has(id));
+  if (selectedPageId && pageIds.has(selectedPageId) && !open.includes(selectedPageId)) {
+    open.push(selectedPageId);
+  }
+  const isSame =
+    tab.activePageId === selectedPageId &&
+    open.length === previous.length &&
+    open.every((id, index) => id === previous[index]);
+  if (!isSame) setPageTabs(tab.id, open, selectedPageId);
+};
+
+useProjectListStore.subscribe(syncPageTabs);
+useTabStore.subscribe(syncPageTabs);

@@ -7,6 +7,10 @@ export interface Tab {
   projectId: string;
   label: string;
   page: Page;
+  /** このプロジェクトで開いているページタブ。閉じてもページ自体は消さん。 */
+  openPageIds?: string[];
+  /** 切り替えて戻ったときに選び直すページ。 */
+  activePageId?: string | null;
 }
 
 interface TabState {
@@ -17,6 +21,7 @@ interface TabState {
   closeTab: (tabId: string) => void;
   setActiveTab: (tabId: string | null) => void;
   setTabPage: (tabId: string, page: Page) => void;
+  setPageTabs: (tabId: string, openPageIds: string[], activePageId: string | null) => void;
 }
 
 const generateTabId = (): string => {
@@ -55,6 +60,12 @@ export const useTabStore = create<TabState>((set, get) => ({
 
   setActiveTab: (tabId) => {
     set({ activeTabId: tabId });
+  },
+
+  setPageTabs: (tabId, openPageIds, activePageId) => {
+    set({
+      tabs: get().tabs.map((t) => (t.id === tabId ? { ...t, openPageIds, activePageId } : t)),
+    });
   },
 
   setTabPage: (tabId, page) => {

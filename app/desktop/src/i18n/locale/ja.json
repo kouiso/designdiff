@@ -405,5 +405,28 @@
     "stepCount_one": "{{count}} 反復",
     "stepCount_other": "{{count}} 反復",
     "readFailed": "収束の記録を読めませんでした"
+  },
+  "navigator": {
+    "search": "プロジェクトを検索",
+    "noMatch": "該当するプロジェクトはありません",
+    "newProject": "プロジェクトを追加"
+  },
+  "tree": {
+    "verdict": "判定 {{value}}",
+    "issueCount": "課題 {{count}}件",
+    "issueUnmeasured": "課題 {{value}}",
+    "coverage": "{{total}}ページ中{{measured}}ページを計測"
+  },
+  "tabMenu": {
+    "title": "プロジェクトを開く",
+    "allOpen": "すべて開いています",
+    "home": "ホームへ"
+  },
+  "pageTab": {
+    "close": "{{name}} ページを閉じる"
+  },
+  "projectView": {
+    "sourceCount": "デザインソース {{count}}件",
+    "selectPage": "左のツリーからページを選んでください"
   }
 }

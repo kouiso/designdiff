@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { ArrowRight, FolderOpen, Globe, Layers, Link2, Plus, Rocket, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -24,9 +24,16 @@ import type { Page } from "../../app";
 
 interface HomePageProps {
   onNavigate: (page: Page) => void;
+  /** ナビゲーターの + から来たときに、作成フォームを開いた状態にする。 */
+  createRequested?: boolean;
+  onCreateRequestHandled?: () => void;
 }
 
-export const HomePage = ({ onNavigate }: HomePageProps) => {
+export const HomePage = ({
+  onNavigate,
+  createRequested,
+  onCreateRequestHandled,
+}: HomePageProps) => {
   const { t } = useTranslation();
   const projectLoading = useProjectStore((s) => s.isLoading);
   const loadError = useProjectStore((s) => s.error);
@@ -50,6 +57,12 @@ export const HomePage = ({ onNavigate }: HomePageProps) => {
   useActiveSessionSync();
   const activeSession = useActiveSessionStore((s) => s.activeSession);
   const isActiveSession = useActiveSessionStore((s) => s.isActive);
+
+  useEffect(() => {
+    if (!createRequested) return;
+    setShowCreateForm(true);
+    onCreateRequestHandled?.();
+  }, [createRequested, onCreateRequestHandled]);
 
   const isConnected = oauthState.mode === "oauth" || oauthState.mode === "pat" || !!figmaToken;
 

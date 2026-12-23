@@ -405,5 +405,28 @@
     "stepCount_one": "{{count}} step",
     "stepCount_other": "{{count}} steps",
     "readFailed": "Could not read convergence records"
+  },
+  "navigator": {
+    "search": "Search projects",
+    "noMatch": "No matching projects",
+    "newProject": "Add project"
+  },
+  "tree": {
+    "verdict": "Verdict: {{value}}",
+    "issueCount": "Issues: {{count}}",
+    "issueUnmeasured": "Issues: {{value}}",
+    "coverage": "{{measured}} of {{total}} pages measured"
+  },
+  "tabMenu": {
+    "title": "Open a project",
+    "allOpen": "All projects are open",
+    "home": "Go to home"
+  },
+  "pageTab": {
+    "close": "Close page {{name}}"
+  },
+  "projectView": {
+    "sourceCount": "Design sources: {{count}}",
+    "selectPage": "Select a page in the tree"
   }
 }

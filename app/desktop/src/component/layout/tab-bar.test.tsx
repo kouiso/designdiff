@@ -1,7 +1,11 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { useOverlayStore } from "@/store/overlay-store";
+import { usePageResultStore } from "@/store/page-result-store";
+import { useProjectListStore } from "@/store/project-list-store";
 import { useTabStore } from "@/store/tab-store";
+import { seedWorkspace } from "@/test-fixture/workspace-fixture";
 
 import { TabBar } from "./tab-bar";
 
@@ -9,6 +13,7 @@ afterEach(cleanup);
 
 beforeEach(() => {
   useTabStore.setState({ tabs: [], activeTabId: null });
+  useOverlayStore.setState({ isOpen: false });
 });
 
 describe("TabBar", () => {
@@ -78,13 +83,67 @@ describe("TabBar", () => {
     expect(useTabStore.getState().tabs).toHaveLength(1);
   });
 
-  it("＋ボタンでactiveTabIdが空文字列に設定される（ホーム表示）", () => {
+  const oneTab = () => {
     useTabStore.setState({
-      tabs: [{ id: "t1", projectId: "p1", label: "Test", page: "project_view" }],
+      tabs: [{ id: "t1", projectId: "p1", label: "サンプル案件", page: "project_view" }],
       activeTabId: "t1",
     });
+  };
+  const openMenu = () => fireEvent.click(screen.getByLabelText("新しいタブ"));
+
+  it("＋のメニューからホーム表示へ移れる", () => {
+    oneTab();
     render(<TabBar />);
-    fireEvent.click(screen.getByLabelText("新しいタブ"));
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "ホームへ" }));
     expect(useTabStore.getState().activeTabId).toBeNull();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("＋のメニューは未オープンの案件だけを並べ、選ぶとタブが開く", () => {
+    seedWorkspace();
+    render(<TabBar />);
+    openMenu();
+    expect(screen.queryByRole("menuitem", { name: /サンプル案件/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: /別の案件/ }));
+    expect(useTabStore.getState().tabs.map((tab) => tab.projectId)).toEqual(["p1", "p2"]);
+  });
+
+  it("全案件が開いているときはそう伝える", () => {
+    useProjectListStore.setState({ projects: [] });
+    render(<TabBar />);
+    openMenu();
+    expect(screen.getByText("すべて開いています")).toBeInTheDocument();
+  });
+
+  it("Escape と外側クリックでメニューが閉じる", () => {
+    oneTab();
+    render(<TabBar />);
+    openMenu();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("新しいタブ")).toHaveFocus();
+    openMenu();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("ライブオーバーレイ表示中はメニューがネイティブビューに隠れるので、直接ホームへ移る", () => {
+    oneTab();
+    useOverlayStore.setState({ isOpen: true });
+    render(<TabBar />);
+    openMenu();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(useTabStore.getState().activeTabId).toBeNull();
+  });
+
+  it("タブの点は案件の最悪の判定の色、計測が無ければ薄い色", () => {
+    seedWorkspace();
+    render(<TabBar />);
+    expect(screen.getByTestId("project-tab-dot")).toHaveStyle({ background: "var(--diff)" });
+    cleanup();
+    usePageResultStore.setState({ results: {} });
+    render(<TabBar />);
+    expect(screen.getByTestId("project-tab-dot")).toHaveStyle({ background: "var(--faint-fg)" });
   });
 });

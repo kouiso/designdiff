@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { ComparePage } from "./component/compare/compare-page";
 import { ConvergencePage } from "./component/convergence/convergence-page";
 import { HomePage } from "./component/home/home-page";
-import { Header } from "./component/layout/header";
+import { Navigator } from "./component/layout/navigator";
+import { PageTabStrip } from "./component/layout/page-tab-strip";
 import { TabBar } from "./component/layout/tab-bar";
 import { LiveOverlayPage } from "./component/live-overlay/live-overlay-page";
 import { ProjectPage } from "./component/project/project-page";
@@ -36,7 +37,7 @@ export const App = () => {
   const openProject = useProjectListStore((s) => s.openProject);
   const currentProjectId = useProjectListStore((s) => s.currentProject?.id ?? null);
   const activeTab = useTabStore((s) => s.tabs.find((t) => t.id === s.activeTabId) ?? null);
-  const tabs = useTabStore((s) => s.tabs);
+  const [createRequested, setCreateRequested] = useState(false);
   const isOverlayOpen = useOverlayStore((s) => s.isOpen);
   const activeProjectId = activeTab?.projectId ?? null;
 
@@ -117,36 +118,71 @@ export const App = () => {
       });
   }, [currentPage]);
 
-  const showTabBar = tabs.length > 0;
   const showHome = !activeTab && !standalonePage;
+
+  const handleCreateProject = () => {
+    setCreateRequested(true);
+    handleNavigate("home");
+  };
+
+  const isWorkspace = !showHome && (currentPage === "compare" || currentPage === "project_view");
 
   return (
     <ErrorBoundary>
       <div className="flex h-screen flex-col bg-background text-foreground">
-        <Header currentPage={showHome ? "home" : currentPage} onNavigate={handleNavigate} />
-        {showTabBar && <TabBar />}
-        <main
-          className={cn(
-            "flex-1 overflow-hidden",
-            showHome
-              ? "p-6"
-              : currentPage === "live_overlay" || currentPage === "settings"
-                ? "p-0"
-                : "p-2",
-          )}
-        >
-          {showHome && <HomePage onNavigate={handleNavigate} />}
-          {!showHome && currentPage === "project_view" && (
-            <ProjectView onNavigate={handleNavigate} />
-          )}
-          {!showHome && currentPage === "project" && <ProjectPage onNavigate={handleNavigate} />}
-          {!showHome && currentPage === "compare" && <ComparePage />}
-          {!showHome && currentPage === "live_overlay" && (
-            <LiveOverlayPage onNavigate={handleNavigate} />
-          )}
-          {!showHome && currentPage === "settings" && <SettingsScreen />}
-          {!showHome && currentPage === "convergence" && <ConvergencePage />}
-        </main>
+        <TabBar />
+        <div className="flex min-h-0 flex-1">
+          <Navigator
+            currentPage={showHome ? "home" : currentPage}
+            onNavigate={handleNavigate}
+            onCreateProject={handleCreateProject}
+          />
+          <main
+            className={cn(
+              "flex min-w-0 flex-1 flex-col overflow-hidden",
+              showHome
+                ? "p-6"
+                : isWorkspace || currentPage === "live_overlay" || currentPage === "settings"
+                  ? "p-0"
+                  : "p-2",
+            )}
+          >
+            {!showHome && currentPage === "project_view" && (
+              <PageTabStrip currentPage={currentPage} onNavigate={handleNavigate} />
+            )}
+            <div className="min-h-0 flex-1">
+              {showHome && (
+                <HomePage
+                  onNavigate={handleNavigate}
+                  createRequested={createRequested}
+                  onCreateRequestHandled={() => setCreateRequested(false)}
+                />
+              )}
+              {!showHome && currentPage === "project_view" && (
+                <ProjectView onNavigate={handleNavigate} />
+              )}
+              {!showHome && currentPage === "project" && (
+                <ProjectPage onNavigate={handleNavigate} />
+              )}
+              {!showHome && currentPage === "compare" && (
+                <ComparePage
+                  renderPageTabs={(trailing) => (
+                    <PageTabStrip
+                      currentPage="compare"
+                      onNavigate={handleNavigate}
+                      trailing={trailing}
+                    />
+                  )}
+                />
+              )}
+              {!showHome && currentPage === "live_overlay" && (
+                <LiveOverlayPage onNavigate={handleNavigate} />
+              )}
+              {!showHome && currentPage === "settings" && <SettingsScreen />}
+              {!showHome && currentPage === "convergence" && <ConvergencePage />}
+            </div>
+          </main>
+        </div>
         <TokenRequiredDialog />
       </div>
     </ErrorBoundary>

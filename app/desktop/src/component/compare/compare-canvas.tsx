@@ -267,7 +267,7 @@ export function CompareCanvas() {
   return (
     <div
       ref={containerRef}
-      className="relative h-full w-full overflow-hidden bg-muted/30"
+      className="relative h-full w-full overflow-hidden"
       data-testid="compare-canvas-container"
     >
       <div style={transformStyle}>
