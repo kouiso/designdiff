@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 
 import {
   Check,
@@ -71,9 +72,9 @@ function ScreenshotLoader({
   const { t } = useTranslation();
 
   return (
-    <div className="flex min-w-[260px] flex-1 items-center gap-2">
+    <div className="flex min-w-[min(340px,100%)] flex-1 flex-wrap items-center gap-2">
       <StepDot done={hasScreenshot} fallback="2" />
-      <span className="font-medium text-sm">{t("compare.screenshotLabel")}</span>
+      <span className="whitespace-nowrap font-medium text-sm">{t("compare.screenshotLabel")}</span>
       {hasScreenshot ? (
         <>
           <span
@@ -97,7 +98,7 @@ function ScreenshotLoader({
               if (e.key === "Enter") onLoad();
             }}
             disabled={isLoading}
-            className="min-w-0 flex-1 rounded-[var(--radius-sm-token)] px-3 py-2 text-sm outline-none"
+            className="min-w-0 flex-1 basis-32 rounded-[var(--radius-sm-token)] px-3 py-2 text-sm outline-none"
             style={{
               background: "var(--surface)",
               color: "var(--fg)",
@@ -150,7 +151,21 @@ function EmptyCanvasState() {
     </div>
   );
 }
-export function ComparePage() {
+interface ComparePageProps {
+  /** ページタブの帯を描く。右端に表示モードの切り替えを置いてもらう。 */
+  renderPageTabs?: (trailing: ReactNode) => ReactNode;
+}
+
+const renderTrailingOnly = (trailing: ReactNode) => (
+  <div
+    className="flex h-[38px] shrink-0 items-center justify-end px-2"
+    style={{ background: "var(--surface)", borderBottom: "1px solid var(--border)" }}
+  >
+    {trailing}
+  </div>
+);
+
+export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePageProps) {
   const { t } = useTranslation();
   const [screenshotPath, setScreenshotPath] = useState("");
   const [isLoadingScreenshot, setIsLoadingScreenshot] = useState(false);
@@ -186,6 +201,7 @@ export function ComparePage() {
     const trimmed = screenshotPath.trim();
     if (!trimmed) return;
 
+    const isCurrent = useCompareStore.getState().beginScreenshotLoad();
     setIsLoadingScreenshot(true);
     try {
       const platform = await getPlatform();
@@ -201,9 +217,11 @@ export function ComparePage() {
         base64 = await platform.file.readLocalImage(trimmed);
       }
 
+      if (!isCurrent()) return;
       setScreenshotImage(`data:image/png;base64,${base64}`);
       setViewMode("transparent_overlay");
     } catch (e) {
+      if (!isCurrent()) return;
       setError(`${t("compare.loadFailed")}: ${String(e)}`);
     } finally {
       setIsLoadingScreenshot(false);
@@ -226,153 +244,163 @@ export function ComparePage() {
     selectedFrame?.id ?? null,
   ]);
 
+  const viewModeGroup = (
+    <div className="flex items-center gap-[3px]" data-testid="view-mode-group">
+      {FLOW_VIEW_MODES.map((mode) => {
+        const Icon = mode.icon;
+        const isActive = viewMode === mode.id;
+        const descriptionId = `view-mode-desc-${mode.id}`;
+        return (
+          <button
+            key={mode.id}
+            type="button"
+            className={cn("fd-icon-btn", isActive && "primary")}
+            onClick={() => setViewMode(mode.id)}
+            title={`${t(`viewMode.${mode.id}`)} - ${t(`viewMode.desc_${mode.id}`)}`}
+            aria-label={t(`viewMode.${mode.id}`)}
+            aria-describedby={descriptionId}
+            aria-pressed={isActive}
+            style={
+              isActive
+                ? {
+                    width: 30,
+                    height: 30,
+                    background: "var(--cobalt-soft)",
+                    color: "var(--cobalt)",
+                  }
+                : { width: 30, height: 30 }
+            }
+          >
+            <Icon className="h-4 w-4" aria-hidden="true" />
+            <span id={descriptionId} className="sr-only">
+              {t(`viewMode.desc_${mode.id}`)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div className="flex h-full flex-col" style={{ background: "var(--bg)", color: "var(--fg)" }}>
       {isComparing && <LoadingOverlay message={t("compare.comparing")} />}
 
-      <div
-        className="flex shrink-0 flex-wrap items-center gap-3 px-5 py-3"
-        style={{ borderBottom: "1px solid var(--border)", background: "var(--surface)" }}
-      >
-        <div className="min-w-[220px] flex-1">
-          <div className="flex items-center gap-2">
-            <span className="fd-chip">{t("home.stepLabel", { n: 3 })}</span>
-            <span className="fd-chip">{t("compare.pageTitle")}</span>
-          </div>
-          <p className="mt-1 text-sm" style={{ color: "var(--muted-fg)" }}>
-            {t("compare.pageDescription")}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2">
-            <StepDot done={hasDesign} fallback="1" />
-            <span className="font-medium text-sm">{t("compare.designLabel")}</span>
-            {hasDesign && (
-              <span
-                className="fd-pill"
-                style={{ background: "var(--match-soft)", color: "var(--match)" }}
-              >
-                {t("compare.designLoaded")}
-              </span>
-            )}
-          </div>
-          <ScreenshotLoader
-            hasScreenshot={hasScreenshot}
-            screenshotPath={screenshotPath}
-            isLoading={isLoadingScreenshot}
-            onPathChange={setScreenshotPath}
-            onLoad={handleLoadScreenshot}
-            onClear={handleClearScreenshot}
-          />
-          <button type="button" className="fd-btn" onClick={() => setIsIssueReportOpen(true)}>
-            <MessageSquareWarning className="h-4 w-4" />
-            {t("issueReport.open")}
-          </button>
-          <button
-            type="button"
-            className="fd-btn primary"
-            onClick={runComparison}
-            disabled={!canCompare}
-          >
-            {isComparing ? t("compare.running") : t("compare.run")}
-          </button>
-        </div>
-      </div>
-
-      {error && (
-        <div
-          className="mx-5 mt-3 rounded-[var(--radius-sm-token)] px-3 py-2 text-sm"
-          style={{ background: "var(--diff-soft)", color: "var(--diff)" }}
-        >
-          {t(error)}
-        </div>
-      )}
-
-      <div className="grid min-h-0 flex-1 gap-4 p-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1fr)_240px] lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_300px]">
         <section
-          className="flex min-h-0 flex-col overflow-hidden rounded-[var(--radius-token)]"
-          style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+          data-testid="compare-column"
+          className="flex min-h-0 min-w-0 flex-col overflow-hidden"
+          style={{ background: "var(--surface)" }}
         >
-          <div
-            className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-4 py-3"
-            style={{ borderBottom: "1px solid var(--border)" }}
-          >
-            <div className="flex flex-wrap items-center gap-3">
-              {(viewMode === "transparent_overlay" || viewMode === "draggable_overlay") && (
-                <label
-                  className="flex items-center gap-2 text-xs"
-                  style={{ color: "var(--muted-fg)" }}
-                >
-                  {t("compare.opacity")}
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={overlayOpacity}
-                    onChange={(e) => setOverlayOpacity(Number(e.target.value))}
-                    style={{ accentColor: "var(--cobalt)" }}
-                  />
-                  <span className="mono w-10 text-right" style={{ color: "var(--fg)" }}>
-                    {Math.round(overlayOpacity * 100)}%
+          {renderPageTabs(viewModeGroup)}
+          {/* 低い窓では中身が入りきらん。タブは残して、この下だけを縦に流す。 */}
+          <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+            <div
+              className="flex shrink-0 flex-wrap items-center gap-3 px-4 py-2.5"
+              style={{ borderBottom: "1px solid var(--border)", background: "var(--surface)" }}
+            >
+              <div className="min-w-[min(220px,100%)] flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="fd-chip">{t("home.stepLabel", { n: 3 })}</span>
+                  <span className="fd-chip">{t("compare.pageTitle")}</span>
+                </div>
+                <p className="mt-1 text-sm" style={{ color: "var(--muted-fg)" }}>
+                  {t("compare.pageDescription")}
+                </p>
+              </div>
+
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <StepDot done={hasDesign} fallback="1" />
+                  <span className="whitespace-nowrap font-medium text-sm">
+                    {t("compare.designLabel")}
                   </span>
-                </label>
-              )}
-              <span className="fd-chip">
-                <ScanSearch className="h-3.5 w-3.5" />
-                {cropRegion
-                  ? `x:${cropRegion.x} y:${cropRegion.y} w:${cropRegion.width} h:${cropRegion.height}`
-                  : t("crop.selectRegion")}
-              </span>
+                  {hasDesign && (
+                    <span
+                      className="fd-pill"
+                      style={{ background: "var(--match-soft)", color: "var(--match)" }}
+                    >
+                      {t("compare.designLoaded")}
+                    </span>
+                  )}
+                </div>
+                <ScreenshotLoader
+                  hasScreenshot={hasScreenshot}
+                  screenshotPath={screenshotPath}
+                  isLoading={isLoadingScreenshot}
+                  onPathChange={setScreenshotPath}
+                  onLoad={handleLoadScreenshot}
+                  onClear={handleClearScreenshot}
+                />
+                <button type="button" className="fd-btn" onClick={() => setIsIssueReportOpen(true)}>
+                  <MessageSquareWarning className="h-4 w-4" />
+                  {t("issueReport.open")}
+                </button>
+                <button
+                  type="button"
+                  className="fd-btn primary"
+                  onClick={runComparison}
+                  disabled={!canCompare}
+                >
+                  {isComparing ? t("compare.running") : t("compare.run")}
+                </button>
+              </div>
             </div>
+
+            {error && (
+              <div
+                className="mx-4 my-2 rounded-[var(--radius-sm-token)] px-3 py-2 text-sm"
+                style={{ background: "var(--diff-soft)", color: "var(--diff)" }}
+              >
+                {t(error)}
+              </div>
+            )}
 
             <div
-              className="flex items-center gap-1 rounded-[var(--radius-sm-token)] p-1"
-              style={{ background: "var(--surface-2)" }}
-              data-testid="view-mode-group"
+              className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-4 py-3"
+              style={{ borderBottom: "1px solid var(--border)" }}
             >
-              {FLOW_VIEW_MODES.map((mode) => {
-                const Icon = mode.icon;
-                const isActive = viewMode === mode.id;
-                const descriptionId = `view-mode-desc-${mode.id}`;
-                return (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    className={cn("fd-icon-btn", isActive && "primary")}
-                    onClick={() => setViewMode(mode.id)}
-                    title={`${t(`viewMode.${mode.id}`)} - ${t(`viewMode.desc_${mode.id}`)}`}
-                    aria-label={t(`viewMode.${mode.id}`)}
-                    aria-describedby={descriptionId}
-                    aria-pressed={isActive}
-                    style={
-                      isActive
-                        ? { background: "var(--cobalt-soft)", color: "var(--cobalt)" }
-                        : undefined
-                    }
+              <div className="flex flex-wrap items-center gap-3">
+                {(viewMode === "transparent_overlay" || viewMode === "draggable_overlay") && (
+                  <label
+                    className="flex items-center gap-2 text-xs"
+                    style={{ color: "var(--muted-fg)" }}
                   >
-                    <Icon className="h-4 w-4" aria-hidden="true" />
-                    <span id={descriptionId} className="sr-only">
-                      {t(`viewMode.desc_${mode.id}`)}
+                    {t("compare.opacity")}
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={overlayOpacity}
+                      onChange={(e) => setOverlayOpacity(Number(e.target.value))}
+                      style={{ accentColor: "var(--cobalt)" }}
+                    />
+                    <span className="mono w-10 text-right" style={{ color: "var(--fg)" }}>
+                      {Math.round(overlayOpacity * 100)}%
                     </span>
-                  </button>
-                );
-              })}
+                  </label>
+                )}
+                <span className="fd-chip">
+                  <ScanSearch className="h-3.5 w-3.5" />
+                  {cropRegion
+                    ? `x:${cropRegion.x} y:${cropRegion.y} w:${cropRegion.width} h:${cropRegion.height}`
+                    : t("crop.selectRegion")}
+                </span>
+              </div>
             </div>
-          </div>
 
-          <div className="min-h-0 flex-1" style={{ background: "var(--bg-2)" }}>
-            {hasDesign || hasScreenshot ? <CompareCanvas /> : <EmptyCanvasState />}
-          </div>
-
-          {hasDesign || hasScreenshot ? (
-            <div className="shrink-0 px-4 py-3" style={{ borderTop: "1px solid var(--border)" }}>
-              <CropRegionSelector />
+            <div className="fd-dot-grid min-h-[120px] flex-1">
+              {hasDesign || hasScreenshot ? <CompareCanvas /> : <EmptyCanvasState />}
             </div>
-          ) : null}
 
-          {compareResult ? <CompareStatusBar compareResult={compareResult} /> : null}
+            {hasDesign || hasScreenshot ? (
+              <div className="shrink-0 px-4 py-3" style={{ borderTop: "1px solid var(--border)" }}>
+                <CropRegionSelector />
+              </div>
+            ) : null}
+
+            {compareResult ? <CompareStatusBar compareResult={compareResult} /> : null}
+          </div>
         </section>
 
         <CompareInspector

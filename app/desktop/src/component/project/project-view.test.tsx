@@ -1,10 +1,13 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useCompareStore } from "@/store/compare-store";
+import { pageResultKey, usePageResultStore } from "@/store/page-result-store";
 import { useProjectListStore } from "@/store/project-list-store";
 import { useProjectStore } from "@/store/project-store";
+import { useTabStore } from "@/store/tab-store";
 
+import { ProjectTree } from "./project-tree";
 import { ProjectView } from "./project-view";
 
 vi.mock("@/lib/platform", () => ({
@@ -52,14 +55,32 @@ const PROJECT_WITH_SOURCE = {
 
 afterEach(cleanup);
 
+// ページ一覧と追加フォームはナビゲーターのツリーへ移った。画面と同じ組で描く。
+const renderWorkspace = () =>
+  render(
+    <>
+      <ProjectTree query="" currentPage="project_view" onNavigate={vi.fn()} />
+      <ProjectView onNavigate={vi.fn()} />
+    </>,
+  );
+
 beforeEach(() => {
   useProjectListStore.setState({
-    projects: [],
     isLoading: false,
     error: null,
     currentProject: null,
     selectedPageId: null,
     selectedSourceId: null,
+    isAddingPage: false,
+    projects: [
+      {
+        id: "p1",
+        name: "Test Project",
+        implementationUrl: "http://localhost:3000",
+        pageCount: 0,
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+    ],
     addPage: vi.fn(),
     removePage: vi.fn(),
     selectPage: vi.fn(),
@@ -77,6 +98,11 @@ beforeEach(() => {
     loadDesign: vi.fn().mockResolvedValue(undefined),
   });
   useCompareStore.setState({ setDesignImage: vi.fn() });
+  usePageResultStore.setState({ results: {} });
+  useTabStore.setState({
+    tabs: [{ id: "t1", projectId: "p1", label: "Test Project", page: "project_view" }],
+    activeTabId: "t1",
+  });
 });
 
 describe("ProjectView", () => {
@@ -87,14 +113,14 @@ describe("ProjectView", () => {
 
   it("プロジェクト名と実装URLが表示される", () => {
     useProjectListStore.setState({ currentProject: BASE_PROJECT });
-    render(<ProjectView onNavigate={vi.fn()} />);
+    renderWorkspace();
     expect(screen.getByText("Test Project")).toBeInTheDocument();
     expect(screen.getByText("http://localhost:3000")).toBeInTheDocument();
   });
 
   it("ページがない場合に追加促すメッセージが表示される", () => {
     useProjectListStore.setState({ currentProject: BASE_PROJECT });
-    render(<ProjectView onNavigate={vi.fn()} />);
+    renderWorkspace();
     expect(screen.getByText("Add a page to start")).toBeInTheDocument();
   });
 
@@ -136,10 +162,15 @@ describe("ProjectView", () => {
       },
       selectedPageId: "pg1",
     });
-    render(<ProjectView onNavigate={vi.fn()} />);
-    expect(screen.getByText("/home")).toBeInTheDocument();
-    expect(screen.getByText("/about")).toBeInTheDocument();
-    expect(screen.getAllByRole("img", { name: "未実行" })).toHaveLength(3);
+    renderWorkspace();
+    expect(screen.getByText("Home", { selector: "button span" })).toBeInTheDocument();
+    expect(screen.getByText("About")).toBeInTheDocument();
+    expect(screen.getByText("http://localhost:3000/home")).toBeInTheDocument();
+    for (const name of ["Home", "About"]) {
+      const row = screen.getAllByText(name)[0]?.closest("button");
+      expect(row).toHaveTextContent("判定 未実行");
+    }
+    expect(screen.getAllByRole("img", { name: "未実行" })).toHaveLength(1);
     for (const score of screen.getAllByTestId("score-ring-value")) {
       expect(score).toHaveTextContent("—");
     }
@@ -161,17 +192,30 @@ describe("ProjectView", () => {
       selectedPageId: null,
     });
     render(<ProjectView onNavigate={vi.fn()} />);
-    expect(screen.getByText("Getting Started")).toBeInTheDocument();
+    expect(screen.getByText("左のツリーからページを選んでください")).toBeInTheDocument();
+    // ページがあるのに「最初のページを追加」は出さない。
+    expect(screen.queryByText("Add Your First Page")).not.toBeInTheDocument();
+  });
+
+  it("選択中ページの実スコア・判定・デザインソース数を出す", () => {
+    useProjectListStore.setState({ currentProject: PROJECT_WITH_SOURCE, selectedPageId: "pg1" });
+    usePageResultStore.setState({
+      results: {
+        [pageResultKey("p1", "pg1")]: { s1: { score: 96, verdict: "fail", issueCount: 2 } },
+      },
+    });
+    render(<ProjectView onNavigate={vi.fn()} />);
+    const header = within(screen.getByTestId("page-header"));
+    expect(header.getByRole("img", { name: "96" })).toBeInTheDocument();
+    expect(header.getByText("FAIL")).toBeInTheDocument();
+    expect(header.getByText("デザインソース 1件")).toBeInTheDocument();
   });
 
   describe("handleAddPage", () => {
     it("+ ボタンでページ追加フォームが表示される", () => {
       useProjectListStore.setState({ currentProject: BASE_PROJECT });
-      render(<ProjectView onNavigate={vi.fn()} />);
-      // Click the + button (there's one in the sidebar pages section)
-      const addBtn = screen.getByRole("button", { name: "" });
-      // Click the Plus icon button (first button found with the sidebar)
-      fireEvent.click(addBtn);
+      renderWorkspace();
+      fireEvent.click(screen.getByRole("button", { name: "画面を追加" }));
       expect(screen.getByPlaceholderText("Page name")).toBeInTheDocument();
     });
 
@@ -183,7 +227,7 @@ describe("ProjectView", () => {
         addPage: mockAddPage,
         saveCurrentProject: mockSave,
       });
-      render(<ProjectView onNavigate={vi.fn()} />);
+      renderWorkspace();
 
       // Open add page form via "Add Your First Page" button
       const firstPageBtn = screen.getByText("Add Your First Page");
@@ -205,7 +249,7 @@ describe("ProjectView", () => {
         currentProject: BASE_PROJECT,
         addPage: mockAddPage,
       });
-      render(<ProjectView onNavigate={vi.fn()} />);
+      renderWorkspace();
 
       const firstPageBtn = screen.getByText("Add Your First Page");
       fireEvent.click(firstPageBtn);
@@ -224,7 +268,7 @@ describe("ProjectView", () => {
         addPage: mockAddPage,
         saveCurrentProject: mockSave,
       });
-      render(<ProjectView onNavigate={vi.fn()} />);
+      renderWorkspace();
 
       const firstPageBtn = screen.getByText("Add Your First Page");
       fireEvent.click(firstPageBtn);
@@ -243,7 +287,7 @@ describe("ProjectView", () => {
 
     it("Cancel ボタンでフォームが閉じる", () => {
       useProjectListStore.setState({ currentProject: BASE_PROJECT });
-      render(<ProjectView onNavigate={vi.fn()} />);
+      renderWorkspace();
 
       fireEvent.click(screen.getByText("Add Your First Page"));
       expect(screen.getByPlaceholderText("Page name")).toBeInTheDocument();
@@ -261,9 +305,9 @@ describe("ProjectView", () => {
         selectedPageId: null,
         selectPage: mockSelectPage,
       });
-      render(<ProjectView onNavigate={vi.fn()} />);
+      renderWorkspace();
 
-      fireEvent.click(screen.getByText("/"));
+      fireEvent.click(screen.getByText("Home"));
       expect(mockSelectPage).toHaveBeenCalledWith("pg1");
     });
   });
@@ -436,7 +480,11 @@ describe("ProjectView", () => {
       fireEvent.click(screen.getByText("Compare"));
 
       await waitFor(() => {
-        expect(mockLoadDesign).toHaveBeenCalledWith("https://www.figma.com/design/ABC/File");
+        expect(mockLoadDesign).toHaveBeenCalledWith("https://www.figma.com/design/ABC/File", {
+          projectId: "p1",
+          pageId: "pg1",
+          sourceId: "src1",
+        });
         expect(onNavigate).toHaveBeenCalledWith("compare");
       });
     });

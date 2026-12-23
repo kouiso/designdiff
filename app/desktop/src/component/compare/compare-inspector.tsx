@@ -396,12 +396,12 @@ export function CompareInspector({
 
   return (
     <aside
-      className="flex min-h-0 flex-col overflow-hidden rounded-[var(--radius-token)]"
-      style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+      className="flex min-h-0 flex-col overflow-hidden"
+      style={{ background: "var(--surface)", borderLeft: "1px solid var(--border)" }}
       data-testid="compare-inspector"
     >
       <div
-        className="flex shrink-0 items-center gap-2 px-4 py-3"
+        className="flex h-[46px] shrink-0 items-center gap-2 px-4"
         style={{ borderBottom: "1px solid var(--border)" }}
       >
         <SlidersHorizontal

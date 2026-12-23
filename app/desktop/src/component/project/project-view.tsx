@@ -14,13 +14,15 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { parseDesignInput } from "@figdiff/shared";
-import type { DesignSource } from "@figdiff/shared";
+import type { DesignSource, ProjectPage } from "@figdiff/shared";
 
 import type { Page } from "@/app";
+import { VERDICT_TONE } from "@/component/compare/compare-score";
 import { Input } from "@/component/ui/input";
 import { ScoreRing } from "@/component/ui/score-ring";
 import { StatusPill } from "@/component/ui/status-pill";
 import { useCompareStore } from "@/store/compare-store";
+import { pageResultKey, summarizePage, usePageResultStore } from "@/store/page-result-store";
 import { generateId, useProjectListStore } from "@/store/project-list-store";
 import { useProjectStore } from "@/store/project-store";
 import { useSettingStore } from "@/store/setting-store";
@@ -33,26 +35,83 @@ const sourceLabel = (source: DesignSource): string => {
   return source.type === "figma" ? source.figmaUrl : source.filePath;
 };
 
+interface PageHeaderProps {
+  projectId: string;
+  implementationUrl: string;
+  page: ProjectPage;
+  isFigmaConnected: boolean;
+}
+
+function PageHeader({ projectId, implementationUrl, page, isFigmaConnected }: PageHeaderProps) {
+  const { t } = useTranslation();
+  const sourceResults = usePageResultStore((s) => s.results[pageResultKey(projectId, page.id)]);
+  const { result, compared, total } = summarizePage(sourceResults, page.designSources);
+  const tone = result ? VERDICT_TONE[result.verdict] : undefined;
+
+  return (
+    <section
+      data-testid="page-header"
+      className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"
+      style={{
+        border: "1px solid var(--border)",
+        borderRadius: "var(--radius-token)",
+        background: "var(--surface)",
+        padding: 20,
+      }}
+    >
+      <div className="min-w-0">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <StatusPill status={tone ?? "idle"} />
+          <span
+            className="fd-chip"
+            style={{ background: "var(--cobalt-soft)", color: "var(--cobalt)" }}
+          >
+            {isFigmaConnected ? "Figma" : t("home.tokenRequired")}
+          </span>
+          <span className="fd-chip">
+            <Globe size={13} />
+            {implementationUrl}
+            {page.path}
+          </span>
+        </div>
+        <h1 className="truncate" style={{ fontSize: 28, fontWeight: 800, lineHeight: 1.1 }}>
+          {page.name}
+        </h1>
+        <p className="mt-1" style={{ color: "var(--muted-fg)", fontSize: 13 }}>
+          {total > 1
+            ? t("tree.sourceCoverage", { total, compared })
+            : t("projectView.sourceCount", { count: total })}
+        </p>
+      </div>
+      <ScoreRing score={result?.score ?? null} tone={tone} size={80} stroke={7} />
+    </section>
+  );
+}
+
 export const ProjectView = ({ onNavigate }: ProjectViewProps) => {
   const { t } = useTranslation();
   const currentProject = useProjectListStore((s) => s.currentProject);
   const selectedPageId = useProjectListStore((s) => s.selectedPageId);
-  const selectPage = useProjectListStore((s) => s.selectPage);
-  const addPage = useProjectListStore((s) => s.addPage);
   const removePage = useProjectListStore((s) => s.removePage);
   const addDesignSource = useProjectListStore((s) => s.addDesignSource);
   const removeDesignSource = useProjectListStore((s) => s.removeDesignSource);
   const saveCurrentProject = useProjectListStore((s) => s.saveCurrentProject);
+  const setAddingPage = useProjectListStore((s) => s.setAddingPage);
   const projectLoading = useProjectStore((s) => s.isLoading);
   const projectError = useProjectStore((s) => s.error);
   const figmaToken = useSettingStore((s) => s.figmaToken);
   const oauthState = useSettingStore((s) => s.oauthState);
-  const screenshotImage = useCompareStore((s) => s.screenshotImage);
+  // 別ページ向けのスクリーンショットは比較に使わんので、読み込み済みとは見せん。
+  const isScreenshotReady = useCompareStore(
+    (s) =>
+      !!s.screenshotImage &&
+      (!s.screenshotOwner ||
+        (!!currentProject &&
+          !!selectedPageId &&
+          s.screenshotOwner === pageResultKey(currentProject.id, selectedPageId))),
+  );
   const setScreenshotImage = useCompareStore((s) => s.setScreenshotImage);
 
-  const [newPageName, setNewPageName] = useState("");
-  const [newPagePath, setNewPagePath] = useState("");
-  const [showAddPage, setShowAddPage] = useState(false);
   const [newSourceLabel, setNewSourceLabel] = useState("");
   const [newSourceUrl, setNewSourceUrl] = useState("");
   const [showAddSource, setShowAddSource] = useState(false);
@@ -68,20 +127,8 @@ export const ProjectView = ({ onNavigate }: ProjectViewProps) => {
   }
 
   const selectedPage = currentProject.pages.find((p) => p.id === selectedPageId);
-  const selectedStatus = "idle";
   const primarySource = selectedPage?.designSources[0] ?? null;
   const isFigmaConnected = oauthState.mode === "oauth" || oauthState.mode === "pat" || !!figmaToken;
-
-  const handleAddPage = () => {
-    if (!newPageName.trim()) return;
-    const rawPath = newPagePath.trim() || newPageName.trim().toLowerCase().replace(/\s+/g, "-");
-    const path = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
-    addPage(newPageName.trim(), path);
-    setNewPageName("");
-    setNewPagePath("");
-    setShowAddPage(false);
-    saveCurrentProject();
-  };
 
   const handleAddSource = () => {
     if (!selectedPageId || !newSourceUrl.trim()) return;
@@ -169,7 +216,11 @@ export const ProjectView = ({ onNavigate }: ProjectViewProps) => {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
-        setScreenshotImage(reader.result);
+        const page =
+          currentProject && selectedPageId
+            ? { projectId: currentProject.id, pageId: selectedPageId }
+            : undefined;
+        setScreenshotImage(reader.result, page);
       }
     };
     reader.onerror = () => {
@@ -180,7 +231,12 @@ export const ProjectView = ({ onNavigate }: ProjectViewProps) => {
 
   const handleCompare = async (source: DesignSource) => {
     const inputUrl = source.type === "figma" ? source.figmaUrl : source.filePath;
-    await useProjectStore.getState().loadDesign(inputUrl);
+    const target =
+      currentProject && selectedPageId
+        ? { projectId: currentProject.id, pageId: selectedPageId, sourceId: source.id }
+        : null;
+    // 追い越された読み込みは、画面を移さずに捨てる。
+    if ((await useProjectStore.getState().loadDesign(inputUrl, target)) === false) return;
     const { frameImage } = useProjectStore.getState();
     if (frameImage) {
       useCompareStore.getState().setDesignImage(frameImage);
@@ -192,169 +248,15 @@ export const ProjectView = ({ onNavigate }: ProjectViewProps) => {
 
   return (
     <div className="flex h-full" style={{ background: "var(--bg)", color: "var(--fg)" }}>
-      <aside
-        className="scroll flex h-full shrink-0 flex-col overflow-y-auto"
-        style={{
-          width: 272,
-          borderRight: "1px solid var(--border)",
-          background: "var(--surface)",
-        }}
-      >
-        <div style={{ borderBottom: "1px solid var(--border)", padding: 18 }}>
-          <div
-            className="fd-chip mb-3"
-            style={{ background: "var(--cobalt-soft)", color: "var(--cobalt)" }}
-          >
-            {isFigmaConnected ? "Figma" : t("home.tokenRequired")}
-          </div>
-          <h2 className="truncate" style={{ fontSize: 17, fontWeight: 760 }}>
-            {currentProject.name}
-          </h2>
-          <p className="truncate" style={{ color: "var(--muted-fg)", fontSize: 12 }}>
-            {currentProject.implementationUrl}
-          </p>
-        </div>
-
-        <div className="flex items-center justify-between" style={{ padding: "14px 12px 8px" }}>
-          <span style={{ color: "var(--muted-fg)", fontSize: 12, fontWeight: 700 }}>
-            {t("projectView.pages", "Pages")}
-          </span>
-          <button
-            type="button"
-            className="fd-icon-btn"
-            onClick={() => setShowAddPage(!showAddPage)}
-            style={{ height: 0, width: 0, overflow: "hidden", padding: 0, border: 0 }}
-            tabIndex={-1}
-          >
-            <Plus size={1} />
-          </button>
-          <button
-            type="button"
-            className="fd-icon-btn"
-            onClick={() => setShowAddPage(!showAddPage)}
-            aria-label={t("projectView.addPage", "Add page")}
-          >
-            <Plus size={15} />
-          </button>
-        </div>
-
-        {showAddPage && (
-          <div
-            className="mx-3 mb-3 space-y-2"
-            style={{
-              border: "1px solid var(--border)",
-              borderRadius: "var(--radius-sm-token)",
-              background: "var(--bg)",
-              padding: 10,
-            }}
-          >
-            <Input
-              value={newPageName}
-              onChange={(e) => setNewPageName(e.target.value)}
-              placeholder={t("projectView.pageName", "Page name")}
-              className="h-8 text-xs"
-            />
-            <Input
-              value={newPagePath}
-              onChange={(e) => setNewPagePath(e.target.value)}
-              placeholder={t("projectView.pagePath", "/path")}
-              className="h-8 text-xs"
-            />
-            <div className="flex gap-2">
-              <button type="button" className="fd-btn primary flex-1" onClick={handleAddPage}>
-                <FolderPlus size={14} />
-                {t("common.add", "Add")}
-              </button>
-              <button type="button" className="fd-btn ghost" onClick={() => setShowAddPage(false)}>
-                {t("common.cancel", "Cancel")}
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="flex-1 space-y-2 px-3 pb-4">
-          {currentProject.pages.map((page) => {
-            const active = page.id === selectedPageId;
-            return (
-              <button
-                key={page.id}
-                type="button"
-                className="w-full text-left"
-                onClick={() => selectPage(page.id)}
-                style={{
-                  border: `1px solid ${active ? "var(--cobalt-line)" : "var(--border)"}`,
-                  borderRadius: "var(--radius-sm-token)",
-                  background: active ? "var(--cobalt-soft)" : "var(--bg)",
-                  padding: 10,
-                }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="truncate" style={{ color: "var(--fg)", fontWeight: 700 }}>
-                      {page.path}
-                    </div>
-                    <div className="truncate" style={{ color: "var(--muted-fg)", fontSize: 12 }}>
-                      {page.name}
-                    </div>
-                  </div>
-                  <ScoreRing score={null} size={38} stroke={4} />
-                </div>
-                <div className="mt-2 flex items-center justify-between gap-2">
-                  <StatusPill status="idle" />
-                  <span className="mono" style={{ color: "var(--muted-fg)", fontSize: 11 }}>
-                    {page.designSources.length}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-
-          {currentProject.pages.length === 0 && !showAddPage && (
-            <button
-              type="button"
-              className="w-full"
-              onClick={() => setShowAddPage(true)}
-              style={{
-                border: "1px dashed var(--border-strong)",
-                borderRadius: "var(--radius-sm-token)",
-                color: "var(--muted-fg)",
-                padding: 20,
-              }}
-            >
-              <Plus className="mx-auto mb-2" size={18} />
-              {t("projectView.noPagesAction", "Add a page to start")}
-            </button>
-          )}
-        </div>
-      </aside>
-
       <main className="scroll min-w-0 flex-1 overflow-y-auto p-5">
         {selectedPage ? (
           <div className="mx-auto flex max-w-5xl flex-col gap-4">
-            <section
-              className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"
-              style={{
-                border: "1px solid var(--border)",
-                borderRadius: "var(--radius-token)",
-                background: "var(--surface)",
-                padding: 20,
-              }}
-            >
-              <div className="min-w-0">
-                <div className="mb-2 flex items-center gap-2">
-                  <StatusPill status={selectedStatus} />
-                  <span className="fd-chip">
-                    <Globe size={13} />
-                    {currentProject.implementationUrl}
-                    {selectedPage.path}
-                  </span>
-                </div>
-                <h1 className="truncate" style={{ fontSize: 28, fontWeight: 800, lineHeight: 1.1 }}>
-                  {selectedPage.name}
-                </h1>
-              </div>
-              <ScoreRing score={null} size={80} stroke={7} />
-            </section>
+            <PageHeader
+              projectId={currentProject.id}
+              implementationUrl={currentProject.implementationUrl}
+              page={selectedPage}
+              isFigmaConnected={isFigmaConnected}
+            />
 
             <section
               style={{
@@ -542,7 +444,7 @@ export const ProjectView = ({ onNavigate }: ProjectViewProps) => {
                   <ImagePlus size={30} style={{ color: "var(--cobalt)" }} />
                   <h2 style={{ fontSize: 16, fontWeight: 760 }}>{t("compare.screenshotLabel")}</h2>
                   <p style={{ color: "var(--muted-fg)", fontSize: 13 }}>
-                    {screenshotImage
+                    {isScreenshotReady
                       ? t("compare.screenshotLoaded")
                       : t("compare.screenshotInstruction")}
                   </p>
@@ -579,6 +481,13 @@ export const ProjectView = ({ onNavigate }: ProjectViewProps) => {
               </div>
             </section>
           </div>
+        ) : currentProject.pages.length > 0 ? (
+          <div
+            className="flex h-full items-center justify-center"
+            style={{ color: "var(--muted-fg)" }}
+          >
+            {t("projectView.selectPage")}
+          </div>
         ) : (
           <div className="flex h-full items-center justify-center">
             <div
@@ -591,6 +500,9 @@ export const ProjectView = ({ onNavigate }: ProjectViewProps) => {
               }}
             >
               <FolderPlus className="mx-auto mb-3" size={44} style={{ color: "var(--faint-fg)" }} />
+              <p className="mono mb-2 truncate" style={{ color: "var(--muted-fg)", fontSize: 12 }}>
+                {currentProject.implementationUrl}
+              </p>
               <h3 style={{ fontSize: 18, fontWeight: 760 }}>
                 {t("projectView.emptyTitle", "Getting Started")}
               </h3>
@@ -603,7 +515,7 @@ export const ProjectView = ({ onNavigate }: ProjectViewProps) => {
               <button
                 type="button"
                 className="fd-btn primary mt-6 w-full justify-center"
-                onClick={() => setShowAddPage(true)}
+                onClick={() => setAddingPage(true)}
               >
                 <Plus size={16} />
                 {t("projectView.addFirstPage", "Add Your First Page")}

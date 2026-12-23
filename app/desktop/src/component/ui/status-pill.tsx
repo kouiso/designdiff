@@ -16,7 +16,7 @@ const STATUS_STYLES: Record<StatusType, { bg: string; color: string; dot: string
   idle: { bg: "var(--bg-2)", color: "var(--muted-fg)", dot: "var(--faint-fg)" },
 };
 
-const STATUS_LABELS: Record<StatusType, string> = {
+export const STATUS_LABELS: Record<StatusType, string> = {
   pass: "PASS",
   fail: "FAIL",
   warn: "WARN",

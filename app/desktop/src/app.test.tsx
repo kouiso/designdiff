@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Project } from "@figdiff/shared";
 
 import { App } from "./app";
+import { useCompareStore } from "./store/compare-store";
 import { useOverlayStore } from "./store/overlay-store";
 import { useProjectListStore } from "./store/project-list-store";
 import { useTabStore } from "./store/tab-store";
@@ -88,7 +89,7 @@ describe("App", () => {
 
     expect(screen.getAllByText("Project A").length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByText("Project B"));
+    fireEvent.click(within(screen.getByTestId("project-tab-bar")).getByText("Project B"));
 
     await waitFor(() => {
       expect(useProjectListStore.getState().currentProject?.id).toBe(projectB.id);
@@ -167,11 +168,77 @@ describe("App", () => {
       expect(useTabStore.getState().activeTabId).toBeNull();
     });
 
-    fireEvent.click(screen.getByText("Project B"));
+    fireEvent.click(within(screen.getByTestId("project-tab-bar")).getByText("Project B"));
 
     await waitFor(() => {
       expect(useTabStore.getState().activeTabId).toBe("tab-b");
     });
     expect(screen.getAllByText("Project B").length).toBeGreaterThan(0);
+  });
+});
+
+describe("ワークスペースの枠", () => {
+  const withPages: Project = {
+    ...projectA,
+    pages: [
+      { id: "top", name: "トップ", path: "/top", designSources: [] },
+      { id: "pricing", name: "料金", path: "/pricing", designSources: [] },
+    ],
+  };
+
+  beforeEach(() => {
+    useCompareStore.getState().reset();
+    useProjectListStore.setState({ currentProject: withPages, selectedPageId: "top" });
+    useTabStore.setState({
+      tabs: [{ id: "tab-a", projectId: projectA.id, label: "案件", page: "compare" }],
+      activeTabId: "tab-a",
+    });
+  });
+
+  it.each(["ホーム", "収束", "設定"])("%s でもナビゲーターが残る", (label) => {
+    render(<App />);
+    const nav = () => screen.getByRole("navigation", { name: "Main navigation" });
+    fireEvent.click(within(nav()).getByRole("button", { name: label }));
+    expect(nav()).toBeInTheDocument();
+    expect(screen.getByTestId("navigator")).toBeInTheDocument();
+  });
+
+  it("ライブオーバーレイは左の欄を出さず、上の帯から移れる", () => {
+    render(<App />);
+    const nav = () => screen.getByRole("navigation", { name: "Main navigation" });
+    fireEvent.click(within(nav()).getByRole("button", { name: "ライブオーバーレイ" }));
+    expect(screen.queryByTestId("navigator")).not.toBeInTheDocument();
+    const bar = within(screen.getByTestId("overlay-top-bar"));
+    expect(bar.getByRole("button", { name: "設定" })).toBeInTheDocument();
+    expect(bar.getByRole("button", { name: "テーマ切替" })).toBeInTheDocument();
+    expect(bar.getByRole("button", { name: "新規比較" })).toBeInTheDocument();
+    fireEvent.click(bar.getByRole("button", { name: "収束" }));
+    expect(screen.getByTestId("navigator")).toBeInTheDocument();
+  });
+
+  it("ライブオーバーレイ表示中の ＋ はホームへ移る", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "ライブオーバーレイ" }));
+    useOverlayStore.setState({ isOpen: true });
+    fireEvent.click(screen.getByRole("button", { name: "新しいタブ" }));
+    expect(screen.queryByTestId("overlay-top-bar")).not.toBeInTheDocument();
+    expect(screen.getByTestId("navigator")).toBeInTheDocument();
+  });
+
+  it("比較画面のページクリックは project_view へ移る", async () => {
+    render(<App />);
+    fireEvent.click(await within(screen.getByTestId("navigator")).findByText("料金"));
+    await waitFor(() => {
+      expect(useTabStore.getState().tabs[0]?.page).toBe("project_view");
+    });
+    expect(useProjectListStore.getState().selectedPageId).toBe("pricing");
+  });
+
+  it("ナビゲーターの + はホームの新規プロジェクトフォームを開く", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "プロジェクトを追加" }));
+    expect(
+      await screen.findByPlaceholderText("プロジェクト名（例: コーポレートサイト）"),
+    ).toBeInTheDocument();
   });
 });

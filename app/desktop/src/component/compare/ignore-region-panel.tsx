@@ -11,6 +11,7 @@ import {
 import { getPlatform } from "@/lib/platform";
 import type { DesktopCompareResult } from "@/service/image-compare";
 import { useCompareStore } from "@/store/compare-store";
+import { type RevisionedPageTarget, usePageResultStore } from "@/store/page-result-store";
 
 interface IgnoreRegionPanelProps {
   projectId: string | null;
@@ -19,6 +20,11 @@ interface IgnoreRegionPanelProps {
 }
 
 const EMPTY_FORM = { id: "", label: "", x: "", y: "", width: "", height: "" };
+
+// 無視領域が変わると以前の点数は現状と合わんので、再比較で付け直すまで消す。
+const discardResult = (target: RevisionedPageTarget | null): void => {
+  if (target) usePageResultStore.getState().clear(target);
+};
 
 export function IgnoreRegionPanel({ projectId, frameName, compareResult }: IgnoreRegionPanelProps) {
   const { t } = useTranslation();
@@ -75,6 +81,8 @@ export function IgnoreRegionPanel({ projectId, frameName, compareResult }: Ignor
       mutationIdRef.current === mutationId && currentScopeRef.current === mutationScope;
     setBusy(true);
     setError(null);
+    // 保存を待つ間に画面が移っても、消すのはいま比較しているソースの記録。
+    const measured = useCompareStore.getState().designTarget;
     try {
       const platform = await getPlatform();
       if (!platform.ignoreRegion) throw new Error(t("ignoreRegion.desktopOnly"));
@@ -89,6 +97,7 @@ export function IgnoreRegionPanel({ projectId, frameName, compareResult }: Ignor
         coordinate_context: compareResult.comparisonGeometry,
       });
       await platform.ignoreRegion.save(projectId, entry);
+      discardResult(measured);
       if (!isCurrent()) return;
       const scoped = await platform.ignoreRegion.list(projectId, frameName ?? undefined);
       if (!isCurrent()) return;
@@ -111,10 +120,13 @@ export function IgnoreRegionPanel({ projectId, frameName, compareResult }: Ignor
       mutationIdRef.current === mutationId && currentScopeRef.current === mutationScope;
     setBusy(true);
     setError(null);
+    // 保存を待つ間に画面が移っても、消すのはいま比較しているソースの記録。
+    const measured = useCompareStore.getState().designTarget;
     try {
       const platform = await getPlatform();
       if (!platform.ignoreRegion) throw new Error(t("ignoreRegion.desktopOnly"));
       await platform.ignoreRegion.delete(projectId, regionId);
+      discardResult(measured);
       if (!isCurrent()) return;
       const remaining = entries.filter((entry) => entry.id !== regionId);
       setEntries(remaining);

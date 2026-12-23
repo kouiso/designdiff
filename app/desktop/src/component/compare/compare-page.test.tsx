@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getPlatform } from "@/lib/platform";
@@ -418,5 +418,83 @@ describe("ComparePage Workspace chrome", () => {
     render(<ComparePage />);
 
     expect(screen.getByRole("button", { name: "再比較" })).toBeDisabled();
+  });
+});
+
+describe("遅れて終わったスクリーンショット取得", () => {
+  const page = (pageId: string) => ({
+    projectId: "p1",
+    pageId,
+    sourceId: "s1",
+    revision: "0:0:0",
+  });
+  const show = (pageId: string | null) =>
+    useCompareStore.setState({
+      designImage: `data:image/png;base64,${pageId}`,
+      designTarget: pageId ? page(pageId) : null,
+    });
+  const captures: { resolve: (v: string) => void; reject: (e: Error) => void }[] = [];
+
+  beforeEach(async () => {
+    captures.length = 0;
+    useCompareStore.setState({ designTarget: null, screenshotOwner: null });
+    const platform = await getPlatform();
+    vi.mocked(platform.file.captureUrlScreenshot).mockImplementation(
+      () => new Promise((resolve, reject) => captures.push({ resolve, reject })),
+    );
+  });
+
+  const startCapture = async () => {
+    const view = render(<ComparePage />);
+    const input = screen.getByPlaceholderText(/localhost/);
+    fireEvent.change(input, { target: { value: "https://example.com" } });
+    const count = captures.length;
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(captures).toHaveLength(count + 1));
+    return view;
+  };
+  const finish = (index: number, value: string) => act(async () => captures[index]?.resolve(value));
+
+  it.each([
+    ["ページA から B", "a", "b"],
+    ["ページから簡易比較", "a", null],
+    ["簡易比較からページ", null, "b"],
+  ])("%s へ移った後に届いた画像は捨てる", async (_, from, to) => {
+    show(from);
+    await startCapture();
+    act(() => show(to));
+    await finish(0, "late");
+
+    expect(useCompareStore.getState().screenshotImage).toBeNull();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/localhost/)).toBeEnabled();
+  });
+
+  it("移った後に届いた失敗は表示せず、読み込み中も解く", async () => {
+    show("a");
+    await startCapture();
+    act(() => show("b"));
+    await act(async () => captures[0]?.reject(new Error("boom")));
+
+    expect(useCompareStore.getState().error).toBeNull();
+    expect(screen.getByPlaceholderText(/localhost/)).toBeEnabled();
+  });
+
+  it("同じページでも、古い取得は新しい取得を上書きしない", async () => {
+    show("a");
+    (await startCapture()).unmount();
+    await startCapture();
+    await finish(1, "new");
+    await finish(0, "old");
+
+    expect(useCompareStore.getState().screenshotImage).toBe("data:image/png;base64,new");
+  });
+
+  it("同じページに留まっていれば反映する", async () => {
+    show("a");
+    await startCapture();
+    await finish(0, "shot");
+
+    expect(useCompareStore.getState().screenshotImage).toBe("data:image/png;base64,shot");
   });
 });

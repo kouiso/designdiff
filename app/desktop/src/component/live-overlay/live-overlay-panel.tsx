@@ -445,6 +445,9 @@ export function LiveOverlayPanel({ onNavigate }: LiveOverlayPanelProps) {
     if (!isOpen) return;
     if (!shouldMeasurePanel) return;
     sendPanelOffset();
+    // 窓の幅で上の帯とパネルの折り返しが変わるので、測り直す。
+    window.addEventListener("resize", sendPanelOffset);
+    return () => window.removeEventListener("resize", sendPanelOffset);
   }, [isOpen, overlayImageBase64, overlayViewMode, sendPanelOffset]);
 
   const activeTone = getModeTone(overlayViewMode);

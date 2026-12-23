@@ -1,0 +1,166 @@
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { expect, type Page, test } from "@playwright/test";
+
+import {
+  installFakeElectronApi,
+  openFixtureProject,
+  runFixtureComparison,
+} from "./project-tree-fixture";
+
+// 証跡の更新は ISSUE_445_EVIDENCE=1 のときだけ docs/ に書く。通常実行では追跡ファイルを汚さない。
+const EVIDENCE_DIR = process.env.ISSUE_445_EVIDENCE
+  ? resolve(dirname(fileURLToPath(import.meta.url)), "../../../docs/evidence/issue-445")
+  : resolve(dirname(fileURLToPath(import.meta.url)), "../test-results/issue-445");
+
+test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: "ja-JP" });
+
+const shot = (page: Page, name: string) =>
+  page.screenshot({ path: resolve(EVIDENCE_DIR, `${name}.png`), animations: "disabled" });
+
+test.beforeEach(async ({ page }) => {
+  mkdirSync(EVIDENCE_DIR, { recursive: true });
+  await installFakeElectronApi(page);
+  await openFixtureProject(page);
+});
+
+test("実際の比較結果がツリー・ページタブ・ページ画面に同じ値で出る", async ({ page }) => {
+  await runFixtureComparison(page);
+
+  const inspector = page.getByTestId("compare-inspector");
+  const score = await inspector.getByTestId("inspector-score-value").innerText();
+  const issueCount = await inspector.getByTestId("issue-card").count();
+  expect(issueCount).toBeGreaterThan(0);
+
+  const navigator = page.getByTestId("navigator");
+  const projectRow = navigator.getByRole("button", { name: /^サンプル案件/ });
+  const topRow = navigator.getByRole("button", { name: /^トップ/ });
+  await expect(projectRow).toContainText(score);
+  await expect(projectRow).toContainText("3ページ中1ページを計測");
+  await expect(topRow).toContainText(`課題 ${issueCount}件`);
+  await expect(topRow).toHaveAttribute("aria-current", "true");
+  const tabs = page.getByTestId("page-tab-strip");
+  await expect(tabs.getByRole("button", { name: "トップ", exact: true })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await expect(tabs.getByTestId("view-mode-group")).toBeVisible();
+
+  // 広い窓では、読み込み済みの表示と「変更」が同じ行に並ぶ。
+  const loaded = await page.getByText("実装スクリーンショット", { exact: true }).boundingBox();
+  const change = await page.getByRole("button", { name: "変更", exact: true }).boundingBox();
+  expect(Math.abs((change?.y ?? 0) - (loaded?.y ?? 0))).toBeLessThan(20);
+
+  await shot(page, "tree-compare-after");
+  await page.getByLabel("テーマ切替").click();
+  await shot(page, "tree-compare-after-light");
+  await page.getByLabel("テーマ切替").click();
+
+  const header = page.getByTestId("page-header");
+  await navigator.getByRole("button", { name: /^料金/ }).click();
+  await expect(header.getByRole("img", { name: "未実行" })).toBeVisible();
+  await tabs.getByRole("button", { name: "トップ", exact: true }).click();
+  await expect(header.getByRole("img", { name: score, exact: true })).toBeVisible();
+  await expect(projectRow).toContainText(score);
+  await shot(page, "tree-project-after");
+});
+
+for (const width of [860, 1280]) {
+  test(`幅 ${width}px でもナビゲーターの右に内容が収まる`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await runFixtureComparison(page);
+
+    const nav = await page.getByTestId("navigator").boundingBox();
+    expect(nav?.width).toBe(width < 1024 ? 200 : 250);
+    for (const target of [
+      page.getByTestId("compare-inspector"),
+      page.getByTestId("view-mode-group"),
+      page.getByRole("button", { name: "差分を検出", exact: true }),
+    ]) {
+      await expect(target).toBeInViewport();
+      const box = await target.boundingBox();
+      expect(box?.x).toBeGreaterThanOrEqual(nav?.width ?? width);
+      expect((box?.x ?? width) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+    }
+    // 目視確認用。証跡ではないので docs/ には書かない。
+    await page.screenshot({ path: test.info().outputPath(`narrow-compare-${width}.png`) });
+  });
+}
+
+test("最小の窓 800x600 でも比較画面は横に切れず、タブと表示切替が見える", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await runFixtureComparison(page);
+
+  // 比較ボタンを押すと中身が縦に流れるので、見え方は先頭へ戻して確かめる。
+  await page.getByTestId("view-mode-group").scrollIntoViewIfNeeded();
+  const column = page.getByTestId("compare-column");
+  // キャンバスは拡大・移動して見る面なので、中身が大きいのは切れとは数えん。
+  const overflowing = await column.evaluate((root) =>
+    [root, ...root.querySelectorAll<HTMLElement>("div")]
+      .filter((element) => !element.closest('[data-testid="compare-canvas-container"]'))
+      .filter((element) => element.scrollWidth > element.clientWidth)
+      .map((element) => `${element.className} ${element.scrollWidth}>${element.clientWidth}`),
+  );
+  expect(overflowing).toEqual([]);
+  const widths = await page.evaluate(() => [
+    document.documentElement.scrollWidth,
+    document.documentElement.clientWidth,
+  ]);
+  expect(widths[0]).toBeLessThanOrEqual(widths[1] ?? 0);
+  for (const target of [
+    page.getByTestId("page-tab").first(),
+    page.getByTestId("view-mode-group"),
+    page.getByRole("button", { name: "差分を検出", exact: true }),
+  ]) {
+    await expect(target).toBeInViewport({ ratio: 1 });
+  }
+  await page.screenshot({ path: test.info().outputPath("minimum-compare.png") });
+});
+
+test("長いタブが並んでも、＋のメニューは 800px の窓に収まる", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.addInitScript(() => {
+    const api = window.electronAPI;
+    const original = api.project.list;
+    api.project.list = async () => {
+      const list = await original();
+      const [first] = list;
+      if (!first) return list;
+      const names = Array.from({ length: 4 }, (_, i) => `とても長い名前の案件その${i + 1}番目`);
+      return [...list, ...names.map((name, i) => ({ ...first, id: `long-${i}`, name }))];
+    };
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "ホーム", exact: true }).click();
+  await page.getByTestId("navigator").waitFor();
+  const trigger = page.getByRole("button", { name: "新しいタブ" });
+  for (let i = 1; i <= 4; i++) {
+    await trigger.click();
+    await page.getByRole("menuitem", { name: new RegExp(`その${i}番目`) }).click();
+  }
+  await trigger.click();
+
+  const box = await page.getByTestId("open-project-menu").boundingBox();
+  expect(box?.x).toBeGreaterThanOrEqual(0);
+  expect((box?.x ?? 800) + (box?.width ?? 800)).toBeLessThanOrEqual(800);
+});
+
+for (const width of [800, 1440]) {
+  test(`ライブオーバーレイは幅 ${width}px の全幅を使い、左の欄を出さない`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 800 ? 600 : 900 });
+    await page.getByRole("button", { name: "ライブオーバーレイ", exact: true }).click();
+
+    await expect(page.getByTestId("navigator")).toHaveCount(0);
+    const main = await page.locator("main").boundingBox();
+    expect(main?.x).toBe(0);
+    expect(main?.width).toBe(width);
+    const bar = page.getByTestId("overlay-top-bar");
+    for (const name of ["ホーム", "収束", "設定", "テーマ切替", "新規比較"]) {
+      await expect(bar.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+    }
+    if (width === 1440) await shot(page, "tree-overlay-after");
+    else await page.screenshot({ path: test.info().outputPath("minimum-overlay.png") });
+  });
+}
