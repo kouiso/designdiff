@@ -6,13 +6,13 @@
 - 証跡ブランチ: `codex/campaign-recovery-20260913-004811`（証跡は `develop` に入れていない）
 - 統合台帳: `docs/evidence/campaign-ledger.json`
 
-台帳は 390/390 記録が PASS で、検証スクリプトのエラーは0件。ただし macOS の X07 android 2記録は凍結SHAではないコミットで実行しており、「全記録が同一の凍結SHA」は満たしていない。受け入れるか取り直すかは持ち主の判断待ち（§5）。
+台帳は 390/390 記録が PASS で、検証スクリプトのエラーは0件。ただし macOS の X07 android 2記録は凍結SHAではないコミットで実行しており、「全記録が同一の凍結SHA」は満たしていない。また X07 android は6記録とも結合画像がページの全長に足りず、うち windows の2記録には検証ページが写っていない（§2）。受け入れるか取り直すかは持ち主の判断待ち（§5）。
 
 ## 1. 完了条件との照合
 
 | 条件 | 状態 | 実測 |
 | --- | --- | --- |
-| 195記録 × 2巡 = 390記録すべて PASS | 達成（代替経路を含む） | PASS 390 / NOT RUN 0 / FAIL 0。代替は §2 |
+| 195記録 × 2巡 = 390記録すべて PASS | 台帳上は達成（代替経路を含む） | PASS 390 / NOT RUN 0 / FAIL 0。代替は §2。X07 android の6記録は、PASS でも長いページを正しく結合できた証拠にならない（§2） |
 | 新規不具合 0 | 台帳上は達成 | 390記録すべて `newBugs: 0`。凍結後に、凍結SHAにもある不具合 #384 が見つかった（§2） |
 | 全記録が同一凍結SHA | **未達（2記録）** | 台帳の `productSha` は390件とも `4e9145e…`。macOS の X07 android 2記録の実行コミットは `b063194…`（§2） |
 | 独立 oracle | 達成 | source-pixels 172 / schema-contract 84 / dom-geometry 72 / host-observation 60 / dependency-graph 2（製品の自己評価は0） |
@@ -39,13 +39,29 @@
 
 ### 代替経路と持ち主の判断
 
+- 2026-09-24: シミュレータ・エミュレータの記録での代替を受入基準として認める、という判断が旧版の報告（`cf7e8d0`）の X06 ios-device の項に「ユーザー判断」として記載されている。元の発言へのリンクは無く、発言そのものは未確認。
 - X06 ios-device は実機の iPhone では撮っていない。iOS Simulator の証跡のまま受理することが 2026-10-12 に確定した（[#156 のコメント](https://github.com/kouiso/designdiff/issues/156#issuecomment-6118347717)）。
-- Android の記録は linux-wsl・windows・macos ともエミュレータで、物理端末の記録は無い。エミュレータの許可は 2026-10-10 付けで台帳の `environment` と PR #380 に書かれている。
+- Android の記録は linux-wsl・windows・macos ともエミュレータで、物理端末の記録は無い。macOS の X07 android では、エミュレータの許可が 2026-10-10 付けで台帳の `environment` に書かれている（PR #380 も許可に触れている）。linux-wsl は 2026-09-19 に取った記録で、上の 2026-09-24 の判断より前になる。
 
-### macOS の X07 android 2記録
+### X07 android の6記録
 
-- **実行コミットが凍結SHAと違う。** 証跡元の [run 38203317778](https://github.com/kouiso/designdiff/actions/runs/38203317778) は `b063194257376c1fd6c68d189979ea1fa6ff87a1` を checkout していた。撮影と結合の `package/mobile-capture/src` は凍結SHAと同じ内容だが、`app/mcp-server/src` と `package/shared/src` には差がある。台帳の `productSha` と `buildDigest` は凍結SHAの値になっている。
-- **round-2 は長いページの下端まで届いていない。** 撮影上限の20枚で打ち切られ、結合画像の高さは 733px（画面は 640px）。round-1 は下端に届き 1907px。driver の合否条件は「結合の高さが画面より大きい」「2枚以上撮れた」なので、どちらも PASS になる。
+X07 は長いページをスクロールしながら撮り、1枚に結合する検証。検証ページは 800px × 8区画 = 6400 CSS px。driver の合否条件は「2枚以上撮れた」「結合の高さが画面より大きい」だけなので、次の6記録はどれも PASS になっている。
+
+| 記録 | 撮影枚数 | 結合の高さ / 画面の高さ | ページ全長（端末px） | rendered | reachedBottom | 近似でつないだ箇所 | 長いページの証拠になるか |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| linux-wsl round-1 | 10 | 12131 / 2400px | 約16800 | true | true | 3 | 下端までのスクロールは示す。結合は全長の約72%で正しくない |
+| linux-wsl round-2 | 10 | 12106 / 2400px | 約16800 | true | true | 3 | 同上 |
+| windows round-1 | 2 | 3121 / 3120px | 倍率が不明 | false | true | 1 | **ならない**。1px しか伸びていない |
+| windows round-2 | 4 | 9524 / 3120px | 倍率が不明 | true | true | 1 | **ならない**。検証ページが写っていない |
+| macos round-1 | 19 | 1907 / 640px | 6400 | false | true | 18 | **ならない**。全長の約30% |
+| macos round-2 | 20（上限） | 733 / 640px | 6400 | false | false | 19 | **ならない**。全長の約11%で打ち切り |
+
+値は `docs/evidence/ledger/<platform>/round-<1|2>/X07/android/stdio-android-verification-evidence.json` による。
+
+- **全長の求め方。** 縞の間隔は最後の区画で 136 CSS px。round-2 の直撮り画像では linux-wsl が 357px（2.625倍）、macOS が 136px（等倍）だった。linux-wsl round-1 は画面の寸法が同じなので同じ倍率とみなした。
+- **windows の2記録。** `docs/evidence/round<1|2>-windows/stdio-android-verification/figdiff-home/results/` の差分画像を見ると、round-1 は「Process system isn't responding」のダイアログが出た画面。round-2 は Chrome の起動画面、空の新しいタブ、「Chrome isn't responding」のダイアログの3画面をつないだもので、9524px はページの長さではない。
+- **`reachedBottom` と `rendered` は成功の印にならない。** `reachedBottom` は直前の撮影とほぼ同じ画面が返ると true になり、応答なしの画面でも true になる。`rendered` は彩色画素の標本が200個を超えると true になり、windows round-2 のようにページ以外の色でも成り立つ。逆に macOS の 320×640 の画面は標本が全部で206個しかなく、縞の黒い部分を除くと200個に届かない（round-2 の直撮り画像で147個）。macOS の false は、ページが描画されなかったことを意味しない。
+- **macOS の2記録は実行コミットも凍結SHAと違う。** 証跡元の [run 38203317778](https://github.com/kouiso/designdiff/actions/runs/38203317778) は `b063194257376c1fd6c68d189979ea1fa6ff87a1` を checkout していた。撮影と結合の `package/mobile-capture/src` は凍結SHAと同じ内容だが、`app/mcp-server/src` と `package/shared/src` には差がある。台帳の `productSha` と `buildDigest` は凍結SHAの値になっている。
 
 ### 凍結後に見つかった不具合 #384
 
@@ -70,7 +86,7 @@
 
 ## 4. 統合時に行った台帳側の補正（証跡本体は無改変）
 
-2026-09-24 までの記録。その後 `finishedAt` は、最後の実行に合わせて `2026-10-12T23:59:59.000Z` になった。
+2026-09-24 までの記録。その後 `finishedAt` は、取り込み用に一時 `2026-12-31T23:59:59.000Z` へ延ばし（PR #371）、#161 の修正で統合台帳と同じ `2026-10-12T23:59:59.000Z` に戻した。
 
 - `docs/evidence/campaign-rounds.json`: 両 round の `finishedAt` を統合時刻へ延長（子セッション実行が元の窓の外だったため）。2026-09-24 の linux-wsl 再取得に合わせ `2026-09-24T13:30:00.000Z` へ再延長。記録本体の `executedAt` は実測時刻のまま改変していない。
 - windows / macos の round partial（`docs/evidence/ledger/{windows,macos}/round-{1,2}/records.json`）を現行ブランチの `assemble-campaign-ledger.mjs` で再生成。子セッションは凍結SHA時点の旧アセンブラを使っており、(a) driver が digest を書かない route の `buildDigest` が空、(b) macos round-2 の `roundExecutionId` が旧 plan の `round2-macos` になっていた。再生成で (a) は surface dist からの決定論的再計算（`script/build-digest.mjs`）で補完、(b) は `runs-macos-r2.manifest.json` の値を現行 plan と同じ `round2` に揃えた。artifact の sha256 は全件不変。
@@ -91,10 +107,16 @@
 
 ### 残る判断
 
-macOS の X07 android 2記録を次のどちらにするか。
+X07 android の次の記録を、取り直すか、このまま受理するか。
 
-1. 凍結SHAを checkout して取り直す。`windows-legs.yml` と同じ形で、製品は凍結SHA、driver だけを後のコミットから使う。
-2. 実行コミットの違いを認めて受理し、その判断を #164 に残す。
+| 記録 | 問題 |
+| --- | --- |
+| windows round-1・round-2 | 検証ページのスクロールと結合を示していない |
+| macos round-1・round-2 | 結合が全長の約30%と約11%。実行コミットが凍結SHAと違う |
+| linux-wsl round-1・round-2 | 下端まで届いたが、結合が全長の約72% |
+
+1. 取り直す。凍結SHAを checkout し、`windows-legs.yml` と同じ形で driver だけを後のコミットから使う。ただし凍結SHAには結合の不具合 #384 があるので、取り直しても結合の高さが全長に届くとは限らない。結合の正しさまで求めるなら、修正の入った製品SHAで凍結し直すことになる。どちらの場合も、driver の合否条件に結合の高さとページ全長の比較を足さないと、同じ中身の無い PASS がまた出る。
+2. 上の問題を認めて受理し、その判断を #164 に残す。
 
 ### issue #69 の結末
 

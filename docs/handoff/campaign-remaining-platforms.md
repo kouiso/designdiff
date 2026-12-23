@@ -52,6 +52,9 @@ node script/assemble-campaign-ledger.mjs \
   --known-defects docs/evidence/known-defects.json \
   --out docs/evidence
 
+# 統合の前に docs/evidence/campaign-rounds.json の該当 round の finishedAt を、
+# 最後の executedAt 以降へ延ばす（窓の外の記録は verify で落ちる）。executedAt は変えない。
+
 # 全platform揃ったら統合（--out はファイル名のみ。--merge のdir直下に置かれる）
 node script/assemble-campaign-ledger.mjs \
   --merge docs/evidence --sha 4e9145e5e051d4efe78a922723f7b3245005a05e \
@@ -63,6 +66,7 @@ node script/verify-campaign-evidence.mjs docs/evidence/campaign-ledger.json
 
 注意:
 - assemble は `records.json` を丸ごと書き直す。manifest に無い記録（X06 ios-device、macOS の X07 android など）は消えるので、取り直した記録以外が残っているか統合前に確かめる。
+- X07 android は PASS でも結合の高さと差分画像を見て、検証ページが下端まで写っているか確かめる（理由は `campaign-final-report.md` §2）。
 - `--known-defects` は必須。既知不具合3件を観測した記録を uncatalogued で捨てないため。
 - driver が build digest を書かない経路は surface の dist/identity から決定論的に再計算される（凍結buildと同一なら一致）。
 - roundExecutionId は plan 内で round1/round2 固定済み。verifier は case 単位で round2 > round1 の実行順序を検査する。
