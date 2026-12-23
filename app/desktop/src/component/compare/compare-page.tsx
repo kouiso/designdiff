@@ -14,6 +14,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { LoadingOverlay, Spinner } from "@/component/ui/spinner";
+import { useAutoCompare } from "@/hook/use-auto-compare";
 import { getPlatform } from "@/lib/platform";
 import { cn } from "@/lib/util";
 import { useCompareStore, type ViewMode } from "@/store/compare-store";
@@ -190,6 +191,8 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
   const runComparison = useCompareStore((s) => s.runComparison);
   const setOverlayOpacity = useCompareStore((s) => s.setOverlayOpacity);
   const clearComparison = useCompareStore((s) => s.clearComparison);
+
+  useAutoCompare();
 
   useEffect(() => {
     if (frameImage && !designImage) {

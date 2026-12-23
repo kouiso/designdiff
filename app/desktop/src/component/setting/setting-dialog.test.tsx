@@ -4,9 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import { useSettingStore } from "@/store/setting-store";
 
-import { SettingsScreen } from "./setting-screen";
+import { SettingsDialog } from "./setting-dialog";
 
 const VALID_TOKEN = "figd_setting_token_1234567890";
+
+const renderDialog = (onOpenChange = vi.fn()) => {
+  render(<SettingsDialog open onOpenChange={onOpenChange} />);
+  return { onOpenChange };
+};
 
 const noop = async (): Promise<void> => undefined;
 
@@ -23,6 +28,7 @@ beforeEach(async () => {
     oauthState: { mode: "none" },
     theme: "dark",
     defaultThreshold: 0.1,
+    autoCompare: false,
     loadOAuthStatus: noop,
     startFigmaLogin: noop,
     logoutFigma: noop,
@@ -31,12 +37,59 @@ beforeEach(async () => {
   });
 });
 
-describe("SettingsScreen", () => {
+describe("SettingsDialog", () => {
+  describe("窓", () => {
+    it("設定という名前の窓として開き、× と Escape で閉じる", () => {
+      const { onOpenChange } = renderDialog();
+      expect(screen.getByRole("dialog", { name: "設定" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+      fireEvent.keyDown(document, { key: "Escape" });
+
+      expect(onOpenChange.mock.calls).toEqual([[false], [false]]);
+    });
+
+    it("閉じている間は何も出さない", () => {
+      render(<SettingsDialog open={false} onOpenChange={vi.fn()} />);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("デザインの3項目を先に並べ、既存の外観と言語も残す", () => {
+      renderDialog();
+      expect(screen.getAllByTestId("set-card-title").map((title) => title.textContent)).toEqual([
+        "差分のしきい値",
+        "Figma トークン",
+        "自動再比較",
+        "ダークモード",
+        "言語",
+      ]);
+    });
+  });
+
+  describe("Figma トークンの表示", () => {
+    it.each([
+      ["末尾4文字だけ見せる", VALID_TOKEN, "figd_••••7890"],
+      ["短い値は末尾も見せない", "figd_ab12", "figd_••••"],
+    ])("%s", (_label, figmaToken, shown) => {
+      useSettingStore.setState({ figmaToken, oauthState: { mode: "pat" } });
+      renderDialog();
+      expect(screen.getByText(shown)).toBeInTheDocument();
+      expect(screen.queryByText(figmaToken)).not.toBeInTheDocument();
+    });
+
+    it("OAuth で繋いだ時はトークンを出さず、接続済みと出す", () => {
+      useSettingStore.setState({ figmaToken: VALID_TOKEN, oauthState: { mode: "oauth" } });
+      renderDialog();
+      expect(screen.getByText("Figma 接続済み")).toBeInTheDocument();
+      expect(screen.queryByText(/figd_/)).not.toBeInTheDocument();
+    });
+  });
+
   describe("Figma接続", () => {
     it("未接続ならログインボタンを出し、押すとOAuthを開始する", async () => {
       const startFigmaLogin = vi.fn().mockResolvedValue(undefined);
       useSettingStore.setState({ startFigmaLogin });
-      render(<SettingsScreen />);
+      renderDialog();
 
       fireEvent.click(screen.getByText("Figma でログイン"));
 
@@ -48,7 +101,7 @@ describe("SettingsScreen", () => {
     it("ログインに失敗したら理由を画面に出す", async () => {
       const startFigmaLogin = vi.fn().mockRejectedValue(new Error("consent denied"));
       useSettingStore.setState({ startFigmaLogin });
-      render(<SettingsScreen />);
+      renderDialog();
 
       fireEvent.click(screen.getByText("Figma でログイン"));
 
@@ -60,7 +113,7 @@ describe("SettingsScreen", () => {
       useSettingStore.setState({
         loadOAuthStatus: vi.fn().mockRejectedValue(new Error("offline")),
       });
-      render(<SettingsScreen />);
+      renderDialog();
 
       expect(await screen.findByText("Figma 接続状態の読み込みに失敗しました")).toBeInTheDocument();
     });
@@ -69,7 +122,7 @@ describe("SettingsScreen", () => {
       const logoutFigma = vi.fn().mockResolvedValue(undefined);
       const removeFigmaToken = vi.fn().mockResolvedValue(undefined);
       useSettingStore.setState({ oauthState: { mode: "pat" }, logoutFigma, removeFigmaToken });
-      render(<SettingsScreen />);
+      renderDialog();
 
       fireEvent.click(screen.getByText("ログアウト"));
 
@@ -85,7 +138,7 @@ describe("SettingsScreen", () => {
         oauthState: { mode: "pat" },
         logoutFigma: vi.fn().mockRejectedValue(new Error("logout failed")),
       });
-      render(<SettingsScreen />);
+      renderDialog();
 
       fireEvent.click(screen.getByText("ログアウト"));
 
@@ -102,7 +155,7 @@ describe("SettingsScreen", () => {
     };
 
     it("PAT欄は既定で閉じており、リンクで開閉できる", () => {
-      render(<SettingsScreen />);
+      renderDialog();
 
       expect(screen.queryByPlaceholderText("figd_...")).not.toBeInTheDocument();
 
@@ -114,7 +167,7 @@ describe("SettingsScreen", () => {
     });
 
     it("保存ボタンは未入力なら押せない", () => {
-      render(<SettingsScreen />);
+      renderDialog();
       openPatInput();
 
       expect(screen.getByText("保存")).toBeDisabled();
@@ -123,7 +176,7 @@ describe("SettingsScreen", () => {
     it("Enter で保存すると入力欄が空になり保存済み表示になる", async () => {
       const setFigmaToken = vi.fn().mockResolvedValue(undefined);
       useSettingStore.setState({ setFigmaToken });
-      render(<SettingsScreen />);
+      renderDialog();
       openPatInput();
 
       const input = screen.getByPlaceholderText("figd_...");
@@ -140,7 +193,7 @@ describe("SettingsScreen", () => {
       useSettingStore.setState({
         setFigmaToken: vi.fn().mockRejectedValue(new Error("keychain locked")),
       });
-      render(<SettingsScreen />);
+      renderDialog();
       openPatInput();
 
       fireEvent.change(screen.getByPlaceholderText("figd_..."), {
@@ -154,7 +207,7 @@ describe("SettingsScreen", () => {
     it("Enter以外のキーでは保存しない", () => {
       const setFigmaToken = vi.fn().mockResolvedValue(undefined);
       useSettingStore.setState({ setFigmaToken });
-      render(<SettingsScreen />);
+      renderDialog();
       openPatInput();
 
       const input = screen.getByPlaceholderText("figd_...");
@@ -167,16 +220,16 @@ describe("SettingsScreen", () => {
 
   describe("外観と比較設定", () => {
     it("ダークモードのトグルでテーマが切り替わる", () => {
-      render(<SettingsScreen />);
+      renderDialog();
 
-      const darkToggle = screen.getAllByRole("switch")[0];
+      const darkToggle = screen.getByRole("switch", { name: "ダークモード" });
       fireEvent.click(darkToggle);
 
       expect(useSettingStore.getState().theme).toBe("light");
     });
 
     it("言語を切り替えると i18n の言語が変わる", async () => {
-      render(<SettingsScreen />);
+      renderDialog();
 
       fireEvent.change(screen.getByRole("combobox"), { target: { value: "en" } });
 
@@ -186,23 +239,24 @@ describe("SettingsScreen", () => {
     });
 
     it("しきい値スライダーは0〜1の割合として保存する", () => {
-      render(<SettingsScreen />);
+      renderDialog();
 
-      const slider = screen.getByRole("slider");
+      const slider = screen.getByRole("slider", { name: "差分のしきい値" });
       fireEvent.change(slider, { target: { value: "35" } });
 
       expect(useSettingStore.getState().defaultThreshold).toBeCloseTo(0.35);
     });
 
     it("自動再比較のトグルは押すたびに反転する", () => {
-      render(<SettingsScreen />);
+      renderDialog();
 
-      const autoCompareToggle = screen.getAllByRole("switch")[1];
+      const autoCompareToggle = screen.getByRole("switch", { name: "自動再比較" });
       expect(autoCompareToggle).toHaveAttribute("aria-checked", "false");
 
       fireEvent.click(autoCompareToggle);
 
       expect(autoCompareToggle).toHaveAttribute("aria-checked", "true");
+      expect(useSettingStore.getState().autoCompare).toBe(true);
     });
   });
 });

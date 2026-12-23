@@ -1,0 +1,55 @@
+{
+  "issue": 445,
+  "tool": "compare_design (app/mcp-server, stdio)",
+  "design": "DesignDiff - FigDiff Redesign.html (2026-11-15), Workspace, rendered in Chromium",
+  "viewport": "1440x900 @2x",
+  "areas": {
+    "empty": "プロジェクトのタブの帯より下",
+    "setting": "窓の上 310px（見出しとデザインにある3項目）",
+    "workspace": "画面全体。中身のデータが別物なので、合否ではなく参考値"
+  },
+  "results": {
+    "empty-dark": {
+      "status": "PASS",
+      "matchRate": 100,
+      "diffPixelCount": 33,
+      "totalPixelCount": 4942080,
+      "totalRegionCount": 0
+    },
+    "empty-light": {
+      "status": "PASS",
+      "matchRate": 100,
+      "diffPixelCount": 34,
+      "totalPixelCount": 4942080,
+      "totalRegionCount": 0
+    },
+    "setting-dark": {
+      "status": "FAIL",
+      "matchRate": 99.46,
+      "diffPixelCount": 3079,
+      "totalPixelCount": 570400,
+      "totalRegionCount": 60
+    },
+    "setting-light": {
+      "status": "FAIL",
+      "matchRate": 99.36,
+      "diffPixelCount": 3656,
+      "totalPixelCount": 570400,
+      "totalRegionCount": 73
+    },
+    "workspace-dark": {
+      "status": "FAIL",
+      "matchRate": 83.43,
+      "diffPixelCount": 859097,
+      "totalPixelCount": 5184000,
+      "totalRegionCount": 21
+    },
+    "workspace-light": {
+      "status": "FAIL",
+      "matchRate": 79.79,
+      "diffPixelCount": 1047693,
+      "totalPixelCount": 5184000,
+      "totalRegionCount": 27
+    }
+  }
+}

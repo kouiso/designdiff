@@ -11,9 +11,10 @@ interface DialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   children: React.ReactNode;
+  classNames?: { panel?: string; backdrop?: string; close?: string };
 }
 
-export function Dialog({ open, onOpenChange, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, children, classNames }: DialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const { t } = useTranslation();
@@ -67,7 +68,7 @@ export function Dialog({ open, onOpenChange, children }: DialogProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+        className={cn("fixed inset-0 bg-black/60 backdrop-blur-xs", classNames?.backdrop)}
         onClick={() => onOpenChange(false)}
         role="presentation"
       />
@@ -77,14 +78,20 @@ export function Dialog({ open, onOpenChange, children }: DialogProps) {
         aria-modal="true"
         aria-labelledby="dialog-title"
         aria-describedby="dialog-description"
-        className="relative z-50 w-full max-w-lg rounded-lg border border-border bg-background p-6 shadow-lg"
+        className={cn(
+          "relative z-50 w-full max-w-lg rounded-lg border border-border bg-background p-6 shadow-lg",
+          classNames?.panel,
+        )}
       >
         {children}
         <Button
           variant="ghost"
           size="icon"
           onClick={() => onOpenChange(false)}
-          className="absolute top-4 right-4 h-8 w-8 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100"
+          className={cn(
+            "absolute top-4 right-4 h-8 w-8 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100",
+            classNames?.close,
+          )}
           aria-label={t("common.close")}
         >
           <X className="h-4 w-4" />

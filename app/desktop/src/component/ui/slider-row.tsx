@@ -8,6 +8,9 @@ interface SliderRowProps {
   step: number;
   displayValue: string;
   onChange: (v: number) => void;
+  /** NOTE: 見出しが別にある所では、名前を読み上げだけに残す。 */
+  hideLabel?: boolean;
+  trackWidth?: number;
   className?: string;
 }
 
@@ -19,6 +22,8 @@ export function SliderRow({
   step,
   displayValue,
   onChange,
+  hideLabel = false,
+  trackWidth = 110,
   className,
 }: SliderRowProps) {
   const range = max - min;
@@ -28,11 +33,11 @@ export function SliderRow({
       className={cn("flex items-center gap-3", className)}
       style={{ color: "var(--muted-fg)", fontSize: 12.5 }}
     >
-      <span style={{ whiteSpace: "nowrap" }}>{label}</span>
+      <span className={cn("whitespace-nowrap", hideLabel && "sr-only")}>{label}</span>
       <span
         style={{
           position: "relative",
-          width: 110,
+          width: trackWidth,
           height: 18,
           display: "flex",
           alignItems: "center",

@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 
-import { openSettings } from "./helper.js";
+import { closeSettings, openSettings } from "./helper.js";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const EVIDENCE_DIR = path.resolve(currentDir, "../../../docs/evidence");
@@ -158,7 +158,6 @@ test.describe("Performance measurements", () => {
     expect(p95ms).toBeLessThanOrEqual(INTERACTION_P95_THRESHOLD_MS);
   });
 
-  // 設定はダイアログではなくページになった。開くまでの体感を測る目的は同じ。
   test("Settings screen open p95 ≤ 200ms", async ({ page }) => {
     await page.goto("/");
     await page.waitForLoadState("networkidle");
@@ -170,7 +169,7 @@ test.describe("Performance measurements", () => {
       await openSettings(page);
       openTimes.push(Date.now() - start);
 
-      await page.getByRole("navigation", { name: "Main navigation" }).getByText("ホーム").click();
+      await closeSettings(page);
       await page.waitForTimeout(50);
     }
 

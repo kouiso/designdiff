@@ -12,11 +12,11 @@ import {
 } from "@/component/layout/nav-control";
 import { ProjectTree } from "@/component/project/project-tree";
 
-import type { Page } from "../../app";
+import type { NavTarget, Page } from "../../app";
 
 interface NavigatorProps {
   currentPage: Page;
-  onNavigate: (page: Page) => void;
+  onNavigate: (page: NavTarget) => void;
   onCreateProject: () => void;
 }
 
@@ -98,7 +98,7 @@ export function Navigator({ currentPage, onNavigate, onCreateProject }: Navigato
           <div className="mt-1 pt-1" style={{ borderTop: "1px solid var(--border)" }}>
             <NavButton
               item={settingsItem}
-              active={activeId === "settings"}
+              active={false}
               onNavigate={onNavigate}
               className="w-full"
             />

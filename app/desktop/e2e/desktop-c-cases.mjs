@@ -297,6 +297,9 @@ const gotoCompare = async (page, label) => {
   // project_view に戻れない。毎回 tab を閉じてから開き直す。
   const close = page.getByRole("button", { name: "C cases を閉じる", exact: true });
   if (await close.count()) await close.click();
+  // NOTE: 最後のタブを閉じると専用の案内が出るので、一覧のあるホームへ移る。
+  const openProject = page.getByRole("button", { name: "プロジェクトを開く", exact: true });
+  if (await openProject.count()) await openProject.click();
   await page
     .locator("article", { has: page.locator("h3", { hasText: "C cases" }) })
     .first()

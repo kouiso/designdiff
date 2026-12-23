@@ -4,11 +4,14 @@ import type { FigmaAuthState } from "@figdiff/shared";
 
 import { getPlatform } from "@/lib/platform";
 
+const AUTO_COMPARE_KEY = "figdiff-auto-compare";
+
 interface SettingState {
   figmaToken: string | null;
   oauthState: FigmaAuthState;
   theme: "light" | "dark";
   defaultThreshold: number;
+  autoCompare: boolean;
   isLoading: boolean;
   showTokenDialog: boolean;
 
@@ -17,6 +20,7 @@ interface SettingState {
   loadSettings: () => Promise<void>;
   setTheme: (theme: "light" | "dark") => void;
   setDefaultThreshold: (threshold: number) => void;
+  setAutoCompare: (autoCompare: boolean) => void;
   requireToken: () => void;
   closeTokenDialog: () => void;
 
@@ -31,6 +35,7 @@ export const useSettingStore = create<SettingState>((set) => ({
   oauthState: { mode: "none" },
   theme: "dark",
   defaultThreshold: 0.1,
+  autoCompare: false,
   isLoading: false,
   showTokenDialog: false,
 
@@ -57,7 +62,8 @@ export const useSettingStore = create<SettingState>((set) => ({
       const saved = localStorage.getItem("figdiff-theme");
       const theme = saved === "light" ? "light" : "dark";
       document.documentElement.classList.toggle("dark", theme === "dark");
-      set({ figmaToken: token, oauthState, theme });
+      const autoCompare = localStorage.getItem(AUTO_COMPARE_KEY) === "true";
+      set({ figmaToken: token, oauthState, theme, autoCompare });
     } finally {
       set({ isLoading: false });
     }
@@ -70,6 +76,11 @@ export const useSettingStore = create<SettingState>((set) => ({
   },
 
   setDefaultThreshold: (threshold) => set({ defaultThreshold: threshold }),
+
+  setAutoCompare: (autoCompare) => {
+    localStorage.setItem(AUTO_COMPARE_KEY, String(autoCompare));
+    set({ autoCompare });
+  },
 
   requireToken: () => set({ showTokenDialog: true }),
 
