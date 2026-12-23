@@ -27,7 +27,7 @@ brain は private なので、`kouiso/brain` を読める GitHub 認証を `gh` 
 | issue 本文、issue コメント、PR のレビューコメント | `text-checks.yml`（チェック名 `Check issue / PR text`） | 通知コメントと workflow の実行 |
 | PR 本文 | `text-checks-pr-signal.yml` → `text-checks-pr-relay.yml` | 通知コメントと、PR の head の commit status `text-checks / PR 本文` |
 
-公開リポでは 2026-12-02 から `pull_request_target` が既定で止められ、PR の実行がすべて `startup_failure` になった。リポの設定で有効に戻さず、2段に分けている。
+公開リポでは `pull_request_target` が既定で止められ、PR の実行がすべて `startup_failure` になった。リポの設定で有効に戻さず、2段に分けている。
 
 1. signal は `pull_request` で起き、固定の文字を出すだけ。権限は空で、コードの取り出しも secret も無い。
 2. relay は signal の完了（`workflow_run`）で、既定ブランチの定義とコードを使って起きる。PR のコードと成果物は取り出さない。`workflow_run` の値は PR を探す条件にだけ使い、番号・本文・投稿者・下書き・head は API から読む。signal の結論は問わない。
@@ -49,6 +49,7 @@ commit status の値は次のとおり。説明には規則の名前と件数な
 - PR を探す API が失敗した時は head が分からないので status を書き換えられない。relay の実行が赤になる。
 - status を2回とも書けない時は、前の status が残る。relay の実行が赤になる。
 - concurrency の group 名は大文字小文字を区別しない。同じリポの中で大文字小文字だけが違うブランチの検査が重なると、片方が取り消されて `pending` が残ることがある。本文を編集すれば再実行される。
+- commit status は commit に付くので、同じ commit を head にする PR のどれかが違反していると、その PR が直るか閉じるまで他の PR も赤のままになる。fork から開いた PR も含む。
 - 同じ commit を head にする別のブランチの PR を同時に編集すると、別々の実行が同じ status を書くので、後に終わった方が残る。
 
 ## 自己書き換えへの防御

@@ -1,6 +1,6 @@
 name: Text Checks
 
-# issue・PR 本文の書き方チェックと公開内容チェック（#428）。issue コメントと PR のレビューコメントには公開内容チェックだけを当てる。
+# issue 本文の書き方チェックと公開内容チェック（#428）。issue コメントと PR のレビューコメントには公開内容チェックだけを当てる。
 # 判定は brain #110 の本体の写し .github/scripts/text-check/（Python 3 標準ライブラリのみ、出どころは
 # .github/text-checks.source.json）。呼び出しと知らせる文は .github/scripts/text-checks-caller.cjs、設定は .github/text-checks.config.json。
 # 本文の自動編集・自動削除はしない。目印つきのコメントを検査の種類ごとに1つ作り、直れば同じコメントを更新する。
