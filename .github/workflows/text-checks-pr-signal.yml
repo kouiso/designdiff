@@ -1,0 +1,18 @@
+name: Text Checks PR Signal
+
+# PR 本文チェックの合図だけを出す（#428）。検査と書き込みは text-checks-pr-relay.yml が既定ブランチの定義で行う。
+# この定義は PR 側の版が使われうるので、権限もコードの取り出しも持たせず、イベントの値も使わない。
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review, converted_to_draft]
+
+permissions: {}
+
+jobs:
+  signal:
+    name: Signal PR text change
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Signal
+        run: echo "text checks signal"

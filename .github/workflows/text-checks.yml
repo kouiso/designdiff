@@ -1,18 +1,17 @@
 name: Text Checks
 
-# issue・PR 本文の書き方チェックと公開内容チェック（#428）。issue コメントと PR のレビューコメントには公開内容チェックだけを当てる。
+# issue 本文の書き方チェックと公開内容チェック（#428）。issue コメントと PR のレビューコメントには公開内容チェックだけを当てる。
 # 判定は brain #110 の本体の写し .github/scripts/text-check/（Python 3 標準ライブラリのみ、出どころは
 # .github/text-checks.source.json）。呼び出しと知らせる文は .github/scripts/text-checks-caller.cjs、設定は .github/text-checks.config.json。
 # 本文の自動編集・自動削除はしない。目印つきのコメントを検査の種類ごとに1つ作り、直れば同じコメントを更新する。
 # 公開内容チェックは起こしたのが誰でも必ず動く。ボットを飛ばすのは書き方チェックと、注意だけの通知を新しく作るかの判断だけ。
 # ただし pull_request_review_comment では PR の merge ref にある workflow 定義が使われる。このファイルを消す・書き換える PR は
 # 自分へのレビューコメントを検査から外せるため、CODEOWNERS の `@kouiso` レビューで止める前提にする。
-# pull_request_target でも PR 側のコードは取り出さない（checkout は既定ブランチのまま）。
+# PR 本文の検査はここでは起こさない。公開リポでは PR の特権イベントが既定で止められるため、
+# text-checks-pr-signal.yml と text-checks-pr-relay.yml の2段で行う。
 on:
   issues:
     types: [opened, edited, reopened, labeled, unlabeled]
-  pull_request_target:
-    types: [opened, edited, reopened, ready_for_review, converted_to_draft]
   issue_comment:
     types: [created, edited]
   pull_request_review_comment:

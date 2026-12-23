@@ -10,6 +10,9 @@ const CHECKS_DIR = path.join(__dirname, "text-check");
 // このリポのフォームとテンプレートの見出しを、本体の見出しの別名として渡す設定（brain #135・#139）。
 const HEADINGS_CONFIG = path.join(__dirname, "..", "text-checks.headings.json");
 const CHILD_OUTPUT_MAX_BUFFER = 8 * 1024 * 1024;
+// PR の画面に出る commit status の名前と、GitHub が受け付ける説明の文字数の上限。
+const STATUS_CONTEXT = "text-checks / PR 本文";
+const STATUS_DESCRIPTION_MAX = 140;
 
 function isBotActor(login, config) {
   if (!login) return false;
@@ -341,6 +344,34 @@ async function checkBodyTarget({
   };
 }
 
+// 通知先のコメント一覧と書き込み口。イベントからの直接の検査と中継の検査で同じ upsert にする。
+async function openCommentIo({ github, context, number }) {
+  const existing = await github.paginate(github.rest.issues.listComments, {
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    issue_number: number,
+    per_page: 100,
+  });
+  async function execute(plan) {
+    if (plan.action === "update") {
+      await github.rest.issues.updateComment({
+        owner: context.repo.owner,
+        repo: context.repo.repo,
+        comment_id: plan.commentId,
+        body: plan.body,
+      });
+    } else if (plan.action === "create") {
+      await github.rest.issues.createComment({
+        owner: context.repo.owner,
+        repo: context.repo.repo,
+        issue_number: number,
+        body: plan.body,
+      });
+    }
+  }
+  return { existing, execute };
+}
+
 // workflow のイベント処理全体。YAML の中へ分岐を書くと文字列を見るだけの試験に留まるので、
 // github/context/core だけを注入して、件名だけの編集・コメント・本文の分岐を実行で確かめる。
 async function runEventChecks({
@@ -361,29 +392,7 @@ async function runEventChecks({
     return { skipped: true, reason: "title-only", failures: [] };
   }
 
-  const existing = await github.paginate(github.rest.issues.listComments, {
-    owner: context.repo.owner,
-    repo: context.repo.repo,
-    issue_number: target.number,
-    per_page: 100,
-  });
-  async function execute(plan) {
-    if (plan.action === "update") {
-      await github.rest.issues.updateComment({
-        owner: context.repo.owner,
-        repo: context.repo.repo,
-        comment_id: plan.commentId,
-        body: plan.body,
-      });
-    } else if (plan.action === "create") {
-      await github.rest.issues.createComment({
-        owner: context.repo.owner,
-        repo: context.repo.repo,
-        issue_number: target.number,
-        body: plan.body,
-      });
-    }
-  }
+  const { existing, execute } = await openCommentIo({ github, context, number: target.number });
 
   if (target.kind === "comment") {
     const result = await checkCommentTarget({
@@ -417,7 +426,156 @@ async function runEventChecks({
   return result;
 }
 
+const isNonEmptyString = (value) => typeof value === "string" && value.length > 0;
+
+// workflow_run の中身は PR を出した人が影響できるので、形を確かめてから検索条件にだけ使う。
+// pull_requests は fork からの PR で空になるので読まない。
+function readSignal(payload) {
+  const run = payload?.workflow_run;
+  const head = run?.head_repository;
+  const baseRepoId = payload?.repository?.id;
+  const valid =
+    run?.event === "pull_request" &&
+    typeof run.head_sha === "string" &&
+    /^[0-9a-f]{40}$/.test(run.head_sha) &&
+    Number.isInteger(head?.id) &&
+    Number.isInteger(baseRepoId) &&
+    isNonEmptyString(head.owner?.login) &&
+    isNonEmptyString(run.head_branch);
+  if (!valid) return null;
+  return { owner: head.owner.login, branch: run.head_branch, headRepoId: head.id, baseRepoId };
+}
+
+// 同じ commit に複数の PR がある時は、悪い方の結果を残す。後から書いた success で違反を隠さないため。
+function summarizeStatus(results) {
+  const state = ["error", "failure"].find((s) => results.some((r) => r.state === s)) || "success";
+  const text = results
+    .filter((r) => r.failures.length > 0)
+    .map((r) => `${results.length > 1 ? `#${r.number} ` : ""}${r.failures.join("、")}`)
+    .join(" / ");
+  return { state, description: text || "本文チェックを通りました" };
+}
+
+// workflow_run の job は PR の画面に出ないので、結果は PR の head の commit status で返す。
+// 本文・番号・head は payload を信用せず、すべて API の応答から取る。
+async function relayWorkflowRun({
+  github,
+  context,
+  core,
+  config,
+  processEnv = process.env,
+  runPublicCheckImpl = runPublicCheck,
+  runFormatCheckImpl = runFormatCheck,
+}) {
+  const failures = [];
+  const fail = () => {
+    if (failures.length > 0) core.setFailed(failures.join(" / "));
+    return { failures };
+  };
+  const signal = readSignal(context.payload);
+  if (!signal) {
+    failures.push("workflow_run の中身が想定と違うので、検査を止めます");
+    return fail();
+  }
+
+  const { owner, repo } = context.repo;
+  const listOpen = (filter) =>
+    github.paginate(github.rest.pulls.list, {
+      owner,
+      repo,
+      state: "open",
+      ...filter,
+      per_page: 100,
+    });
+  // head の絞り込みは名前だけなので、リポの id とブランチ名も応答の側で突き合わせる。
+  const found = (await listOpen({ head: `${signal.owner}:${signal.branch}` })).filter(
+    (pull) =>
+      pull.head.repo?.id === signal.headRepoId &&
+      pull.head.ref === signal.branch &&
+      pull.base.repo.id === signal.baseRepoId,
+  );
+  if (found.length === 0) {
+    core.info("対象の開いている PR が無いので、何もしません（閉じたかブランチが消えています）。");
+    return { failures };
+  }
+
+  const shas = [...new Set(found.map((pull) => pull.head.sha))];
+  async function setStatus(sha, state, description) {
+    try {
+      await github.rest.repos.createCommitStatus({
+        owner,
+        repo,
+        sha,
+        state,
+        context: STATUS_CONTEXT,
+        description: Array.from(description).slice(0, STATUS_DESCRIPTION_MAX).join(""),
+        target_url: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
+      });
+    } catch (error) {
+      failures.push(`commit status を書けません（${error?.status ?? "error"}）`);
+    }
+  }
+  // 途中で時間切れや取り消しになっても、前の実行の success が残らないように先に上書きする。
+  for (const sha of shas) await setStatus(sha, "pending", "本文を確認しています");
+
+  let targets;
+  try {
+    // status は commit に付くので、別のブランチから同じ commit を head にする PR も一緒に判定する。
+    const numbers = new Set(found.map((pull) => pull.number));
+    const sharing = (await listOpen({})).filter(
+      (pull) =>
+        !numbers.has(pull.number) &&
+        pull.base.repo.id === signal.baseRepoId &&
+        shas.includes(pull.head.sha),
+    );
+    targets = [...found, ...sharing];
+  } catch (error) {
+    failures.push(`PR の一覧を取得できません（${error?.status ?? "error"}）`);
+    for (const sha of shas) await setStatus(sha, "error", "本文チェックを実行できませんでした");
+    return fail();
+  }
+
+  const results = [];
+  for (const pull of targets) {
+    const base = { number: pull.number, sha: pull.head.sha };
+    try {
+      const extraFile = writeExtraFile(processEnv.PUBLIC_TEXT_EXTRA, processEnv.RUNNER_TEMP);
+      const { existing, execute } = await openCommentIo({ github, context, number: pull.number });
+      const checked = await checkBodyTarget({
+        target: eventTarget({ pull_request: pull }),
+        existing,
+        config,
+        extraFile,
+        execute,
+        core,
+        runPublicCheckImpl,
+        runFormatCheckImpl,
+      });
+      const state = checked.failures.length > 0 ? "failure" : "success";
+      results.push({ ...base, state, failures: checked.failures });
+    } catch (error) {
+      // 例外の文は入力の一部を含みうるので、ログには種類だけを残す。
+      core.warning(
+        `#${pull.number} の検査を完了できませんでした（${error?.status ?? error?.name ?? "error"}）`,
+      );
+      results.push({ ...base, state: "error", failures: ["本文チェックを実行できませんでした"] });
+    }
+  }
+
+  for (const sha of shas) {
+    const { state, description } = summarizeStatus(results.filter((r) => r.sha === sha));
+    await setStatus(sha, state, description);
+  }
+  for (const r of results) {
+    if (r.failures.length > 0) failures.push(`#${r.number} ${r.failures.join("、")}`);
+  }
+  if (failures.length === 0) core.info("All text checks passed.");
+  return fail();
+}
+
 module.exports = {
+  STATUS_CONTEXT,
+  relayWorkflowRun,
   isOwnReportComment,
   CHECKS_DIR,
   HEADINGS_CONFIG,
