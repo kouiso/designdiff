@@ -1002,6 +1002,7 @@ This is round N≥2. Every finding you are about to raise gets one of two labels
 | `round-1-miss` | those lines were already present at the earlier head | a miss, not a discovery |
 
 Get the earlier head from the review's `commit_id`, then `git diff <old-head>..<new-head> -- <path>`.
+Phase 5 で貼り直しただけの review の `commit_id` は、全部読んだ head ではないので使わない。その前に出した、差分を全部読んだ review の `commit_id` を使う。
 
 If any finding is `round-1-miss`, do not post the finding set yet. The presence of one miss means the
 first sweep was incomplete, so re-run Phase 2 across **every** changed file × dimension at the current
@@ -1623,6 +1624,7 @@ After all comments / Approve body are posted:
    ones that no longer land on an existing line and re-post them, and report in one line
    `head が <old>→<new> に動いたので <N> 件を貼り直した`. Stop and report only when the new diff no
    longer contains the file at all.
+   貼り直しの review の `body` には「head が <old>→<new> に動いたので貼り直した」の1行を書く。
    Approve を投稿済みで、その review の `commit_id` が今の head と違う時は、その Approve を dismiss する（`PUT /repos/<O>/<R>/pulls/<N>/reviews/<id>/dismissals` に `message` と `event=DISMISS`）。dismiss が失敗した時（保護された枝で、投稿者に dismiss の権限が無い場合など）は、そこで止めて、古い承認が残っていることと review の id を報告し、権限のある人に外してもらう。読んでいない head に承認を残さない。新しい head で Phase 2 から 3e までをやり直し、3e の判定（must・should・未解決の異議・変更画面の確認状況）が Approve になる時だけ、新しい `commit_id` で出し直す。
 2. **Past-comment reconciliation**: confirm Phase 3c handling (残置 / 書換 / 削除) was executed correctly via GraphQL re-fetch
 
