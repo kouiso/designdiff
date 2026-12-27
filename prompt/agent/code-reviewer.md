@@ -15,7 +15,6 @@ Review code changes for quality, consistency, and correctness.
 2. Type safety (no `any`, no `as` assertions)
 3. Error handling completeness
 4. Import ordering (ESLint import/order)
-5. Tauri commands use `Result<T, FigDiffError>`
-6. Frontend uses `tauri-command.ts` wrapper
-7. Tests cover new functionality
-8. No hardcoded secrets or tokens
+5. Frontend uses the platform adapter (`app/desktop/src/lib/platform/platform-adapter.ts`)
+6. Tests cover new functionality
+7. No hardcoded secrets or tokens
