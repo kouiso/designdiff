@@ -23,5 +23,5 @@ Design implementation plans for FigDiff features.
 A numbered step list with:
 - File paths to create/modify
 - Types/interfaces needed
-- Tauri commands to register
+- Platform adapter methods to add (`app/desktop/src/lib/platform/platform-adapter.ts`)
 - Tests to write
