@@ -137,4 +137,3 @@ Recommendation: ❌ Block merge until CRITICAL issue is fixed
 ## Related
 
 - Agent: `agents/kotlin-reviewer.md`
-- Skills: `skills/kotlin-patterns/`, `skills/kotlin-testing/`

@@ -8,7 +8,7 @@
 - 同期の仕組みは `script/sync-ai-rules.sh` の 1 本だけ。別の仕組みを足さない。
 - 共通ルールの正本は `AGENTS.md` (詳細ルールは `prompt/instruction/`)。生成物は手で編集しない。
 - 共通 Skill の正本は `.agents/skills/<name>/`。Claude Code 向けには `.claude/skills/<name>/` へ生成コピーを置く。
-- 新しいシンボリックリンクは作らない。既存の 35 本 (`.claude/rules` 7 / `.claude/agents` 18 / `.claude/contexts` 3 / `.github/instructions` 7) には触れない。
+- 新しいシンボリックリンクは作らない。既存の 34 本 (`.claude/rules` 7 / `.claude/agents` 17 / `.claude/contexts` 3 / `.github/instructions` 7) には触れない。
 - 暗号化ファイル (git-crypt) は読まない・コピーしない・生成しない。同期スクリプトも先頭バイトが暗号文なら拒否する。
 - 秘密情報・MCP 認証・AI ごとの権限設定 (`.claude/settings.json`、`.mcp.json` など) は配布対象にしない。
 - `GEMINI.md` と、`AGENTS.md` の Claude 向けコピー (`.claude/rules/agents-md.md` など) は追加しない。
@@ -25,10 +25,10 @@
 | `CLAUDE.md` | 1 | AI固有 (Claude) | 手書き | あり (git-crypt) |
 | `prompt/instruction/*.md` | 23 | SoT (詳細ルール。必要なときだけ読む) | 手書き | `core` `persona` `data-driven-execution` の 3 ファイル |
 | `prompt/skill/*.md` | 8 | SoT (SKILL.md 形式ではない旧式の Skill 文書) | 手書き | なし |
-| `prompt/agent/*.md` `prompt/context/*.md` `prompt/command/*.md` | 18 / 3 / 1 | SoT (Claude 向けの元データ) | 手書き | なし |
+| `prompt/agent/*.md` `prompt/context/*.md` `prompt/command/*.md` | 17 / 3 / 1 | SoT (Claude 向けの元データ) | 手書き | なし |
 | `.agents/skills/<name>/` | 3 ディレクトリ | SoT (共通 Skill) | 手書き | なし |
 | `.claude/skills/<name>/` (`git-workflow` `verification-mandate` `review-pr`) | 3 ディレクトリ | GEN | `script/sync-ai-rules.sh` が `.agents/skills/` からコピー | なし |
-| `.claude/skills/<その他>/` | 108 ディレクトリ (うち 91 が `origin: ECC` の外部由来) | AI固有 (Claude) | 手書き・外部由来 | なし |
+| `.claude/skills/<その他>/` | 44 ディレクトリ (うち 33 が `origin: ECC` の外部由来) | AI固有 (Claude) | 手書き・外部由来 | なし |
 | `.claude/rules/` `.claude/agents/` `.claude/contexts/` | 7 / 19 / 3 | AI固有 (Claude)。`prompt/` へのシンボリックリンク (`agents` の 1 件は実ファイル) | symlink | `rules/core.md` `rules/persona.md` のリンク先が暗号化 |
 | `.claude/commands/` | 74 | AI固有 (Claude) | 手書き | `top5.md` が暗号化 |
 | `.claude/settings.json` `.claude/hooks/` `.mcp.json` | - | AI固有。配布しない | 手書き | なし |
@@ -176,7 +176,7 @@ pnpm check:ai-rules   # = bash script/sync-ai-rules.sh --check  何も書かず�
 7. `.coderabbit.yaml` の `path_filters` が `!.agents/skills/**` と `!.claude/skills/**` の両方を除外している。Skill の正本が `.agents/skills/` に実体を持つようになったので、レビュー対象から外すか残すかを決める。
 8. `AI Rules Drift Check` を必須チェックにするのはリポジトリ設定 (ブランチ保護) の変更で、このPRでは行わない。パスフィルタを外したので、必須にしても「待機中のまま」にはならない。ジョブ名 `Bridge files in sync with AGENTS.md` は変えていない。
 9. `prompt/skill/*.md` (8 ファイル) の `.agents/skills/` への変換 (5 章)。
-10. シンボリックリンク 35 本は Windows で `core.symlinks=true` (開発者モード) が無いと壊れる。この構成は新しいリンクを足さないが、既存のリンクを実ファイルへ置き換えるには許可が要る。暗号化されたリンク先は生成コピーにできない。
+10. シンボリックリンク 34 本は Windows で `core.symlinks=true` (開発者モード) が無いと壊れる。この構成は新しいリンクを足さないが、既存のリンクを実ファイルへ置き換えるには許可が要る。暗号化されたリンク先は生成コピーにできない。
 11. 初回のPRの差分に、旧 `.github/copilot-instructions.md` の遅れ (末尾の「GitHub Project での作業管理」節が欠けていた) の修正と、これまで存在しなかった `.gemini/styleguide.md` の追加が含まれる。意図した差分。
 12. Gemini CLI のルールの入口。`GEMINI.md` を置かない理由は Copilot での二重読込なので、`.gemini/settings.json` の `contextFileName` に `AGENTS.md` を指定する案には当てはまらない (新しい設定ファイルを足すだけで、内容の複製は増えない)。ただし権限や MCP の設定を同じファイルに書かない方針との兼ね合いと、実機での動作確認 (未検証) が要るので、オーナーが判断する。
 13. 他の AI (Codex / Gemini CLI / OpenCode / Cursor / Copilot / Devin / Antigravity) の実機検証。npm からは入手できるが、この Issue の調査時に実行が許可されなかった。許可があれば、Skill の発見だけでもログイン不要で試せるものがある。

@@ -28,6 +28,5 @@ Your goal is to help build, maintain, and improve FigDiff with full autonomy.
 
 ## Agents
 
-- [agent/planner.md](agent/planner.md) — Planning specialist
 - [agent/code-reviewer.md](agent/code-reviewer.md) — Code quality
 - [agent/security-reviewer.md](agent/security-reviewer.md) — Security audit

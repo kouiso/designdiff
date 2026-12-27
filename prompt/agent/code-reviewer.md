@@ -1,3 +1,8 @@
+---
+name: code-reviewer
+description: Review FigDiff code changes for quality, consistency, and correctness.
+---
+
 # Code Reviewer Agent
 
 ## Role

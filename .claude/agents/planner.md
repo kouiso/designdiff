@@ -1,1 +1,0 @@
-../../prompt/agent/planner.md
