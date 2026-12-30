@@ -259,6 +259,7 @@ export async function compareImages(options: CompareImagesOptions): Promise<Desk
     matchRate: Math.round(matchRate * 100) / 100,
     diffPixelCount,
     totalPixelCount,
+    threshold,
     diffRegions,
     suggestion,
     diffReport,

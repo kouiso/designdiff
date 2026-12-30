@@ -58,6 +58,43 @@ describe("SideBySideView", () => {
     fireEvent.keyUp(document.body, { code: "Space" });
   });
 
+  it("Space を押したままマウスで枠から始めた操作はパンなので、課題を選ばない", () => {
+    const onSelect = vi.fn();
+    render(<SideBySideView activeKey="issue-0" onSelect={onSelect} />);
+    const box = screen.getAllByTestId("region-box")[1];
+    if (!box) throw new Error("box is missing");
+
+    fireEvent.keyDown(document.body, { code: "Space" });
+    fireEvent.mouseDown(box, { button: 0 });
+    fireEvent.mouseMove(window, { clientX: 40, clientY: 20 });
+    fireEvent.mouseUp(window);
+    fireEvent.click(box, { detail: 1 });
+    fireEvent.keyUp(document.body, { code: "Space" });
+
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // パンの後の普通のクリックは、これまでどおり選ぶ。
+    fireEvent.mouseDown(box, { button: 0 });
+    fireEvent.mouseUp(window);
+    fireEvent.click(box, { detail: 1 });
+    expect(onSelect).toHaveBeenCalledWith("issue-1");
+  });
+
+  it("マウスで押した枠には焦点を移さず、次の Space をパンに残す", () => {
+    render(<SideBySideView activeKey="issue-0" onSelect={vi.fn()} />);
+    const [first, second] = screen.getAllByTestId("region-box");
+    if (!first || !second) throw new Error("boxes are missing");
+    first.focus();
+
+    // false は preventDefault されたこと。焦点の移動はブラウザがここで止める。
+    expect(fireEvent.mouseDown(second, { button: 0 })).toBe(false);
+    expect(document.activeElement).not.toBe(first);
+    expect(fireEvent.keyDown(document.activeElement ?? document.body, { code: "Space" })).toBe(
+      false,
+    );
+    fireEvent.keyUp(document.body, { code: "Space" });
+  });
+
   describe("重なる枠", () => {
     // 色の課題 (issue-0) と同じ場所に位置の課題を、全面に位置ずれの課題を足す。
     const overlapping = () => {

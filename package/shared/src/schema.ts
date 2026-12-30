@@ -960,6 +960,8 @@ export const CompareDesignResultSchema = z
     verdictRoute: VerdictRouteSchema.optional(),
     // anchors 引数を指定した比較でのみ入る。未指定なら項目自体が無い。
     anchorCheck: AnchorCheckReportSchema.optional(),
+    // 画素の比較に使った色差しきい値。利用者が変えられる画面 (desktop) だけが入れる。
+    threshold: z.number().min(0).max(1).optional(),
     verificationContext: VerificationContextSchema.optional(),
     diffImagePath: z.string().optional(),
     diffImageBase64: z.string().optional(),

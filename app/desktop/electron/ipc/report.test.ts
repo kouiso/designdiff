@@ -44,6 +44,15 @@ it.each(["json", "markdown"] as const)("saves %s to the dialog-selected file", a
   );
 });
 
+it("keeps the threshold used by the comparison through the IPC check", async () => {
+  const filePath = join(directory, "report.md");
+  mocks.showSaveDialog.mockResolvedValue({ canceled: false, filePath });
+
+  await saveComparisonReport({ result: { ...result, threshold: 0.35 }, format: "markdown" });
+
+  expect(await readFile(filePath, "utf8")).toContain("**Diff Threshold:** 35.0%");
+});
+
 it("cancels without writing even if the dialog returns a path", async () => {
   mocks.showSaveDialog.mockResolvedValue({
     canceled: true,

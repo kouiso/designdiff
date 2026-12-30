@@ -119,6 +119,60 @@ test("最小の窓 800x600 でも比較画面は横に切れず、タブと表�
   await page.screenshot({ path: test.info().outputPath("minimum-compare.png") });
 });
 
+for (const size of [
+  { width: 800, height: 600 },
+  { width: 1024, height: 768 },
+  { width: 1280, height: 800 },
+]) {
+  test(`${size.width}x${size.height} でも、結果の後の操作とキャンバスのリセットが押せる`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await runFixtureComparison(page);
+
+    // 範囲を指定すると操作の列が座標の分だけ長くなる。
+    await page.getByRole("button", { name: "範囲指定の欄を開閉" }).click();
+    const crop = page.getByRole("img", { name: "範囲選択キャンバス" });
+    await crop.scrollIntoViewIfNeeded();
+    const area = await crop.boundingBox();
+    if (!area) throw new Error("crop canvas is not visible");
+    await page.mouse.move(area.x + 10, area.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(area.x + 90, area.y + 60, { steps: 5 });
+    await page.mouse.up();
+    await page.getByRole("button", { name: "範囲指定の欄を開閉" }).click();
+    // 範囲を変えると前の結果は消えるので、操作が浮く状態へ比べ直す。
+    await page.getByRole("button", { name: "差分を検出", exact: true }).click();
+    await page.getByTestId("compare-score-verdict-badge").waitFor();
+
+    for (const mode of ["並べる表示", "透過オーバーレイ"]) {
+      await page.getByRole("button", { name: mode, exact: true }).click();
+      const view = page.getByTestId(
+        mode === "並べる表示" ? "side-by-side-view" : "compare-canvas-container",
+      );
+      await view.scrollIntoViewIfNeeded();
+      const box = await view.boundingBox();
+      if (!box) throw new Error("canvas is not visible");
+      // 並べる表示は、動かすまでリセットを出さないことがある。
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.keyboard.down("Control");
+      await page.mouse.wheel(0, -200);
+      await page.keyboard.up("Control");
+
+      // ボタンの中心で一番手前にある要素が、そのボタン自身かを見る。
+      for (const name of ["リセット", "変更", "問題を報告", "差分を検出"]) {
+        const onTop = await page.getByRole("button", { name, exact: true }).evaluate((button) => {
+          button.scrollIntoView({ block: "nearest" });
+          const rect = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+          return button.contains(hit);
+        });
+        expect(onTop, `${mode} の「${name}」が覆われている`).toBe(true);
+      }
+    }
+  });
+}
+
 test("長いタブが並んでも、＋のメニューは 800px の窓に収まる", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 600 });
   await page.addInitScript(() => {

@@ -16,6 +16,10 @@ export function generateMarkdownReport(result: CompareDesignResult): string {
   lines.push("");
   lines.push(`**Comparison ID:** ${result.comparisonId}`);
   lines.push(`**Match Rate:** ${result.matchRate}%`);
+  if (result.threshold !== undefined) {
+    // 一致率はしきい値で変わるため、条件も残す。
+    lines.push(`**Diff Threshold:** ${(result.threshold * 100).toFixed(1)}%`);
+  }
   lines.push(
     `**Diff Pixels:** ${result.diffPixelCount.toLocaleString()} / ${result.totalPixelCount.toLocaleString()}`,
   );

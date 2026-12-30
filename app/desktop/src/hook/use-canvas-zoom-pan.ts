@@ -44,6 +44,8 @@ export function useCanvasZoomPan({
     isSpacePressed: false,
     lastX: 0,
     lastY: 0,
+    // パンとして始めたマウス操作の click は、下のボタンへ渡さない。
+    swallowClick: false,
   });
 
   // rAFベースのスムーズ更新用
@@ -126,6 +128,13 @@ export function useCanvasZoomPan({
 
     const onMouseDown = (e: MouseEvent) => {
       const state = panRef.current;
+      if (e.target instanceof Element && e.target.closest("button")) {
+        // マウスで押しただけのボタンに焦点を残すと、次の Space がパンでなくボタンの操作になる。
+        e.preventDefault();
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement && container.contains(focused)) focused.blur();
+      }
+      state.swallowClick = e.button === 0 && state.isSpacePressed;
       // 中クリック(button=1) または スペース+左クリック(button=0) でパン開始
       if (e.button === 1 || (e.button === 0 && state.isSpacePressed)) {
         e.preventDefault();
@@ -160,9 +169,21 @@ export function useCanvasZoomPan({
       }
     };
 
+    // 画像と一緒にボタンも動くので、ドラッグの後にも同じボタンの click が出る。
+    const onClickCapture = (e: MouseEvent) => {
+      const state = panRef.current;
+      // detail が 0 の click はキーボード操作なので通す。
+      if (state.swallowClick && e.detail > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      state.swallowClick = false;
+    };
+
     // passive: false でホイールのpreventDefaultを有効化
     container.addEventListener("wheel", onWheel, { passive: false });
     container.addEventListener("mousedown", onMouseDown);
+    container.addEventListener("click", onClickCapture, true);
     // mousemove/mouseup は window で捕捉（コンテナ外にドラッグしても追従）
     window.addEventListener("mousemove", onMouseMove);
     window.addEventListener("mouseup", onMouseUp);
@@ -170,6 +191,7 @@ export function useCanvasZoomPan({
     return () => {
       container.removeEventListener("wheel", onWheel);
       container.removeEventListener("mousedown", onMouseDown);
+      container.removeEventListener("click", onClickCapture, true);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mouseup", onMouseUp);
     };

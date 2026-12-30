@@ -139,3 +139,33 @@ test("キャンバスの枠と一覧のカードは、同じ選択を示す", as
   await expect(page.getByRole("img", { name: "範囲選択キャンバス" })).toBeVisible();
   await shot(page, "crop-open");
 });
+
+test("枠の上の Space ドラッグはパンだけをして、選択を変えない", async ({ page }) => {
+  await seed(page);
+  const boxes = page.getByTestId("region-box");
+  const cards = page.getByTestId("issue-card");
+  // 先に枠を1回押す。焦点が枠に残ると、次の Space がパンにならない。
+  await boxes.nth(2).click();
+  await expect(cards.nth(2)).toHaveAttribute("aria-pressed", "true");
+
+  const target = boxes.nth(1);
+  const before = await target.boundingBox();
+  if (!before) throw new Error("region box is not visible");
+  const start = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.keyboard.down("Space");
+  await page.mouse.down();
+  await page.mouse.move(start.x + 60, start.y + 40, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up("Space");
+
+  const after = await target.boundingBox();
+  expect(Math.round((after?.x ?? 0) - before.x)).toBe(60);
+  expect(Math.round((after?.y ?? 0) - before.y)).toBe(40);
+  await expect(cards.nth(2)).toHaveAttribute("aria-pressed", "true");
+
+  // キーボードで焦点を置いた枠は、Space で押せる。
+  await target.focus();
+  await page.keyboard.press("Space");
+  await expect(cards.nth(1)).toHaveAttribute("aria-pressed", "true");
+});

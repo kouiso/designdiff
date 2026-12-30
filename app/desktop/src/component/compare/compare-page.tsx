@@ -187,13 +187,10 @@ function CompareActions({
     <div
       className={
         floating
-          ? "absolute top-2 left-2 z-10 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-2"
-          : "flex shrink-0 flex-wrap items-center gap-3 px-4 py-2.5"
-      }
-      style={
-        floating
-          ? undefined
-          : { borderBottom: "1px solid var(--border)", background: "var(--surface)" }
+          ? // 浮かせるのは広い窓だけ。狭い窓では列が折り返して右上のリセットや画像を覆う。
+            // 浮かせる時も、右上のリセットの幅は空けておく。
+            "flex shrink-0 flex-wrap items-center gap-2 border-[var(--border)] border-b bg-[var(--surface)] px-4 py-2 xl:absolute xl:top-2 xl:left-2 xl:z-10 xl:max-w-[calc(100%-7rem)] xl:border-b-0 xl:bg-transparent xl:p-0"
+          : "flex shrink-0 flex-wrap items-center gap-3 border-[var(--border)] border-b bg-[var(--surface)] px-4 py-2.5"
       }
       data-testid="compare-actions"
     >
@@ -446,7 +443,7 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
     </div>
   );
 
-  // 結果があるときは、操作をキャンバスの上に浮かせて、比較の面を広く使う。
+  // 結果があるときは操作を畳み、広い窓ではキャンバスの上に浮かせて比較の面を広く使う。
   const isToolbarFloating = !!compareResult;
   const actionBar = (
     <CompareActions
@@ -479,8 +476,6 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
           {renderPageTabs(viewModeGroup)}
           {/* 低い窓では中身が入りきらん。タブは残して、この下だけを縦に流す。 */}
           <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
-            {!isToolbarFloating && actionBar}
-
             {error && (
               <div
                 className="mx-4 my-2 rounded-[var(--radius-sm-token)] px-3 py-2 text-sm"
@@ -490,15 +485,17 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
               </div>
             )}
 
-            <div className="fd-dot-grid relative min-h-[120px] flex-1">
-              {isToolbarFloating && actionBar}
-              {!hasDesign && !hasScreenshot ? (
-                <EmptyCanvasState />
-              ) : viewMode === "side_by_side" ? (
-                <SideBySideView activeKey={activeKey} onSelect={selectFromCanvas} />
-              ) : (
-                <CompareCanvas />
-              )}
+            <div className="relative flex flex-1 flex-col">
+              {actionBar}
+              <div className="fd-dot-grid min-h-[120px] flex-1">
+                {!hasDesign && !hasScreenshot ? (
+                  <EmptyCanvasState />
+                ) : viewMode === "side_by_side" ? (
+                  <SideBySideView activeKey={activeKey} onSelect={selectFromCanvas} />
+                ) : (
+                  <CompareCanvas />
+                )}
+              </div>
             </div>
 
             {isCropOpen && (hasDesign || hasScreenshot) ? (
