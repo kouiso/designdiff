@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { DiffIssue } from "@figdiff/shared";
 
 import { formatIssueValue } from "./issue-value-format";
+import { spaceActivatedButtonProps } from "./keep-space-for-pan";
 
 interface IssueCardProps {
   issue: DiffIssue;
@@ -25,6 +26,7 @@ export function IssueCard({ issue, name, active, onSelect }: IssueCardProps) {
       data-testid="issue-card"
       data-severity={issue.severity}
       aria-pressed={active}
+      {...spaceActivatedButtonProps}
       onClick={onSelect}
       className="block w-full rounded-[var(--radius-sm-token)] px-3 py-2.5 text-left"
       style={{

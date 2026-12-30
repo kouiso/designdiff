@@ -202,12 +202,13 @@ export function useCanvasZoomPan({
     const onKeyDown = (e: KeyboardEvent) => {
       // WHY: 上に開いた窓の中のキー操作（Space でのスイッチの切り替えなど）を奪わない。
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      // WHY: キャンバス内のボタン（課題の枠・リセット）は Space で押せる必要がある。
-      const onCanvasButton =
+      // WHY: キャンバス内のボタン（課題の枠・リセット）と一覧のカードは Space で押せる必要がある。
+      // どれもマウスで押しても焦点を持たんので、焦点があるのはキーボードで移った時だけ。
+      const onSpaceButton =
         e.target instanceof Element &&
-        !!containerRef.current?.contains(e.target) &&
-        !!e.target.closest("button");
-      if (e.code === "Space" && !e.repeat && !onCanvasButton) {
+        (e.target.closest("[data-space-activates]") !== null ||
+          (!!containerRef.current?.contains(e.target) && !!e.target.closest("button")));
+      if (e.code === "Space" && !e.repeat && !onSpaceButton) {
         e.preventDefault();
         panRef.current.isSpacePressed = true;
         if (containerRef.current) {

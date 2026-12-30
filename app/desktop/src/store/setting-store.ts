@@ -62,7 +62,8 @@ export const useSettingStore = create<SettingState>((set) => ({
   },
 
   loadSettings: async () => {
-    set({ isLoading: true });
+    // 認証の問い合わせを待つ間や失敗した時にも比較はできるので、先に反映する。
+    set({ isLoading: true, defaultThreshold: readSavedThreshold() });
     try {
       const platform = await getPlatform();
       const [token, oauthState] = await Promise.all([
@@ -73,8 +74,7 @@ export const useSettingStore = create<SettingState>((set) => ({
       const theme = saved === "light" ? "light" : "dark";
       document.documentElement.classList.toggle("dark", theme === "dark");
       const autoCompare = localStorage.getItem(AUTO_COMPARE_KEY) === "true";
-      const defaultThreshold = readSavedThreshold();
-      set({ figmaToken: token, oauthState, theme, autoCompare, defaultThreshold });
+      set({ figmaToken: token, oauthState, theme, autoCompare });
     } finally {
       set({ isLoading: false });
     }

@@ -33,6 +33,33 @@ describe("useSettingStore", () => {
       expect(useSettingStore.getState().defaultThreshold).toBe(0.35);
     });
 
+    it("認証の問い合わせを待つ間から、保存した値を使う", async () => {
+      localStorage.clear();
+      localStorage.setItem("figdiff-threshold", "0.35");
+      let finish: (token: null) => void = () => undefined;
+      vi.mocked(window.electronAPI.getFigmaToken).mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+
+      const loading = useSettingStore.getState().loadSettings();
+
+      expect(useSettingStore.getState().defaultThreshold).toBe(0.35);
+      finish(null);
+      await loading;
+    });
+
+    it("認証の問い合わせが失敗しても、保存した値を使う", async () => {
+      localStorage.clear();
+      localStorage.setItem("figdiff-threshold", "0.35");
+      vi.mocked(window.electronAPI.getFigmaToken).mockRejectedValue(new Error("ipc failed"));
+
+      await expect(useSettingStore.getState().loadSettings()).rejects.toThrow("ipc failed");
+
+      expect(useSettingStore.getState().defaultThreshold).toBe(0.35);
+    });
+
     it.each(["", "abc", "-0.1", "1.5"])("保存値が %j なら既定値にする", async (saved) => {
       localStorage.clear();
       vi.mocked(window.electronAPI.getFigmaToken).mockResolvedValue(null);

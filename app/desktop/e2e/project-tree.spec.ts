@@ -255,6 +255,59 @@ for (const size of [
   });
 }
 
+test("範囲指定の欄を開き直しても、大きい画像の同じ場所が同じ範囲になる", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openWithLargeImages(page);
+  const toggle = page.getByRole("button", { name: "範囲指定の欄を開閉" });
+  const crop = page.getByRole("img", { name: "範囲選択キャンバス" });
+
+  // 画面上の同じ 100x50 を引き、保存された範囲を画像の画素で確かめる。
+  const select = async () => {
+    await crop.scrollIntoViewIfNeeded();
+    await expect.poll(() => crop.evaluate((canvas: HTMLCanvasElement) => canvas.width)).toBe(1600);
+    const area = await rectOf(crop);
+    await page.mouse.move(area.x + 10, area.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(area.x + 110, area.y + 60, { steps: 5 });
+    await page.mouse.up();
+    const text = (await toggle.innerText()).trim();
+    const found = /w:(\d+) h:(\d+)/.exec(text);
+    const scale = 1600 / area.width;
+    expect(Math.abs(Number(found?.[1]) - 100 * scale), text).toBeLessThanOrEqual(2 * scale);
+    expect(Math.abs(Number(found?.[2]) - 50 * scale), text).toBeLessThanOrEqual(2 * scale);
+  };
+
+  await toggle.click();
+  await select();
+  await toggle.click();
+  await toggle.click();
+  await select();
+});
+
+test("一覧のカードはキーボードの Space で選べて、マウスで押した後はパンになる", async ({
+  page,
+}) => {
+  await runFixtureComparison(page);
+  const cards = page.getByTestId("issue-card");
+  const second = cards.nth(1);
+  await second.focus();
+  await page.keyboard.press("Space");
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+
+  await cards.nth(0).click();
+  const box = page.getByTestId("region-box").first();
+  const before = await rectOf(box);
+  const view = await rectOf(page.getByTestId("side-by-side-view"));
+  await page.mouse.move(view.x + 20, view.bottom - 20);
+  await page.keyboard.down("Space");
+  await page.mouse.down();
+  await page.mouse.move(view.x + 80, view.bottom - 20, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up("Space");
+  expect(Math.round((await rectOf(box)).x - before.x)).toBe(60);
+  await expect(cards.nth(0)).toHaveAttribute("aria-pressed", "true");
+});
+
 test("長いタブが並んでも、＋のメニューは 800px の窓に収まる", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 600 });
   await page.addInitScript(() => {

@@ -1,6 +1,8 @@
 import { Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { spaceActivatedButtonProps } from "./keep-space-for-pan";
+
 interface MatchCardProps {
   name: string;
   active: boolean;
@@ -14,6 +16,7 @@ export function MatchCard({ name, active, onSelect }: MatchCardProps) {
       type="button"
       data-testid="match-card"
       aria-pressed={active}
+      {...spaceActivatedButtonProps}
       onClick={onSelect}
       className="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm-token)] px-3 py-2 text-left"
       style={{

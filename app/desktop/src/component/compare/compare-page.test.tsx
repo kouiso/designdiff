@@ -398,6 +398,30 @@ describe("ComparePage", () => {
     }
   });
 
+  it("一覧のカードは、キーボードの Space をパンに取られず、マウスでは焦点を持たない", () => {
+    useCompareStore.setState({
+      designImage: "data:image/png;base64,abc",
+      screenshotImage: "data:image/png;base64,def",
+      compareResult: buildInspectorFixture(),
+      viewMode: "side_by_side",
+    });
+    render(<ComparePage />);
+
+    for (const card of [
+      screen.getAllByTestId("issue-card")[1],
+      screen.getAllByTestId("match-card")[0],
+    ]) {
+      if (!card) throw new Error("card is missing");
+      card.focus();
+      // true は preventDefault されていないこと。ブラウザが Space でボタンを押せる。
+      expect(fireEvent.keyDown(card, { code: "Space" })).toBe(true);
+
+      // マウスで押しても焦点が残らないので、次の Space はパンになる。
+      expect(fireEvent.mouseDown(card, { button: 0 })).toBe(false);
+      expect(document.activeElement).not.toBe(card);
+    }
+  });
+
   it("範囲指定の欄は畳んであり、ボタンで開く", () => {
     useCompareStore.setState({ designImage: "data:image/png;base64,abc" });
     render(<ComparePage />);

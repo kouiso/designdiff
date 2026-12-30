@@ -17,20 +17,22 @@ export function CropRegionSelector() {
   const { t } = useTranslation();
   const { cropRegion, setCropRegion, designImage, screenshotImage } = useCompareStore();
 
-  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [image, setImage] = useState<HTMLImageElement | null>(null);
+  const source = designImage || screenshotImage || "";
 
   useEffect(() => {
-    const src = designImage || screenshotImage || "";
-    if (!src) {
-      imgRef.current = null;
-      return;
-    }
+    setImage(null);
+    if (!source) return;
+    let active = true;
     const img = new Image();
     img.onload = () => {
-      imgRef.current = img;
+      if (active) setImage(img);
     };
-    img.src = src;
-  }, [designImage, screenshotImage]);
+    img.src = source;
+    return () => {
+      active = false;
+    };
+  }, [source]);
 
   // 狭い窓では canvas を縮めて表示するので、表示上の位置を画素の座標へ戻す。
   const pointOf = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -42,6 +44,8 @@ export function CropRegionSelector() {
   };
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    // 画像の寸法を持つ前に始めると、途中で canvas の倍率が変わって範囲がずれる。
+    if (source && !image) return;
     const point = pointOf(e);
     if (!point) return;
     const { x, y } = point;
@@ -79,34 +83,38 @@ export function CropRegionSelector() {
     setIsSelecting(false);
   };
 
-  // Draw selection rectangle reactively when positions change
+  // 画像を読み込んだ時点で寸法と絵を用意する。欄は開くたびに作り直されるので、
+  // 選び始めるのを待つと、空の canvas を見せたまま最初のドラッグを受けることになる。
   useEffect(() => {
-    if (!isSelecting) return;
     const canvas = canvasRef.current;
-    const img = imgRef.current;
-    if (!canvas || !img) return;
+    if (!canvas || !image) return;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    canvas.width = img.width;
-    canvas.height = img.height;
+    canvas.width = image.width;
+    canvas.height = image.height;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0);
+    ctx.drawImage(image, 0, 0);
 
-    const x = Math.min(startPos.x, currentPos.x);
-    const y = Math.min(startPos.y, currentPos.y);
-    const width = Math.abs(currentPos.x - startPos.x);
-    const height = Math.abs(currentPos.y - startPos.y);
+    const region = isSelecting
+      ? {
+          x: Math.min(startPos.x, currentPos.x),
+          y: Math.min(startPos.y, currentPos.y),
+          width: Math.abs(currentPos.x - startPos.x),
+          height: Math.abs(currentPos.y - startPos.y),
+        }
+      : cropRegion;
+    if (!region) return;
 
     ctx.strokeStyle = readCssToken("--cobalt", "#3b82f6");
     ctx.lineWidth = 2;
     ctx.setLineDash([5, 5]);
-    ctx.strokeRect(x, y, width, height);
+    ctx.strokeRect(region.x, region.y, region.width, region.height);
 
     ctx.fillStyle = readCssToken("--cobalt-soft", "rgba(59,130,246,0.1)");
-    ctx.fillRect(x, y, width, height);
-  }, [isSelecting, startPos, currentPos]);
+    ctx.fillRect(region.x, region.y, region.width, region.height);
+  }, [image, cropRegion, isSelecting, startPos, currentPos]);
 
   const handleClearRegion = () => {
     setCropRegion(null);
