@@ -341,6 +341,46 @@ describe("ComparePage", () => {
     ).toBeInTheDocument();
   });
 
+  it("並べる表示で結果があると、読み込みの状態を畳んで操作だけを残す", () => {
+    useCompareStore.setState({
+      designImage: "data:image/png;base64,abc",
+      screenshotImage: "data:image/png;base64,def",
+      compareResult: buildInspectorFixture(),
+      viewMode: "side_by_side",
+    });
+    render(<ComparePage />);
+
+    const actions = within(screen.getByTestId("compare-actions"));
+    expect(actions.queryByText("読み込み済み")).not.toBeInTheDocument();
+    for (const name of ["変更", "範囲指定の欄を開閉", "問題を報告", "差分を検出"]) {
+      expect(actions.getByRole("button", { name })).toBeInTheDocument();
+    }
+  });
+
+  it("キャンバスの枠を押すと、同じ課題のカードが選ばれる", () => {
+    useCompareStore.setState({
+      designImage: "data:image/png;base64,abc",
+      screenshotImage: "data:image/png;base64,def",
+      compareResult: buildInspectorFixture(),
+      viewMode: "side_by_side",
+    });
+    render(<ComparePage />);
+
+    fireEvent.click(screen.getAllByTestId("region-box")[1] as HTMLElement);
+
+    expect(screen.getAllByTestId("issue-card")[1]).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("範囲指定の欄は畳んであり、ボタンで開く", () => {
+    useCompareStore.setState({ designImage: "data:image/png;base64,abc" });
+    render(<ComparePage />);
+
+    expect(screen.queryByRole("img", { name: "範囲選択キャンバス" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "範囲指定の欄を開閉" }));
+
+    expect(screen.getByRole("img", { name: "範囲選択キャンバス" })).toBeInTheDocument();
+  });
+
   it("表示モードと透明度を操作できる", () => {
     useCompareStore.setState({ designImage: "d", screenshotImage: "s" });
     render(<ComparePage />);
@@ -371,7 +411,7 @@ describe("ComparePage Workspace chrome", () => {
 
     const group = screen.getByTestId("view-mode-group");
     const buttons = within(group).getAllByRole("button");
-    expect(buttons).toHaveLength(3);
+    expect(buttons).toHaveLength(5);
     for (const button of buttons) {
       const label = button.getAttribute("aria-label");
       expect(label).toBeTruthy();
@@ -396,7 +436,7 @@ describe("ComparePage Workspace chrome", () => {
     render(<ComparePage />);
 
     expect(screen.getByTestId("status-dimensions")).toHaveTextContent("320 × 660");
-    expect(screen.getByTestId("status-threshold")).toHaveTextContent("色差しきい値 0.1");
+    expect(screen.getByTestId("status-threshold")).toHaveTextContent("しきい値 10.0%");
     expect(screen.getByTestId("status-match")).toHaveTextContent("78% 一致");
   });
 

@@ -35,6 +35,19 @@ beforeEach(() => {
 });
 
 describe("CompareCanvas", () => {
+  it.each([
+    ["design_only", ["DESIGN"]],
+    ["split_screen", ["DESIGN", "BUILD"]],
+    ["pixel_diff", ["DIFF"]],
+    ["transparent_overlay", []],
+  ] as const)("%s は画像の札 %j を出す", (viewMode, labels) => {
+    useCompareStore.setState({ designImage: "d", screenshotImage: "s", viewMode });
+    render(<CompareCanvas />);
+
+    expect(screen.queryAllByTestId("canvas-tag").map((tag) => tag.textContent)).toEqual(labels);
+    expect(screen.queryByTestId("split-handle") !== null).toBe(viewMode === "split_screen");
+  });
+
   it("canvas 要素がレンダリングされる", () => {
     render(<CompareCanvas />);
     expect(screen.getByRole("img")).toBeInTheDocument();

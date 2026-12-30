@@ -33,7 +33,9 @@ export function CompareStatusBar({ compareResult }: { compareResult: DesktopComp
           </span>
         ) : null}
         <span data-testid="status-threshold">
-          {t("inspector.statusThreshold", { value: usedThreshold ?? settingThreshold })}
+          {t("inspector.statusThreshold", {
+            value: `${((usedThreshold ?? settingThreshold) * 100).toFixed(1)}%`,
+          })}
         </span>
       </span>
       <span

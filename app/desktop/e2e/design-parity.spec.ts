@@ -1,0 +1,141 @@
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { expect, type Page, test } from "@playwright/test";
+
+// デザインの HTML の Workspace 案は、窓の帯より下が 1395x813。製品の窓の帯 (プロジェクトのタブ) を
+// 足した大きさで開き、帯より下を撮ると、同じ大きさの絵どうしを比べられる。
+const WORKSPACE = { width: 1395, height: 813 };
+const TAB_BAR_HEIGHT = 40;
+
+// 証跡の更新は ISSUE_445_EVIDENCE=1 のときだけ docs/ に書く。通常実行では追跡ファイルを汚さない。
+const OUT_DIR = process.env.ISSUE_445_EVIDENCE
+  ? resolve(dirname(fileURLToPath(import.meta.url)), "../../../docs/evidence/issue-445/parity")
+  : resolve(dirname(fileURLToPath(import.meta.url)), "../test-results/parity");
+const FIXTURE_PATH = "/src/test-fixture/design-parity-fixture.ts";
+const PROJECT_NAME = "Aozora Bank — モバイル送金";
+
+test.use({
+  viewport: { width: WORKSPACE.width, height: WORKSPACE.height + TAB_BAR_HEIGHT },
+  deviceScaleFactor: 2,
+  locale: "ja-JP",
+});
+
+async function openCompare(page: Page): Promise<void> {
+  await page.addInitScript((name) => {
+    const timestamp = "2026-01-01T00:00:00.000Z";
+    const project = {
+      id: "p1",
+      name,
+      implementationUrl: "http://localhost:3000/transfer",
+      // 比較画面はデザインソースのあるページからしか開けない。画像は後で差し替える。
+      pages: [
+        {
+          id: "f1",
+          name: "残高ホーム",
+          path: "/f1",
+          designSources: [
+            { type: "local_image", id: "f1-source", label: "デザイン", filePath: "/f1.png" },
+          ],
+        },
+      ],
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    Object.defineProperty(window, "electronAPI", {
+      value: {
+        getFigmaToken: async () => null,
+        oauth: { status: async () => ({ mode: "none" }) },
+        project: {
+          list: async () => [{ ...project, pageCount: 1 }],
+          load: async () => structuredClone(project),
+          save: async () => {},
+          delete: async () => {},
+        },
+        readLocalImage: async () =>
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        ignoreRegion: { list: async () => [] },
+        overlay: {
+          open: async () => {},
+          close: async () => {},
+          updateOffset: async () => {},
+          onNavigated: () => () => {},
+        },
+      },
+    });
+  }, PROJECT_NAME);
+  await page.goto("/");
+  await page.locator("article", { has: page.locator("h3", { hasText: PROJECT_NAME }) }).click();
+  await page.getByRole("button", { name: "Compare" }).click();
+}
+
+const seed = (page: Page, imageRatio?: number) =>
+  page.evaluate(
+    async ({ path, ratio }) => {
+      const fixture: typeof import("../src/test-fixture/design-parity-fixture") = await import(
+        /* @vite-ignore */ path
+      );
+      await fixture.seedDesignParity(ratio);
+    },
+    { path: FIXTURE_PATH, ratio: imageRatio },
+  );
+
+const shot = async (page: Page, name: string) => {
+  await page.mouse.move(0, 0);
+  await page.screenshot({
+    path: resolve(OUT_DIR, `${name}.png`),
+    animations: "disabled",
+    clip: { x: 0, y: TAB_BAR_HEIGHT, ...WORKSPACE },
+  });
+};
+
+// デザインの表示切替の順。画面の名前は製品の表示モードのもの。
+const VIEWS = [
+  { name: "side", button: "並べる表示", ratio: undefined },
+  { name: "slider", button: "分割画面", ratio: 230 / 320 },
+  { name: "diff", button: "ピクセル差分", ratio: 230 / 320 },
+  { name: "design", button: "デザインのみ", ratio: 230 / 320 },
+] as const;
+
+test.beforeEach(async ({ page }) => {
+  mkdirSync(OUT_DIR, { recursive: true });
+  await openCompare(page);
+});
+
+for (const view of VIEWS) {
+  test(`デザインと同じ中身の比較画面を撮る (${view.name})`, async ({ page }) => {
+    await seed(page, view.ratio);
+    await page.getByRole("button", { name: view.button, exact: true }).click();
+
+    await expect(page.getByTestId("inspector-count-diff")).toHaveText("2 差分");
+    await expect(page.getByTestId("inspector-count-review")).toHaveText("2 要確認");
+    await expect(page.getByTestId("inspector-count-match")).toHaveText("1 一致");
+    await expect(page.getByTestId("compare-status-bar")).toContainText("320 × 660");
+
+    await shot(page, `${view.name}-dark`);
+    await page.getByLabel("テーマ切替").click();
+    await shot(page, `${view.name}-light`);
+  });
+}
+
+test("キャンバスの枠と一覧のカードは、同じ選択を示す", async ({ page }) => {
+  await seed(page);
+  const boxes = page.getByTestId("region-box");
+  const cards = page.getByTestId("issue-card");
+  await expect(cards.nth(0)).toHaveAttribute("aria-pressed", "true");
+  await expect(boxes).toHaveCount(4);
+
+  await boxes.nth(2).click();
+  await expect(cards.nth(2)).toHaveAttribute("aria-pressed", "true");
+  await shot(page, "select-box");
+
+  await page.getByTestId("match-card").click();
+  await expect(boxes).toHaveCount(5);
+  await expect(boxes.nth(4)).toHaveAttribute("aria-pressed", "true");
+  await shot(page, "select-match");
+
+  await page.getByRole("button", { name: "範囲指定の欄を開閉" }).click();
+  await expect(page.getByRole("img", { name: "範囲選択キャンバス" })).toBeVisible();
+  await shot(page, "crop-open");
+});

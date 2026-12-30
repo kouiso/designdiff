@@ -48,10 +48,10 @@ test("実際の比較結果がツリー・ページタブ・ページ画面に�
   );
   await expect(tabs.getByTestId("view-mode-group")).toBeVisible();
 
-  // 広い窓では、読み込み済みの表示と「変更」が同じ行に並ぶ。
-  const loaded = await page.getByText("実装スクリーンショット", { exact: true }).boundingBox();
+  // 広い窓では、キャンバスに浮く操作が1行に並ぶ。
   const change = await page.getByRole("button", { name: "変更", exact: true }).boundingBox();
-  expect(Math.abs((change?.y ?? 0) - (loaded?.y ?? 0))).toBeLessThan(20);
+  const run = await page.getByRole("button", { name: "差分を検出", exact: true }).boundingBox();
+  expect(Math.abs((change?.y ?? 0) - (run?.y ?? 0))).toBeLessThan(20);
 
   await shot(page, "tree-compare-after");
   await page.getByLabel("テーマ切替").click();

@@ -11,6 +11,10 @@ export interface IssueCounts {
   match: number;
 }
 
+/** 一覧のカードとキャンバスの枠を同じ選択で結ぶ鍵。同じ region の課題が並ぶので並び順を使う。 */
+export const issueKey = (index: number): string => `issue-${index}`;
+export const matchKey = (regionId: string): string => `match-${regionId}`;
+
 export function countIssues(report: DiffReport | undefined): IssueCounts {
   if (!report) return { diff: 0, review: 0, match: 0 };
   let diff = 0;

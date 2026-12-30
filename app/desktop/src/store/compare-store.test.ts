@@ -28,7 +28,7 @@ const initialState = {
   selectedFixTargetId: null,
   fixError: null,
   ignoreRegionEntries: [],
-  viewMode: "transparent_overlay" as const,
+  viewMode: "side_by_side" as const,
   overlayOpacity: 0.5,
   cropRegion: null,
   isComparing: false,
@@ -125,7 +125,7 @@ describe("useCompareStore", () => {
     expect(state.designImage).toBeNull();
     expect(state.screenshotImage).toBeNull();
     expect(state.compareResult).toBeNull();
-    expect(state.viewMode).toBe("transparent_overlay");
+    expect(state.viewMode).toBe("side_by_side");
     expect(state.overlayOpacity).toBe(0.5);
     expect(state.cropRegion).toBeNull();
     expect(state.isComparing).toBe(false);
@@ -205,7 +205,7 @@ describe("useCompareStore", () => {
     expect(state.designImage).toBeNull();
     expect(state.screenshotImage).toBeNull();
     expect(state.compareResult).toBeNull();
-    expect(state.viewMode).toBe("transparent_overlay");
+    expect(state.viewMode).toBe("side_by_side");
     expect(state.overlayOpacity).toBe(0.5);
     expect(state.cropRegion).toBeNull();
     expect(state.isComparing).toBe(false);

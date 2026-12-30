@@ -459,6 +459,7 @@ try {
   );
   assert.match(outsideTarget ?? "", /target geometry is missing/);
 
+  await page.getByRole("button", { name: "範囲指定の欄を開閉", exact: true }).click();
   const cropCanvas = page.getByRole("img", { name: "範囲選択キャンバス" });
   await expect(cropCanvas).toBeVisible();
   let canvasBox = await cropCanvas.boundingBox();

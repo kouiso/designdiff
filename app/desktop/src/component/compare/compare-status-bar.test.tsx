@@ -18,7 +18,7 @@ describe("CompareStatusBar", () => {
     render(<CompareStatusBar compareResult={buildInspectorFixture()} />);
 
     expect(screen.getByTestId("status-dimensions")).toHaveTextContent("320 × 660");
-    expect(screen.getByTestId("status-threshold")).toHaveTextContent("色差しきい値 0.1");
+    expect(screen.getByTestId("status-threshold")).toHaveTextContent("しきい値 10.0%");
     expect(screen.getByTestId("status-match")).toHaveTextContent("78% 一致");
     expect(screen.getByTestId("status-match-dot").style.background).toBe("var(--diff)");
   });
@@ -46,7 +46,7 @@ describe("CompareStatusBar", () => {
 
     render(<CompareStatusBar compareResult={result} />);
 
-    expect(screen.getByTestId("status-threshold")).toHaveTextContent("色差しきい値 0.35");
+    expect(screen.getByTestId("status-threshold")).toHaveTextContent("しきい値 35.0%");
   });
 
   it("判定が付かない比較 (inconclusive) は琥珀色の点にし、fail と区別する", () => {

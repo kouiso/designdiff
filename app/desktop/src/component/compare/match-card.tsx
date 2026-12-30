@@ -3,15 +3,23 @@ import { useTranslation } from "react-i18next";
 
 interface MatchCardProps {
   name: string;
+  active: boolean;
+  onSelect: () => void;
 }
 
-export function MatchCard({ name }: MatchCardProps) {
+export function MatchCard({ name, active, onSelect }: MatchCardProps) {
   const { t } = useTranslation();
   return (
-    <div
+    <button
+      type="button"
       data-testid="match-card"
-      className="flex items-center justify-between gap-2 rounded-[var(--radius-sm-token)] px-3 py-2"
-      style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+      aria-pressed={active}
+      onClick={onSelect}
+      className="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm-token)] px-3 py-2 text-left"
+      style={{
+        background: active ? "var(--match-soft)" : "var(--bg-2)",
+        border: `1px solid ${active ? "var(--match)" : "var(--border)"}`,
+      }}
     >
       <span
         className="inline-flex min-w-0 items-center gap-1.5 text-xs"
@@ -26,6 +34,6 @@ export function MatchCard({ name }: MatchCardProps) {
       <span className="mono font-semibold text-xs" style={{ color: "var(--match)" }}>
         OK
       </span>
-    </div>
+    </button>
   );
 }

@@ -480,6 +480,7 @@ try {
   // 解除後は外側の欠陥も検出される。
   await gotoCompare(page, "C06 crop");
   await loadScreenshot(page, paths.implTwoDefects);
+  await page.getByRole("button", { name: "範囲指定の欄を開閉", exact: true }).click();
   const canvas = page.getByRole("img", { name: "範囲選択キャンバス" });
   await canvas.scrollIntoViewIfNeeded();
   const fire = async (type, x, y) => {

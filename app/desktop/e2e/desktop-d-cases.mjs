@@ -1128,6 +1128,7 @@ try {
 
   // 5. crop: 範囲選択キャンバスを 10px 超 drag → 座標表示 → クリアで消去。
   //    比較領域の下端にあるため視界へ出してから座標を取る (画面外クリックは当たらない)。
+  await page2.getByRole("button", { name: "範囲指定の欄を開閉", exact: true }).click();
   const cropCanvas = page2.locator('canvas[aria-label="範囲選択キャンバス"]');
   await cropCanvas.scrollIntoViewIfNeeded();
   // smooth scroll の収束を rect 安定で待つ。未到達のまま down すると、

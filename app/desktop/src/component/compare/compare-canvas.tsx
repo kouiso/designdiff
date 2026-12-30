@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { Move } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/component/ui/button";
@@ -153,6 +154,68 @@ async function drawByViewMode(params: DrawParams) {
   }
 }
 
+// 表示している面がどちらの画像かを、画像の上の札で示す。位置の指定が無い表示モードには出さない。
+function CanvasTags({ viewMode, splitPosition }: { viewMode: ViewMode; splitPosition: number }) {
+  const { t } = useTranslation();
+  const design = { label: t("sideView.design"), background: "var(--cobalt)" };
+  const build = { label: t("sideView.build"), background: "#444b5a" };
+  const diff = { label: t("sideView.diff"), background: "var(--diff)" };
+  const leftTags: Partial<Record<ViewMode, typeof design>> = {
+    design_only: design,
+    implementation: build,
+    split_screen: design,
+    pixel_diff: diff,
+  };
+  const left = leftTags[viewMode];
+
+  return (
+    <>
+      {left && <CanvasTag {...left} side="left" />}
+      {viewMode === "split_screen" && (
+        <>
+          <CanvasTag {...build} side="right" />
+          <span
+            aria-hidden="true"
+            data-testid="split-handle"
+            className="pointer-events-none absolute top-1/2 flex h-[30px] w-[30px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
+            style={{
+              left: `${splitPosition * 100}%`,
+              background: "var(--cobalt)",
+              color: "var(--cobalt-fg)",
+              boxShadow: "0 4px 12px rgba(0,0,0,.3)",
+            }}
+          >
+            <Move size={15} />
+          </span>
+        </>
+      )}
+    </>
+  );
+}
+
+function CanvasTag({
+  label,
+  background,
+  side,
+}: {
+  label: string;
+  background: string;
+  side: "left" | "right";
+}) {
+  return (
+    <span
+      data-testid="canvas-tag"
+      className={cn(
+        "pointer-events-none absolute top-2.5 px-2.5 py-0.5 font-extrabold text-[11px]",
+        side === "left" ? "left-2.5" : "right-2.5",
+      )}
+      style={{ borderRadius: 6, color: "#fff", background }}
+    >
+      {label}
+    </span>
+  );
+}
+
 // --- Main component ---
 
 export function CompareCanvas() {
@@ -270,24 +333,30 @@ export function CompareCanvas() {
       className="relative h-full w-full overflow-hidden"
       data-testid="compare-canvas-container"
     >
-      <div style={transformStyle}>
-        <canvas
-          ref={canvasRef}
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
-          className={cn(
-            "border bg-background",
-            viewMode === "draggable_overlay"
-              ? "cursor-move"
-              : viewMode === "split_screen"
-                ? "cursor-ew-resize"
-                : "cursor-default",
+      {/* 小さい画像は中央に、大きい画像は操作の列を避けた左上から置く。 */}
+      <div className="flex h-full w-full px-[30px] py-[52px]" style={transformStyle}>
+        <div className="relative m-auto h-fit w-fit shrink-0">
+          <canvas
+            ref={canvasRef}
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={handleMouseUp}
+            onMouseLeave={handleMouseUp}
+            className={cn(
+              "block border bg-background",
+              viewMode === "draggable_overlay"
+                ? "cursor-move"
+                : viewMode === "split_screen"
+                  ? "cursor-ew-resize"
+                  : "cursor-default",
+            )}
+            role="img"
+            aria-label={t("compare.canvasLabel")}
+          />
+          {(designImage || screenshotImage) && (
+            <CanvasTags viewMode={viewMode} splitPosition={splitPosition} />
           )}
-          role="img"
-          aria-label={t("compare.canvasLabel")}
-        />
+        </div>
       </div>
       <div className="absolute right-2 bottom-2 rounded-md bg-card/90 px-2 py-1 text-muted-foreground text-xs shadow-sm backdrop-blur-sm">
         {Math.round(scale * 100)}%

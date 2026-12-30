@@ -18,11 +18,13 @@ import {
   VERDICT_TONE,
 } from "./compare-score";
 import { CompareVerdictBadge } from "./compare-verdict-badge";
-import { IssueCard } from "./issue-card";
+import { IssueCard, IssueDetail } from "./issue-card";
 import {
   countIssues,
   type IssueCounts,
+  issueKey,
   listMatchedRegions,
+  matchKey,
   resolveRegionName,
   type IssueFilter,
   matchesIssueFilter,
@@ -41,6 +43,14 @@ interface CompareInspectorProps {
   currentFileKey: string | null;
   projectId: string | null;
   selectedFrame: { id: string; name: string } | null;
+  /** キャンバスの枠と共有する選択。渡さなければパネル内だけで持つ。 */
+  activeKey?: string | null;
+  onSelect?: (key: string) => void;
+}
+
+interface SelectionProps {
+  activeKey: string | null;
+  onSelect: (key: string) => void;
 }
 
 const FILTERS: { id: IssueFilter; labelKey: string }[] = [
@@ -72,7 +82,7 @@ function DistributionBar({ counts }: { counts: IssueCounts }) {
   ];
   return (
     <div
-      className="flex h-1 w-full gap-0.5 overflow-hidden rounded-full"
+      className="flex h-[5px] w-full gap-1 overflow-hidden rounded-full"
       style={{ background: total === 0 ? "var(--border)" : "transparent" }}
       data-testid="inspector-bar"
       aria-hidden="true"
@@ -121,14 +131,14 @@ function ScoreBlock({ compareResult }: { compareResult: DesktopCompareResult | n
   const color = score === null ? "var(--muted-fg)" : TONE_COLOR[VERDICT_TONE[verdict]];
 
   return (
-    <div className="space-y-2.5 px-4 py-4" style={{ borderBottom: "1px solid var(--border)" }}>
+    <div className="space-y-2.5 px-4 py-3.5" style={{ borderBottom: "1px solid var(--border)" }}>
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span
           role="img"
           aria-label={
             score === null ? t("common.notMeasured") : t("inspector.scoreAria", { value: score })
           }
-          className="mono font-bold text-4xl leading-none"
+          className="mono font-extrabold text-[30px] leading-none"
           style={{ color }}
           data-testid="inspector-score-value"
         >
@@ -139,7 +149,11 @@ function ScoreBlock({ compareResult }: { compareResult: DesktopCompareResult | n
         </span>
         <span className="ml-auto">
           {compareResult ? (
-            <CompareVerdictBadge verdict={verdict} testId="compare-score-verdict-badge" />
+            <CompareVerdictBadge
+              verdict={verdict}
+              testId="compare-score-verdict-badge"
+              className="px-1.5 py-0.5 text-[10px]"
+            />
           ) : (
             <span className="text-xs" style={{ color: "var(--muted-fg)" }}>
               {t("common.notMeasured")}
@@ -148,7 +162,7 @@ function ScoreBlock({ compareResult }: { compareResult: DesktopCompareResult | n
         </span>
       </div>
       <DistributionBar counts={counts} />
-      <p className="flex flex-wrap gap-x-3 text-xs" style={{ color: "var(--muted-fg)" }}>
+      <p className="flex flex-wrap gap-x-3 text-[11.5px]" style={{ color: "var(--muted-fg)" }}>
         <CountText
           id="diff"
           count={counts.diff}
@@ -182,7 +196,7 @@ function FilterControl({
   const { t } = useTranslation();
   return (
     <div
-      className="grid grid-cols-3 gap-1.5"
+      className="grid grid-cols-3 gap-1"
       role="group"
       aria-label={t("inspector.filterLabel")}
       data-testid="inspector-filter"
@@ -214,7 +228,9 @@ function IssueCardList({
   issues,
   compareResult,
   filter,
-}: {
+  activeKey,
+  onSelect,
+}: SelectionProps & {
   issues: DiffIssue[];
   compareResult: DesktopCompareResult | null;
   filter: IssueFilter;
@@ -244,7 +260,12 @@ function IssueCardList({
   }
   const matched = filter === "all" ? listMatchedRegions(compareResult.diffReport) : [];
   const matchCards = matched.map((region) => (
-    <MatchCard key={region.regionId} name={resolveRegionName(region, compareResult.diffRegions)} />
+    <MatchCard
+      key={region.regionId}
+      name={resolveRegionName(region, compareResult.diffRegions)}
+      active={activeKey === matchKey(region.regionId)}
+      onSelect={() => onSelect(matchKey(region.regionId))}
+    />
   ));
   if (issues.length === 0) {
     return (
@@ -275,16 +296,20 @@ function IssueCardList({
       </div>
     );
   }
+  const selected = visible.find((entry) => activeKey === issueKey(entry.index));
   return (
-    <div className="space-y-2" data-testid="issue-card-list">
+    <div className="space-y-[7px]" data-testid="issue-card-list">
       {visible.map(({ issue, index }) => (
         <IssueCard
           key={`${index}-${issue.regionId}-${issue.kind}`}
           issue={issue}
           name={resolveIssueName(issue, compareResult.diffRegions)}
+          active={activeKey === issueKey(index)}
+          onSelect={() => onSelect(issueKey(index))}
         />
       ))}
       {matchCards}
+      {selected && <IssueDetail issue={selected.issue} />}
     </div>
   );
 }
@@ -294,15 +319,25 @@ function IssueCardList({
 function FilteredIssues({
   issues,
   compareResult,
-}: {
+  activeKey,
+  onSelect,
+}: SelectionProps & {
   issues: DiffIssue[];
   compareResult: DesktopCompareResult | null;
 }) {
   const [filter, setFilter] = useState<IssueFilter>("all");
   return (
-    <div className="space-y-3 px-4 py-3">
-      <FilterControl filter={filter} onChange={setFilter} />
-      <IssueCardList issues={issues} compareResult={compareResult} filter={filter} />
+    <div className="space-y-2.5 p-2.5">
+      <div className="-mx-2.5 px-3 pb-2.5" style={{ borderBottom: "1px solid var(--border)" }}>
+        <FilterControl filter={filter} onChange={setFilter} />
+      </div>
+      <IssueCardList
+        issues={issues}
+        compareResult={compareResult}
+        filter={filter}
+        activeKey={activeKey}
+        onSelect={onSelect}
+      />
     </div>
   );
 }
@@ -385,8 +420,11 @@ export function CompareInspector({
   currentFileKey,
   projectId,
   selectedFrame,
+  activeKey,
+  onSelect,
 }: CompareInspectorProps) {
   const { t } = useTranslation();
+  const [localKey, setLocalKey] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ResultToolTab>("report");
   const issues = compareResult?.diffReport?.issues ?? [];
   const inspectionCandidates = useMemo(
@@ -418,6 +456,8 @@ export function CompareInspector({
           key={compareResult?.comparisonId ?? "no-result"}
           issues={issues}
           compareResult={compareResult}
+          activeKey={activeKey ?? localKey ?? issueKey(0)}
+          onSelect={onSelect ?? setLocalKey}
         />
         <div className="space-y-4 px-4 py-4" style={{ borderTop: "1px solid var(--border)" }}>
           <ResultToolTabs

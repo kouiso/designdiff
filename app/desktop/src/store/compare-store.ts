@@ -29,6 +29,7 @@ import { useSettingStore } from "@/store/setting-store";
 import { useTabStore } from "@/store/tab-store";
 
 export type ViewMode =
+  | "side_by_side"
   | "design_only"
   | "implementation"
   | "transparent_overlay"
@@ -210,7 +211,7 @@ export const useCompareStore = create<CompareState>((set, get) => ({
   selectedFixTargetId: null,
   fixError: null,
   ignoreRegionEntries: [],
-  viewMode: "transparent_overlay",
+  viewMode: "side_by_side",
   overlayOpacity: 0.5,
   cropRegion: null,
   isComparing: false,
@@ -565,7 +566,7 @@ export const useCompareStore = create<CompareState>((set, get) => ({
       selectedFixTargetId: null,
       fixError: null,
       ignoreRegionEntries: [],
-      viewMode: "transparent_overlay",
+      viewMode: "side_by_side",
       overlayOpacity: 0.5,
       cropRegion: null,
       isComparing: false,
