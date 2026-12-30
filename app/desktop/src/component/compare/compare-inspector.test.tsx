@@ -44,7 +44,7 @@ describe("CompareInspector selection", () => {
     expect(cards[0]).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("issue-card-meta")).toHaveTextContent("deltaE: 6.8 / 2");
 
-    fireEvent.click(cards[1] as HTMLElement);
+    fireEvent.click(cards[1]);
 
     expect(cards[1]).toHaveAttribute("aria-pressed", "true");
     expect(cards[0]).toHaveAttribute("aria-pressed", "false");
@@ -57,7 +57,7 @@ describe("CompareInspector selection", () => {
     const cards = screen.getAllByTestId("issue-card");
     expect(cards[2]).toHaveAttribute("aria-pressed", "true");
 
-    fireEvent.click(cards[0] as HTMLElement);
+    fireEvent.click(cards[0]);
 
     expect(onSelect).toHaveBeenCalledWith("issue-0");
   });

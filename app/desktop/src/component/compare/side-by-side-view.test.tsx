@@ -43,9 +43,78 @@ describe("SideBySideView", () => {
     const onSelect = vi.fn();
     render(<SideBySideView activeKey="issue-0" onSelect={onSelect} />);
 
-    fireEvent.click(screen.getAllByTestId("region-box")[1] as HTMLElement);
+    fireEvent.click(screen.getAllByTestId("region-box")[1]);
 
     expect(onSelect).toHaveBeenCalledWith("issue-1");
+  });
+
+  it("枠に焦点があるときの Space はボタンに渡し、外の Space はパンに使う", () => {
+    render(<SideBySideView activeKey="issue-0" onSelect={vi.fn()} />);
+    const [box] = screen.getAllByTestId("region-box");
+
+    // fireEvent は preventDefault されると false を返す。
+    expect(box && fireEvent.keyDown(box, { code: "Space" })).toBe(true);
+    expect(fireEvent.keyDown(document.body, { code: "Space" })).toBe(false);
+    fireEvent.keyUp(document.body, { code: "Space" });
+  });
+
+  describe("重なる枠", () => {
+    // 色の課題 (issue-0) と同じ場所に位置の課題を、全面に位置ずれの課題を足す。
+    const overlapping = () => {
+      const result = buildInspectorFixture();
+      const report = result.diffReport;
+      const [color] = report?.issues ?? [];
+      if (!report || !color) throw new Error("fixture has no issues");
+      report.issues = [
+        color,
+        { ...color, kind: "position" },
+        { ...color, kind: "position", bbox: { x: 0, y: 0, w: 320, h: 660 } },
+      ];
+      return result;
+    };
+
+    beforeEach(() => {
+      useCompareStore.setState({ compareResult: overlapping() });
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 320, 660),
+      );
+    });
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([
+      [null, "issue-0"],
+      ["issue-0", "issue-1"],
+      ["issue-1", "issue-2"],
+      ["issue-2", "issue-0"],
+    ])("重なった点を %s が選ばれた状態で押すと %s へ進む", (activeKey, expected) => {
+      const onSelect = vi.fn();
+      render(<SideBySideView activeKey={activeKey} onSelect={onSelect} />);
+      const boxes = screen.getAllByTestId("region-box");
+      const front = boxes[2];
+
+      if (front) fireEvent.click(front, { detail: 1, clientX: 100, clientY: 580 });
+
+      expect(onSelect).toHaveBeenCalledWith(expected);
+    });
+
+    it("大きい枠ほど後ろに置く", () => {
+      render(<SideBySideView activeKey={null} onSelect={vi.fn()} />);
+
+      const order = screen.getAllByTestId("region-box").map((box) => Number(box.style.zIndex));
+
+      expect(order[2]).toBeLessThan(Math.min(order[0] ?? 0, order[1] ?? 0));
+    });
+
+    it("キーボードで押した枠は、座標に関係なくその課題を選ぶ", () => {
+      const onSelect = vi.fn();
+      render(<SideBySideView activeKey="issue-0" onSelect={onSelect} />);
+      const wide = screen.getAllByTestId("region-box")[2];
+
+      if (wide) fireEvent.click(wide, { detail: 0 });
+
+      expect(onSelect).toHaveBeenCalledWith("issue-2");
+    });
   });
 
   it("比較前は画像だけを並べ、枠は出さない", () => {

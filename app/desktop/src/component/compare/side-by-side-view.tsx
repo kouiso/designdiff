@@ -63,16 +63,41 @@ function listRegionBoxes(result: DesktopCompareResult): RegionBox[] {
 
 const percent = (value: number, total: number): string => `${(value / total) * 100}%`;
 
+const area = (box: RegionBox): number => box.bbox.w * box.bbox.h;
+
+const contains = ({ bbox }: RegionBox, x: number, y: number): boolean =>
+  x >= bbox.x && x <= bbox.x + bbox.w && y >= bbox.y && y <= bbox.y + bbox.h;
+
+/**
+ * 押した点に重なる枠を小さい順に巡る。全面の位置ずれや、同じ領域の色と位置の課題は
+ * 枠が覆い合うので、前面の1つだけを返すと残りを画像の上から選べない。
+ */
+function pickBox(
+  boxes: RegionBox[],
+  clicked: RegionBox,
+  point: { x: number; y: number },
+  activeKey: string | null,
+): string {
+  const hits = boxes
+    .filter((box) => contains(box, point.x, point.y))
+    .sort((a, b) => area(a) - area(b));
+  const current = hits.findIndex((box) => box.key === activeKey);
+  const next = current === -1 ? hits[0] : hits[(current + 1) % hits.length];
+  return next?.key ?? clicked.key;
+}
+
 function BoxButton({
   box,
   canvas,
   active,
-  onSelect,
+  stackOrder,
+  onPick,
 }: {
   box: RegionBox;
   canvas: { width: number; height: number };
   active: boolean;
-  onSelect: (key: string) => void;
+  stackOrder: number;
+  onPick: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
   const tone = TONE_STYLE[box.tone];
   return (
@@ -82,7 +107,7 @@ function BoxButton({
       data-tone={box.tone}
       aria-label={box.name}
       aria-pressed={active}
-      onClick={() => onSelect(box.key)}
+      onClick={onPick}
       className="absolute p-0"
       style={{
         left: percent(box.bbox.x, canvas.width),
@@ -93,6 +118,7 @@ function BoxButton({
         borderRadius: 7,
         background: tone.soft,
         boxShadow: active ? `0 0 0 4px ${tone.soft}` : "none",
+        zIndex: stackOrder,
       }}
     >
       {active && (
@@ -226,6 +252,26 @@ export function SideBySideView({
   const boxes = compareResult ? listRegionBoxes(compareResult) : [];
   // 一致した領域は画面全体を埋めることがあるので、選んだものだけ枠を出す。
   const shownBoxes = boxes.filter((box) => box.tone !== "match" || box.key === activeKey);
+  // 小さい枠ほど前面に置き、大きい枠に隠れないようにする。
+  const byAreaDesc = [...shownBoxes].sort((a, b) => area(b) - area(a));
+
+  const handlePick = (
+    clicked: RegionBox,
+    canvas: { width: number; height: number },
+    event: React.MouseEvent<HTMLButtonElement>,
+  ) => {
+    const bounds = event.currentTarget.parentElement?.getBoundingClientRect();
+    // キーボードで押した場合は座標が無いので、焦点のある枠そのものを選ぶ。
+    if (event.detail === 0 || !bounds || bounds.width === 0 || bounds.height === 0) {
+      onSelect(clicked.key);
+      return;
+    }
+    const point = {
+      x: ((event.clientX - bounds.left) / bounds.width) * canvas.width,
+      y: ((event.clientY - bounds.top) / bounds.height) * canvas.height,
+    };
+    onSelect(pickBox(shownBoxes, clicked, point, activeKey));
+  };
 
   return (
     <div
@@ -264,7 +310,8 @@ export function SideBySideView({
                     box={box}
                     canvas={placed.canvas}
                     active={box.key === activeKey}
-                    onSelect={onSelect}
+                    stackOrder={byAreaDesc.indexOf(box) + 1}
+                    onPick={(event) => handlePick(box, placed.canvas, event)}
                   />
                 ))}
             </Side>

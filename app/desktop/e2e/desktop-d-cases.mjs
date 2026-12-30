@@ -972,6 +972,8 @@ await page2
 await shotPill2.waitFor({ state: "attached", timeout: 15_000 });
 // 比較ページには複数の canvas が並び得るため「最初の canvas」ではなく
 // fixture 固有寸法の canvas が現れるまで待ち、全 canvas を列挙して照合する。
+// 読み込み直後の並べる表示は canvas を持たないので、canvas で描く表示へ切り替える。
+await page2.getByRole("button", { name: "透過オーバーレイ", exact: true }).click();
 await page2.waitForFunction(
   () => [...document.querySelectorAll("canvas")].some((c) => c.width === 50 && c.height === 50),
   { timeout: 15_000, polling: 200 },
@@ -1013,6 +1015,7 @@ await designPill2.waitFor({ state: "attached", timeout: 15_000 });
 // canvas は画像 load 後に描かれる。先に載っている screenshot (50x50) や
 // 別用途の canvas と混同しないよう、fixture 寸法の canvas を列挙して待つ。
 // (非アクティブ window では RAF poll が回らないことがあるため ms polling)
+await page2.getByRole("button", { name: "透過オーバーレイ", exact: true }).click();
 await page2.waitForFunction(
   () => [...document.querySelectorAll("canvas")].some((c) => c.width === 200 && c.height === 120),
   { timeout: 15_000, polling: 200 },
@@ -1258,6 +1261,8 @@ await nav(page2, "比較").click();
 // 直前に載せた screenshot 側にも出る。fixture 固有寸法 (200x120) の
 // canvas が現れるまで待ち、全 canvas 列挙＋その canvas の中央画素照合＋
 // design label sibling 限定の pill で観測する。
+// 画像が残っていれば canvas に描かれる表示へ切り替えてから待つ。
+await page2.getByRole("button", { name: "透過オーバーレイ", exact: true }).click();
 await page2
   .waitForFunction(
     () => [...document.querySelectorAll("canvas")].some((c) => c.width === 200 && c.height === 120),

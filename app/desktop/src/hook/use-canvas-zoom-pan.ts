@@ -180,7 +180,12 @@ export function useCanvasZoomPan({
     const onKeyDown = (e: KeyboardEvent) => {
       // WHY: 上に開いた窓の中のキー操作（Space でのスイッチの切り替えなど）を奪わない。
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      if (e.code === "Space" && !e.repeat) {
+      // WHY: キャンバス内のボタン（課題の枠・リセット）は Space で押せる必要がある。
+      const onCanvasButton =
+        e.target instanceof Element &&
+        !!containerRef.current?.contains(e.target) &&
+        !!e.target.closest("button");
+      if (e.code === "Space" && !e.repeat && !onCanvasButton) {
         e.preventDefault();
         panRef.current.isSpacePressed = true;
         if (containerRef.current) {

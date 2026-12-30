@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useCompareStore } from "@/store/compare-store";
+import { buildInspectorFixture } from "@/test-fixture/compare-inspector-fixture";
 
 import { CompareCanvas } from "./compare-canvas";
 
@@ -38,7 +39,8 @@ describe("CompareCanvas", () => {
   it.each([
     ["design_only", ["DESIGN"]],
     ["split_screen", ["DESIGN", "BUILD"]],
-    ["pixel_diff", ["DIFF"]],
+    // 差分画像が無い間は実装の絵を代わりに描くので、札も実装にする。
+    ["pixel_diff", ["BUILD"]],
     ["transparent_overlay", []],
   ] as const)("%s は画像の札 %j を出す", (viewMode, labels) => {
     useCompareStore.setState({ designImage: "d", screenshotImage: "s", viewMode });
@@ -46,6 +48,21 @@ describe("CompareCanvas", () => {
 
     expect(screen.queryAllByTestId("canvas-tag").map((tag) => tag.textContent)).toEqual(labels);
     expect(screen.queryByTestId("split-handle") !== null).toBe(viewMode === "split_screen");
+  });
+
+  it("差分画像があるピクセル差分は DIFF の札を出す", () => {
+    useCompareStore.setState({
+      designImage: "d",
+      screenshotImage: "s",
+      viewMode: "pixel_diff",
+      compareResult: buildInspectorFixture(),
+    });
+    useCompareStore.setState((state) => ({
+      compareResult: state.compareResult && { ...state.compareResult, diffImageBase64: "abc" },
+    }));
+    render(<CompareCanvas />);
+
+    expect(screen.getByTestId("canvas-tag")).toHaveTextContent("DIFF");
   });
 
   it("canvas 要素がレンダリングされる", () => {

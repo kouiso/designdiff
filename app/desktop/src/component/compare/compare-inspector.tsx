@@ -46,6 +46,8 @@ interface CompareInspectorProps {
   /** キャンバスの枠と共有する選択。渡さなければパネル内だけで持つ。 */
   activeKey?: string | null;
   onSelect?: (key: string) => void;
+  /** キャンバスの枠で選ぶたびに新しい値になる。絞り込みで隠れた課題を見せ直すために使う。 */
+  canvasPick?: { key: string } | null;
 }
 
 interface SelectionProps {
@@ -321,11 +323,23 @@ function FilteredIssues({
   compareResult,
   activeKey,
   onSelect,
+  canvasPick,
 }: SelectionProps & {
   issues: DiffIssue[];
   compareResult: DesktopCompareResult | null;
+  canvasPick: { key: string } | null;
 }) {
   const [filter, setFilter] = useState<IssueFilter>("all");
+  const [handledPick, setHandledPick] = useState(canvasPick);
+  if (handledPick !== canvasPick) {
+    setHandledPick(canvasPick);
+    const shown =
+      filter === "all" ||
+      issues.some(
+        (issue, index) => issueKey(index) === canvasPick?.key && matchesIssueFilter(issue, filter),
+      );
+    if (canvasPick && !shown) setFilter("all");
+  }
   return (
     <div className="space-y-2.5 p-2.5">
       <div className="-mx-2.5 px-3 pb-2.5" style={{ borderBottom: "1px solid var(--border)" }}>
@@ -422,6 +436,7 @@ export function CompareInspector({
   selectedFrame,
   activeKey,
   onSelect,
+  canvasPick = null,
 }: CompareInspectorProps) {
   const { t } = useTranslation();
   const [localKey, setLocalKey] = useState<string | null>(null);
@@ -458,6 +473,7 @@ export function CompareInspector({
           compareResult={compareResult}
           activeKey={activeKey ?? localKey ?? issueKey(0)}
           onSelect={onSelect ?? setLocalKey}
+          canvasPick={canvasPick}
         />
         <div className="space-y-4 px-4 py-4" style={{ borderTop: "1px solid var(--border)" }}>
           <ResultToolTabs

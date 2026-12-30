@@ -155,11 +155,24 @@ async function drawByViewMode(params: DrawParams) {
 }
 
 // 表示している面がどちらの画像かを、画像の上の札で示す。位置の指定が無い表示モードには出さない。
-function CanvasTags({ viewMode, splitPosition }: { viewMode: ViewMode; splitPosition: number }) {
+function CanvasTags({
+  viewMode,
+  splitPosition,
+  hasDesign,
+  hasScreenshot,
+  hasDiff,
+}: {
+  viewMode: ViewMode;
+  splitPosition: number;
+  hasDesign: boolean;
+  hasScreenshot: boolean;
+  hasDiff: boolean;
+}) {
   const { t } = useTranslation();
-  const design = { label: t("sideView.design"), background: "var(--cobalt)" };
-  const build = { label: t("sideView.build"), background: "#444b5a" };
-  const diff = { label: t("sideView.diff"), background: "var(--diff)" };
+  // 札は実際に描いた画像に合わせる。差分画像が無い間の差分表示は、実装の絵を代わりに描く。
+  const design = hasDesign ? { label: t("sideView.design"), background: "var(--cobalt)" } : null;
+  const build = hasScreenshot ? { label: t("sideView.build"), background: "#444b5a" } : null;
+  const diff = hasDiff ? { label: t("sideView.diff"), background: "var(--diff)" } : build;
   const leftTags: Partial<Record<ViewMode, typeof design>> = {
     design_only: design,
     implementation: build,
@@ -173,7 +186,7 @@ function CanvasTags({ viewMode, splitPosition }: { viewMode: ViewMode; splitPosi
       {left && <CanvasTag {...left} side="left" />}
       {viewMode === "split_screen" && (
         <>
-          <CanvasTag {...build} side="right" />
+          {build && <CanvasTag {...build} side="right" />}
           <span
             aria-hidden="true"
             data-testid="split-handle"
@@ -354,7 +367,13 @@ export function CompareCanvas() {
             aria-label={t("compare.canvasLabel")}
           />
           {(designImage || screenshotImage) && (
-            <CanvasTags viewMode={viewMode} splitPosition={splitPosition} />
+            <CanvasTags
+              viewMode={viewMode}
+              splitPosition={splitPosition}
+              hasDesign={!!designImage}
+              hasScreenshot={!!screenshotImage}
+              hasDiff={!!diffImageBase64}
+            />
           )}
         </div>
       </div>

@@ -366,9 +366,36 @@ describe("ComparePage", () => {
     });
     render(<ComparePage />);
 
-    fireEvent.click(screen.getAllByTestId("region-box")[1] as HTMLElement);
+    fireEvent.click(screen.getAllByTestId("region-box")[1]);
 
     expect(screen.getAllByTestId("issue-card")[1]).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("絞り込みで隠れた課題を画像の枠で選ぶと、すべての表示に戻してカードを出す", () => {
+    useCompareStore.setState({
+      designImage: "data:image/png;base64,abc",
+      screenshotImage: "data:image/png;base64,def",
+      compareResult: buildInspectorFixture(),
+      viewMode: "side_by_side",
+    });
+    render(<ComparePage />);
+    const filter = within(screen.getByTestId("inspector-filter"));
+    const reviewBox = screen.getAllByTestId("region-box")[1];
+    if (!reviewBox) throw new Error("review box is missing");
+
+    // 同じ枠をもう一度押しても、隠れていれば戻す。
+    for (let round = 0; round < 2; round += 1) {
+      fireEvent.click(filter.getByRole("button", { name: "差分" }));
+      expect(screen.getAllByTestId("issue-card")).toHaveLength(1);
+
+      fireEvent.click(reviewBox);
+
+      expect(filter.getByRole("button", { name: "すべて" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(screen.getAllByTestId("issue-card")[1]).toHaveAttribute("aria-pressed", "true");
+    }
   });
 
   it("範囲指定の欄は畳んであり、ボタンで開く", () => {

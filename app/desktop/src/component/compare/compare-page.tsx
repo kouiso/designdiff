@@ -325,6 +325,7 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
   const [isCropOpen, setIsCropOpen] = useState(false);
   // 前の比較で選んだ枠を、次の結果へ持ち越さない。
   const [picked, setPicked] = useState<{ comparisonId: string; key: string } | null>(null);
+  const [canvasPick, setCanvasPick] = useState<{ key: string } | null>(null);
   const frameImage = useProjectStore((s) => s.frameImage);
   const selectedFrame = useProjectStore((s) => s.selectedFrame);
   const currentFileKey = useProjectStore((s) => s.currentFileKey);
@@ -392,6 +393,10 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
   const activeKey = picked?.comparisonId === comparisonId ? picked.key : issueKey(0);
   const selectRegion = (key: string) => {
     if (comparisonId) setPicked({ comparisonId, key });
+  };
+  const selectFromCanvas = (key: string) => {
+    selectRegion(key);
+    setCanvasPick({ key });
   };
 
   const hasDesign = !!designImage;
@@ -490,7 +495,7 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
               {!hasDesign && !hasScreenshot ? (
                 <EmptyCanvasState />
               ) : viewMode === "side_by_side" ? (
-                <SideBySideView activeKey={activeKey} onSelect={selectRegion} />
+                <SideBySideView activeKey={activeKey} onSelect={selectFromCanvas} />
               ) : (
                 <CompareCanvas />
               )}
@@ -516,6 +521,7 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
           selectedFrame={selectedFrame}
           activeKey={activeKey}
           onSelect={selectRegion}
+          canvasPick={canvasPick}
         />
       </div>
       <IssueReportDialog
