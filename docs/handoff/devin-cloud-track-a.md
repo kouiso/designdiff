@@ -42,7 +42,7 @@ fixture `verification/fixture/pair-06-shape-edge/` で確認できる
 3. 競合ファイルを解決する（原則は両方の変更を残す。P3 配線と loopGuard v2 export は独立）
 4. `pnpm typecheck` を実行する
 5. `pnpm test` を実行する
-6. `pnpm lint` と `pnpm lint:eslint` を実行する
+6. `pnpm lint` と `pnpm lint:oxlint` を実行する
 7. 通ったら push して PR を作る
 8. CI が緑になったらマージする
 

@@ -91,7 +91,7 @@ You DO NOT refactor or rewrite code — you report findings only.
 npm run typecheck --if-present       # Canonical TypeScript check when the project defines one
 tsc --noEmit -p <relevant-config>    # Fallback type check for the tsconfig that owns the changed files
 pnpm lint:oxlint                    # Linting (oxlint)
-prettier --check .                  # Format check
+pnpm check                          # Format check (Biome)
 npm audit                           # Dependency vulnerabilities (or the equivalent yarn/pnpm/bun audit command)
 vitest run                          # Tests (Vitest)
 jest --ci                           # Tests (Jest)

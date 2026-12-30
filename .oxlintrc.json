@@ -93,7 +93,15 @@
         "allowTaggedTemplates": false
       }
     ],
-    "no-unused-vars": "error",
+    "no-unused-vars": [
+      "error",
+      {
+        "varsIgnorePattern": "^$",
+        "argsIgnorePattern": "^$",
+        "caughtErrorsIgnorePattern": "^$",
+        "destructuredArrayIgnorePattern": "^$"
+      }
+    ],
     "for-direction": "error",
     "no-async-promise-executor": "error",
     "no-case-declarations": "error",
