@@ -150,7 +150,11 @@
     "no-irregular-whitespace": [
       "error",
       {
-        "skipStrings": true
+        "skipStrings": true,
+        "skipComments": false,
+        "skipRegExps": false,
+        "skipTemplates": false,
+        "skipJSXText": false
       }
     ],
     "eslint-js/no-octal": "error",
@@ -193,7 +197,8 @@
           {
             "argsIgnorePattern": "^_",
             "varsIgnorePattern": "^_",
-            "caughtErrorsIgnorePattern": "^_"
+            "caughtErrorsIgnorePattern": "^_",
+            "reportVarsOnlyUsedAsTypes": true
           }
         ],
         "import-js/order": [
