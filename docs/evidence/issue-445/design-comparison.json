@@ -6,7 +6,7 @@
   "areas": {
     "empty": "プロジェクトのタブの帯より下。撮り直した絵は前回と同じバイト列なので、値はそのまま",
     "setting": "窓の上 310px（見出しとデザインにある3項目）。撮り直した絵は前回と同じバイト列なので、値はそのまま",
-    "compare": "窓の帯より下の全面。デザインと同じ中身（parity の絵）。side / slider / diff / design はデザインの表示切替の4つ"
+    "compare": "窓の帯より下の全面。デザインと同じ中身。製品の絵は e2e/design-parity.spec.ts で撮り直せる（絵はリポジトリに入れない）。side / slider / diff / design はデザインの表示切替の4つ"
   },
   "results": {
     "empty-dark": {
