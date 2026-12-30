@@ -487,14 +487,24 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
 
             <div className="relative flex flex-1 flex-col">
               {actionBar}
-              <div className="fd-dot-grid min-h-[120px] flex-1">
-                {!hasDesign && !hasScreenshot ? (
-                  <EmptyCanvasState />
-                ) : viewMode === "side_by_side" ? (
-                  <SideBySideView activeKey={activeKey} onSelect={selectFromCanvas} />
-                ) : (
-                  <CompareCanvas />
+              {/* 画像の寸法が面の高さに響くと、範囲指定の欄が画面の外へ押し出される。
+                  中身は絶対配置にして、面の高さを窓の残りと下限だけで決める。 */}
+              <div
+                className={cn(
+                  "fd-dot-grid relative min-h-[120px] flex-1",
+                  // 操作が面の上に浮く幅では、列の下にも画像が見える高さを残す。
+                  isToolbarFloating && "xl:min-h-[240px]",
                 )}
+              >
+                <div className="absolute inset-0">
+                  {!hasDesign && !hasScreenshot ? (
+                    <EmptyCanvasState />
+                  ) : viewMode === "side_by_side" ? (
+                    <SideBySideView activeKey={activeKey} onSelect={selectFromCanvas} />
+                  ) : (
+                    <CompareCanvas />
+                  )}
+                </div>
               </div>
             </div>
 

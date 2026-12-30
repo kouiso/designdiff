@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import {
   installFakeElectronApi,
@@ -169,6 +169,88 @@ for (const size of [
         });
         expect(onTop, `${mode} の「${name}」が覆われている`).toBe(true);
       }
+    }
+  });
+}
+
+const CANVAS_MODES = ["透過オーバーレイ", "分割画面", "ピクセル差分", "デザインのみ", "並べる表示"];
+
+const stageOf = (page: Page, mode: string) =>
+  page.getByTestId(mode === "並べる表示" ? "side-by-side-view" : "compare-canvas-container");
+
+const rectOf = async (target: Locator) => {
+  const box = await target.boundingBox();
+  if (!box) throw new Error("element is not visible");
+  return { ...box, bottom: box.y + box.height };
+};
+
+// 窓より大きい画像。比較の面が画像の高さに引き伸ばされないかを見る。
+async function openWithLargeImages(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    window.electronAPI.readLocalImage = async (path: string) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1600;
+      canvas.height = 3300;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("canvas 2d context is unavailable");
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, 1600, 3300);
+      context.fillStyle = path.includes("/screen-") ? "#dc2626" : "#2563eb";
+      context.fillRect(100, 200, 600, 200);
+      return canvas.toDataURL("image/png").replace("data:image/png;base64,", "");
+    };
+  });
+  await openFixtureProject(page);
+  await runFixtureComparison(page);
+}
+
+for (const size of [
+  { width: 800, height: 600 },
+  { width: 1024, height: 768 },
+  { width: 1280, height: 800 },
+  { width: 1440, height: 900 },
+]) {
+  test(`${size.width}x${size.height} で大きい画像を比べても、比較の面は窓に収まる`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await openWithLargeImages(page);
+
+    for (const mode of CANVAS_MODES) {
+      await page.getByRole("button", { name: mode, exact: true }).click();
+      const stage = await rectOf(stageOf(page, mode));
+      expect(stage.height, `${mode} の面の高さ`).toBeLessThanOrEqual(size.height);
+      // 右下の倍率の表示が窓の中に残る。
+      expect(stage.bottom, `${mode} の面の下端`).toBeLessThanOrEqual(size.height);
+    }
+  });
+}
+
+for (const size of [
+  { width: 800, height: 600 },
+  { width: 1280, height: 600 },
+]) {
+  test(`${size.width}x${size.height} で範囲指定の欄を開いても、比較の面はつぶれない`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await openWithLargeImages(page);
+    await page.getByRole("button", { name: "範囲指定の欄を開閉" }).click();
+    const crop = page.getByRole("img", { name: "範囲選択キャンバス" });
+    await expect(crop).toBeVisible();
+
+    for (const mode of CANVAS_MODES) {
+      await page.getByRole("button", { name: mode, exact: true }).click();
+      const stage = await rectOf(stageOf(page, mode));
+      const actions = await rectOf(page.getByTestId("compare-actions"));
+      // 操作が面の上に浮く広い窓では、列の下にも画像が見える高さが要る。
+      const floating = size.width >= 1280;
+      expect(stage.height, `${mode} の面の高さ`).toBeGreaterThanOrEqual(floating ? 240 : 120);
+      expect(stage.height, `${mode} の面の高さ`).toBeLessThanOrEqual(size.height);
+      if (floating) expect(actions.bottom).toBeLessThanOrEqual(stage.bottom);
+      else expect(actions.bottom).toBeLessThanOrEqual(stage.y);
+      // 範囲指定の欄は面の下に続き、重ならない。
+      expect((await rectOf(crop)).y).toBeGreaterThanOrEqual(stage.bottom);
     }
   });
 }
