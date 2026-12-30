@@ -8,7 +8,7 @@
     },
     {
       "name": "import-js",
-      "specifier": "eslint-plugin-import"
+      "specifier": "./lint-rules/import-order.mjs"
     },
     "./lint-rules/repo.mjs"
   ],
@@ -131,7 +131,7 @@
     "no-nonoctal-decimal-escape": "error",
     "no-prototype-builtins": "error",
     "no-regex-spaces": "error",
-    "no-self-assign": "error",
+    "eslint-js/no-self-assign": "error",
     "no-shadow-restricted-names": "error",
     "no-sparse-arrays": "error",
     "no-unexpected-multiline": "error",
@@ -274,7 +274,7 @@
         "no-obj-calls": "error",
         "no-setter-return": "error",
         "no-this-before-super": "error",
-        "no-unreachable": "error",
+        "eslint-js/no-unreachable": "error",
         "no-unsafe-negation": "error",
         "no-with": "error",
         "no-undef": "error",
