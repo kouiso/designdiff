@@ -32,7 +32,8 @@ config:
   - changed-files:
       - any-glob-to-any-file:
           - "biome.json"
-          - "eslint.config.mjs"
+          - ".oxlintrc.json"
+          - "lint-rules/**"
           - "tsconfig.*.json"
           - "turbo.json"
           - "pnpm-workspace.yaml"

@@ -13,7 +13,7 @@
 
 1. `feat/track-a1-a2-p3-baseline` を `develop` にマージ
 2. `package/shared/src/type.ts` などの競合を解決
-3. `pnpm typecheck` / `pnpm test` / `pnpm lint` / `pnpm lint:eslint` を通す
+3. `pnpm typecheck` / `pnpm test` / `pnpm lint` / `pnpm lint:oxlint` を通す
 4. push して PR を作成
 5. CI 緑になったらマージ
 

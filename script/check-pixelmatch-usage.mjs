@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // pixelmatch 7 の既定は半透明画素を市松模様へ合成するが、製品の採点は白合成。
 // comparePixels を通らない経路が 1 つでも増えると、同じ画像でも面ごとに diffPixelCount
-// がずれる。ESLint は app/desktop/e2e などを丸ごと対象外にしているので、追跡中の全
+// がずれる。oxlint は app/desktop/e2e などを丸ごと対象外にしているので、追跡中の全
 // ファイルをここで見る。
 //
 // import / require の形ではなく「pixelmatch というモジュール指定の文字列」そのものを
@@ -28,8 +28,6 @@ const FORMS = {
 const COMPARE_FILE = "package/shared/src/pixel-compare.ts";
 // 製品から独立させる物差し。白合成は self-test の check5 / check6 で固定している。
 const ORACLE_FILE = "script/oracle-compare.mjs";
-// 同じ禁止を lint 時にも出すため、規則の設定としてモジュール名を持つ。
-const ESLINT_CONFIG = "eslint.config.mjs";
 // vi.mock した pixelmatch を取り出し、comparePixels へ渡る引数を検証するだけのテスト。
 const MOCK_INSPECTION_FILES = new Set([
   "app/desktop/src/service/image-compare.test.ts",
@@ -41,12 +39,12 @@ const MOCK_ESCAPE = /\b(?:vi|jest)\.(?:unmock|doUnmock|importActual|requireActua
 const isAllowed = (file, form) => {
   if (file === COMPARE_FILE) return true;
   if (file === ORACLE_FILE) return form === "path";
-  if (file === ESLINT_CONFIG || MOCK_INSPECTION_FILES.has(file)) return form === "specifier";
+  if (MOCK_INSPECTION_FILES.has(file)) return form === "specifier";
   return false;
 };
 
-// 現在は存在しない拡張子も含める。ESLint 側は .ts/.tsx/.mjs/.cjs/.js しか構文解析の
-// 設定がないため、新しい拡張子で足された採点経路はここでしか止まらない。
+// 現在は存在しない拡張子も含める。oxlint 側の禁止は .ts/.tsx/.mjs/.cjs/.js にしか
+// 当てていないため、新しい拡張子で足された採点経路はここでしか止まらない。
 const SOURCE_GLOBS = ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"];
 const files = execFileSync("git", ["ls-files", "-z", "--", ...SOURCE_GLOBS], { encoding: "utf8" })
   .split("\0")

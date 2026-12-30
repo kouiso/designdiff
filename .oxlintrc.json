@@ -1,0 +1,528 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript"],
+  "jsPlugins": [
+    {
+      "name": "eslint-js",
+      "specifier": "oxlint-plugin-eslint"
+    },
+    {
+      "name": "import-js",
+      "specifier": "./lint-rules/import-order.mjs"
+    },
+    "./lint-rules/repo.mjs"
+  ],
+  "categories": {
+    "correctness": "off"
+  },
+  "options": {
+    "typeAware": true,
+    "reportUnusedDisableDirectives": "error"
+  },
+  "env": {
+    "builtin": true
+  },
+  "ignorePatterns": [
+    "**/node_modules/",
+    "**/dist/",
+    "**/coverage/",
+    "**/target/",
+    "**/.turbo/",
+    "**/*.d.ts",
+    "app/desktop/src/__mock__/",
+    "app/desktop/e2e/",
+    "**/*.config.ts",
+    "**/*.config.mjs",
+    "app/chrome-extension/build.mjs",
+    "app/figma-plugin/build.mjs"
+  ],
+  "rules": {
+    "typescript/adjacent-overload-signatures": "error",
+    "typescript/array-type": "error",
+    "typescript/ban-ts-comment": [
+      "error",
+      {
+        "minimumDescriptionLength": 10
+      }
+    ],
+    "typescript/ban-tslint-comment": "error",
+    "typescript/class-literal-property-style": "error",
+    "typescript/consistent-generic-constructors": "error",
+    "typescript/consistent-indexed-object-style": "error",
+    "typescript/consistent-type-definitions": "error",
+    "typescript/no-confusing-non-null-assertion": "error",
+    "typescript/no-duplicate-enum-values": "error",
+    "typescript/no-dynamic-delete": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-extra-non-null-assertion": "error",
+    "typescript/no-extraneous-class": "error",
+    "typescript/no-inferrable-types": "error",
+    "typescript/no-invalid-void-type": "error",
+    "typescript/no-misused-new": "error",
+    "typescript/no-namespace": "error",
+    "typescript/no-non-null-asserted-nullish-coalescing": "error",
+    "typescript/no-non-null-asserted-optional-chain": "error",
+    "typescript/no-require-imports": "error",
+    "typescript/no-this-alias": "error",
+    "typescript/no-unnecessary-type-constraint": "error",
+    "typescript/no-unsafe-declaration-merging": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "typescript/no-wrapper-object-types": "error",
+    "typescript/prefer-as-const": "error",
+    "typescript/prefer-for-of": "error",
+    "typescript/prefer-function-type": "error",
+    "typescript/prefer-literal-enum-member": "error",
+    "typescript/prefer-namespace-keyword": "error",
+    "typescript/triple-slash-reference": "error",
+    "typescript/unified-signatures": "error",
+    "typescript/consistent-type-assertions": [
+      "error",
+      {
+        "assertionStyle": "as"
+      }
+    ],
+    "no-array-constructor": "error",
+    "no-useless-constructor": "error",
+    "no-empty-function": "error",
+    "no-unused-expressions": [
+      "error",
+      {
+        "allowShortCircuit": false,
+        "allowTernary": false,
+        "allowTaggedTemplates": false
+      }
+    ],
+    "no-unused-vars": [
+      "error",
+      {
+        "varsIgnorePattern": "^$",
+        "argsIgnorePattern": "^$",
+        "caughtErrorsIgnorePattern": "^$",
+        "destructuredArrayIgnorePattern": "^$"
+      }
+    ],
+    "for-direction": "error",
+    "no-async-promise-executor": "error",
+    "no-case-declarations": "error",
+    "no-compare-neg-zero": "error",
+    "no-constant-binary-expression": "error",
+    "no-cond-assign": ["error", "except-parens"],
+    "no-constant-condition": [
+      "error",
+      {
+        "checkLoops": "allExceptWhileTrue"
+      }
+    ],
+    "no-control-regex": "error",
+    "no-debugger": "error",
+    "no-delete-var": "error",
+    "no-dupe-else-if": "error",
+    "no-duplicate-case": "error",
+    "no-empty-character-class": "error",
+    "no-empty-static-block": "error",
+    "no-ex-assign": "error",
+    "no-extra-boolean-cast": "error",
+    "no-fallthrough": "error",
+    "no-global-assign": "error",
+    "no-invalid-regexp": "error",
+    "no-loss-of-precision": "error",
+    "no-misleading-character-class": "error",
+    "no-nonoctal-decimal-escape": "error",
+    "no-prototype-builtins": "error",
+    "no-regex-spaces": "error",
+    "eslint-js/no-self-assign": "error",
+    "no-shadow-restricted-names": "error",
+    "no-sparse-arrays": "error",
+    "no-unexpected-multiline": "error",
+    "no-unsafe-finally": "error",
+    "no-unsafe-optional-chaining": "error",
+    "no-unused-labels": "error",
+    "no-unused-private-class-members": "error",
+    "no-useless-backreference": "error",
+    "no-useless-catch": "error",
+    "no-useless-escape": "error",
+    "require-yield": "error",
+    "use-isnan": "error",
+    "valid-typeof": "error",
+    "no-empty": "error",
+    "no-empty-pattern": "error",
+    "no-irregular-whitespace": [
+      "error",
+      {
+        "skipStrings": true,
+        "skipComments": false,
+        "skipRegExps": false,
+        "skipTemplates": false,
+        "skipJSXText": false
+      }
+    ],
+    "eslint-js/no-octal": "error",
+    "repo/require-disable-description": "error"
+  },
+  "overrides": [
+    {
+      "files": ["**/*.ts", "**/*.tsx"],
+      "env": {
+        "browser": true,
+        "node": true
+      },
+      "rules": {
+        "no-console": [
+          "error",
+          {
+            "allow": ["info", "error", "warn"]
+          }
+        ],
+        "typescript/consistent-type-assertions": [
+          "error",
+          {
+            "assertionStyle": "never"
+          }
+        ],
+        "typescript/consistent-type-imports": [
+          "error",
+          {
+            "prefer": "type-imports",
+            "fixStyle": "inline-type-imports"
+          }
+        ],
+        "typescript/no-unsafe-assignment": "warn",
+        "typescript/no-unsafe-call": "warn",
+        "typescript/no-unsafe-member-access": "warn",
+        "typescript/no-unsafe-return": "warn",
+        "typescript/prefer-optional-chain": "warn",
+        "no-unused-vars": [
+          "error",
+          {
+            "argsIgnorePattern": "^_",
+            "varsIgnorePattern": "^_",
+            "caughtErrorsIgnorePattern": "^_",
+            "reportVarsOnlyUsedAsTypes": true
+          }
+        ],
+        "import-js/order": [
+          "error",
+          {
+            "groups": ["builtin", "external", "parent", "sibling", "index", "object", "type"],
+            "pathGroups": [
+              {
+                "pattern": "react",
+                "group": "external",
+                "position": "before"
+              },
+              {
+                "pattern": "@figdiff/**",
+                "group": "parent",
+                "position": "before"
+              },
+              {
+                "pattern": "@/**",
+                "group": "parent",
+                "position": "before"
+              }
+            ],
+            "pathGroupsExcludedImportTypes": ["builtin"],
+            "alphabetize": {
+              "order": "asc",
+              "caseInsensitive": true
+            },
+            "newlines-between": "always"
+          }
+        ],
+        "prefer-const": "error",
+        "no-var": "error",
+        "no-eval": "error",
+        "no-implied-eval": "error",
+        "no-new-func": "error",
+        "no-caller": "error",
+        "no-extend-native": "error",
+        "no-extra-bind": "error",
+        "no-lone-blocks": "error",
+        "no-loop-func": "error",
+        "no-multi-str": "error",
+        "no-return-assign": "error",
+        "no-self-compare": "error",
+        "no-sequences": "error",
+        "no-throw-literal": "error",
+        "no-unmodified-loop-condition": "error",
+        "no-useless-call": "error",
+        "no-useless-concat": "error",
+        "no-void": "error",
+        "prefer-promise-reject-errors": "error",
+        "radix": "error",
+        "yoda": ["error", "never"],
+        "eqeqeq": "error",
+        "no-alert": "error",
+        "prefer-rest-params": "error",
+        "prefer-spread": "error",
+        "eslint-js/no-multi-spaces": "error"
+      }
+    },
+    {
+      "files": ["**/*.js", "**/*.mjs", "**/*.cjs"],
+      "rules": {
+        "constructor-super": "error",
+        "getter-return": "error",
+        "no-class-assign": "error",
+        "no-const-assign": "error",
+        "no-dupe-class-members": "error",
+        "no-dupe-keys": "error",
+        "no-func-assign": "error",
+        "no-import-assign": "error",
+        "no-new-native-nonconstructor": "error",
+        "no-obj-calls": "error",
+        "no-setter-return": "error",
+        "no-this-before-super": "error",
+        "eslint-js/no-unreachable": "error",
+        "no-unsafe-negation": "error",
+        "no-with": "error",
+        "no-undef": "error",
+        "eslint-js/no-dupe-args": "error",
+        "no-redeclare": [
+          "error",
+          {
+            "builtinGlobals": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.cjs"],
+      "env": {
+        "commonjs": true
+      },
+      "rules": {}
+    },
+    {
+      "files": ["app/mcp-server/src/tool/error.ts"],
+      "rules": {
+        "func-style": [
+          "error",
+          "expression",
+          {
+            "allowArrowFunctions": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.ts", "**/*.tsx"],
+      "excludeFiles": [
+        "package/shared/src/pixel-compare.ts",
+        "app/desktop/src/service/image-compare.test.ts",
+        "app/mcp-server/src/service/image-compare-service.test.ts"
+      ],
+      "rules": {
+        "eslint-js/no-restricted-syntax": [
+          "error",
+          {
+            "selector": "ImportExpression[source.value='pixelmatch'], ImportExpression[source.quasis.0.value.cooked='pixelmatch']",
+            "message": "@figdiff/shared の comparePixels を使う (白合成の採点意味論を共有するため)。"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["app/desktop/src/**/*.tsx", "app/desktop/src/**/*.ts"],
+      "plugins": ["react"],
+      "rules": {
+        "react/rules-of-hooks": "error",
+        "react/exhaustive-deps": "warn",
+        "eslint-js/no-restricted-syntax": [
+          "error",
+          {
+            "selector": "TSTypeAliasDeclaration[id.name='Props']",
+            "message": "Name props type after the component: use `XxxProps`, not bare `Props`."
+          },
+          {
+            "selector": "TSInterfaceDeclaration[id.name='Props']",
+            "message": "Name props interface after the component: use `XxxProps`, not bare `Props`."
+          },
+          {
+            "selector": "ImportExpression[source.value='pixelmatch'], ImportExpression[source.quasis.0.value.cooked='pixelmatch']",
+            "message": "@figdiff/shared の comparePixels を使う (白合成の採点意味論を共有するため)。"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["app/desktop/src/service/image-compare.test.ts"],
+      "rules": {
+        "eslint-js/no-restricted-syntax": [
+          "error",
+          {
+            "selector": "TSTypeAliasDeclaration[id.name='Props']",
+            "message": "Name props type after the component: use `XxxProps`, not bare `Props`."
+          },
+          {
+            "selector": "TSInterfaceDeclaration[id.name='Props']",
+            "message": "Name props interface after the component: use `XxxProps`, not bare `Props`."
+          }
+        ]
+      }
+    },
+    {
+      "files": ["app/figma-plugin/src/**/*.ts"],
+      "rules": {
+        "typescript/consistent-type-assertions": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off",
+        "no-alert": "off"
+      }
+    },
+    {
+      "files": ["app/chrome-extension/src/**/*.ts"],
+      "rules": {
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off"
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts"],
+      "rules": {
+        "typescript/no-explicit-any": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/consistent-type-assertions": "off",
+        "no-console": "off"
+      }
+    },
+    {
+      "files": ["app/mcp-server/src/tool/compare-design.ts"],
+      "rules": {
+        "func-style": [
+          "error",
+          "expression",
+          {
+            "allowArrowFunctions": true
+          }
+        ],
+        "eslint-js/no-restricted-syntax": [
+          "error",
+          {
+            "selector": "FunctionExpression",
+            "message": "Use an arrow function in the compare_design tool."
+          },
+          {
+            "selector": "ImportExpression[source.value='pixelmatch'], ImportExpression[source.quasis.0.value.cooked='pixelmatch']",
+            "message": "@figdiff/shared の comparePixels を使う (白合成の採点意味論を共有するため)。"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["app/mcp-server/src/**/*.ts"],
+      "rules": {
+        "no-console": [
+          "error",
+          {
+            "allow": ["error", "warn"]
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "process",
+            "property": "stdout",
+            "message": "MCP server の stdout は JSON-RPC の通信路。ログや診断は console.warn / console.error (stderr) へ出す。"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["app/mcp-server/src/**/*.test.ts"],
+      "rules": {
+        "no-restricted-properties": "off"
+      }
+    },
+    {
+      "files": ["verification/**/*.mjs", "script/**/*.mjs", "app/desktop/*.mjs"],
+      "env": {
+        "node": true
+      },
+      "rules": {
+        "no-console": "off",
+        "no-unused-expressions": "off",
+        "no-unused-vars": "off",
+        "no-empty-function": "off"
+      }
+    },
+    {
+      "files": [".github/scripts/text-checks-caller.cjs"],
+      "env": {
+        "node": true
+      },
+      "rules": {
+        "typescript/no-require-imports": "off"
+      }
+    },
+    {
+      "files": ["docs/evidence/residual-parity-359/*.mjs"],
+      "env": {
+        "node": true
+      },
+      "rules": {}
+    },
+    {
+      "files": [
+        "app/chrome-extension/script/**/*.mjs",
+        "app/chrome-extension/e2e/**/*.mjs",
+        "app/desktop/script/**/*.mjs",
+        "app/figma-plugin/e2e/**/*.mjs",
+        "app/mcp-server/script/**/*.mjs"
+      ],
+      "env": {
+        "node": true,
+        "browser": true,
+        "webextensions": true
+      },
+      "rules": {
+        "no-console": "off",
+        "no-unused-expressions": "off",
+        "no-unused-vars": "off",
+        "no-empty-function": "off"
+      }
+    },
+    {
+      "files": ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.mjs", "**/*.cjs"],
+      "excludeFiles": ["package/shared/src/pixel-compare.ts", "script/oracle-compare.mjs"],
+      "rules": {
+        "eslint-js/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "pixelmatch",
+                "message": "@figdiff/shared の comparePixels を使う (白合成の採点意味論を共有するため)。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.js", "**/*.mjs", "**/*.cjs"],
+      "excludeFiles": ["script/oracle-compare.mjs"],
+      "rules": {
+        "eslint-js/no-restricted-syntax": [
+          "error",
+          {
+            "selector": "ImportExpression[source.value='pixelmatch'], ImportExpression[source.quasis.0.value.cooked='pixelmatch']",
+            "message": "@figdiff/shared の comparePixels を使う (白合成の採点意味論を共有するため)。"
+          },
+          {
+            "selector": "CallExpression[callee.name='require'][arguments.0.value='pixelmatch'], CallExpression[callee.name='require'][arguments.0.quasis.0.value.cooked='pixelmatch']",
+            "message": "@figdiff/shared の comparePixels を使う (白合成の採点意味論を共有するため)。"
+          }
+        ]
+      }
+    }
+  ]
+}

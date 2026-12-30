@@ -4,7 +4,6 @@
     "outDir": "./dist",
     "rootDir": "./src",
     "composite": true,
-    "baseUrl": ".",
     "paths": {
       "@figdiff/shared": ["../../package/shared/src/index.ts"],
       "@figdiff/mobile-capture": ["../../package/mobile-capture/src/index.ts"]

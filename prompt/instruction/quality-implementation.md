@@ -76,7 +76,7 @@ applyTo: "**/*.ts,**/*.tsx,**/*.js,**/*.jsx,**/*.py,**/*.dart"
 **Mandatory after every task completion**:
 
 - `pnpm lint`: Run Biome lint.
-- `pnpm lint:eslint`: Run ESLint v9 type-aware checks.
+- `pnpm lint:oxlint`: Run oxlint type-aware checks.
 - `pnpm typecheck`: Run TypeScript type checks.
 - `pnpm test`: Run Vitest tests.
 
@@ -134,4 +134,4 @@ applyTo: "**/*.ts,**/*.tsx,**/*.js,**/*.jsx,**/*.py,**/*.dart"
 4. Error handling and edge case verification
 5. Full test execution (`pnpm test --run`)
 6. Type check passing (`pnpm typecheck`)
-7. Lint passing (`pnpm lint` + `pnpm lint:eslint`)
+7. Lint passing (`pnpm lint` + `pnpm lint:oxlint`)

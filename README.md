@@ -33,7 +33,7 @@ designdiff/
 - **State**: Zustand 5
 - **Validation**: Zod v4
 - **Test**: Vitest + @testing-library/react
-- **Linter**: Biome + ESLint v9 (flat config, type-aware)
+- **Linter**: Biome + oxlint (type-aware)
 - **Node.js**: 25.x (managed by [mise](https://mise.jdx.dev/))
 
 ## Getting Started
@@ -78,7 +78,7 @@ pnpm test           # Run all Vitest tests
 pnpm typecheck      # TypeScript type check
 pnpm lint           # Biome lint
 pnpm lint:arrow     # Reject newly added function declarations in MCP source
-pnpm lint:eslint    # ESLint v9 (type-aware, import order)
+pnpm lint:oxlint    # oxlint (type-aware, import order)
 pnpm check          # Biome check (format + lint)
 ```
 

@@ -68,7 +68,7 @@ Verified at develop tip: `app/figma-plugin/src/code.test.ts`, `app/figma-plugin/
 
 | Workflow | What runs | Required to merge? |
 |----------|-----------|--------------------|
-| `ci.yml` | `pnpm check` (Biome format + lint), `pnpm lint:eslint` (ESLint v9 type-aware), `pnpm typecheck`, `pnpm test` + `test:coverage` thresholds matrix per `check-type`; `e2e` (desktop Playwright renderer); `figma-plugin-e2e` (real-bundle iframe host); `electron-smoke` (Electron launch + IPC, xvfb); `chrome-ext-e2e` (extension in real Chromium, evidence artifacts); `naming` (naming/action-pin/pixelmatch-usage checks); `oracle` (independent oracle self-test + verdict agreement + convergence gate) | Yes |
+| `ci.yml` | `pnpm check` (Biome format + lint), `pnpm lint:oxlint` (oxlint type-aware), `pnpm typecheck`, `pnpm test` + `test:coverage` thresholds matrix per `check-type`; `e2e` (desktop Playwright renderer); `figma-plugin-e2e` (real-bundle iframe host); `electron-smoke` (Electron launch + IPC, xvfb); `chrome-ext-e2e` (extension in real Chromium, evidence artifacts); `naming` (naming/action-pin/pixelmatch-usage checks); `oracle` (independent oracle self-test + verdict agreement + convergence gate) | Yes |
 | `build.yml` | Electron Build per OS (Linux / macOS / Windows). Guard: `if: github.event.pull_request.draft == false` only — **no `paths` filter**, so it runs on every non-draft PR including docs-only ones (jobs may still be no-ops if turbo cache hits) | Yes |
 | `labeler.yml` | Auto-label PRs by path | Status only |
 | `license-check.yml` | License compatibility scan | Advisory |
@@ -113,7 +113,7 @@ Bot reviewers wired by repo settings: gemini-code-assist (line-level review on e
 Before reporting "done", verify (mirrors `.github/workflows/ci.yml` step-for-step):
 - [ ] `pnpm build` (turbo run build — CI runs this first per matrix job; lint/typecheck/test downstream may pass locally on stale dist while CI fails)
 - [ ] `pnpm check` (Biome format + lint across the repo — this is what CI gates on, NOT `pnpm lint` which only checks `src/` per package)
-- [ ] `pnpm lint:eslint` (type-aware ESLint v9)
+- [ ] `pnpm lint:oxlint` (type-aware oxlint)
 - [ ] `pnpm typecheck` (turbo run typecheck)
 - [ ] `pnpm test` (turbo run test)
 - [ ] If renderer change: Playwright snapshot for changed page

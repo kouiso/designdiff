@@ -200,7 +200,7 @@ Task(prompt: `
 - **UI behavior** (playwright): Start `pnpm dev` (background) → `browser_navigate http://localhost:5173` → `take_screenshot` → verify
 - **Figma spec**: Use figma MCP → `figma_get_file_nodes` → extract exact measurements → implement → screenshot compare
 - **Type errors**: `pnpm typecheck` → analyze errors → fix → re-run
-- **Lint errors**: `pnpm lint` / `pnpm lint:eslint` → fix all → re-run
+- **Lint errors**: `pnpm lint` / `pnpm lint:oxlint` → fix all → re-run
 
 ### Desktop App Verification (Electron + electron-vite)
 
@@ -257,7 +257,7 @@ Step 3: Interact and verify
 1. Execute each step precisely according to the approved plan
 2. Fully replicate existing code style, design philosophy, and naming conventions
 3. Follow Biome formatting rules (double quotes, semicolons, 2-space indent, 100 line width)
-4. Follow ESLint v9 type-aware rules (no `as`, no `any`)
+4. Follow oxlint type-aware rules (no `as`, no `any`)
 5. Follow TypeScript naming conventions (kebab-case files, PascalCase types/components)
 
 ### Step 3: Rigorous Quality Assurance

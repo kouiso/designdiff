@@ -9,8 +9,8 @@
     "lint": "pnpm run lint:arrow && turbo run lint",
     "lint:arrow": "node script/check-arrow-functions.mjs",
     "lint:fix": "turbo run lint:fix",
-    "lint:eslint": "eslint .",
-    "lint:eslint:fix": "eslint --fix .",
+    "lint:oxlint": "oxlint",
+    "lint:oxlint:fix": "oxlint --fix",
     "eval:capture-lp": "node script/eval/capture-lp-screenshots.mjs",
     "eval:manifest": "node script/eval/build-screenshot-manifest.mjs",
     "eval:ingest-figma": "node script/eval/ingest-figma-pages.mjs",
@@ -38,16 +38,13 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.15",
-    "@eslint-community/eslint-plugin-eslint-comments": "^4.7.2",
-    "@eslint/js": "^9.39.4",
     "@playwright/test": "^1.60.0",
-    "eslint": "^9.39.4",
     "eslint-plugin-import": "^2.32.0",
-    "eslint-plugin-react-hooks": "^5.2.0",
-    "globals": "^15.15.0",
+    "oxlint": "1.91.0",
+    "oxlint-plugin-eslint": "1.91.0",
+    "oxlint-tsgolint": "7.0.2005",
     "turbo": "^2.9.14",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.74.0"
+    "typescript": "^5.9.3"
   },
   "packageManager": "pnpm@9.15.0",
   "engines": {
@@ -58,6 +55,22 @@
     "zod": "^4.6.6"
   },
   "pnpm": {
+    "packageExtensions": {
+      "eslint-plugin-import": {
+        "peerDependenciesMeta": {
+          "eslint": {
+            "optional": true
+          }
+        }
+      },
+      "eslint-module-utils": {
+        "peerDependenciesMeta": {
+          "eslint": {
+            "optional": true
+          }
+        }
+      }
+    },
     "overrides": {
       "@babel/core": "^7.29.7",
       "@electron/asar": "4.3.4",
