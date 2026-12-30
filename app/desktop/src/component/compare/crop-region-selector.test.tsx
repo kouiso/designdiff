@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useCompareStore } from "@/store/compare-store";
 
@@ -81,6 +81,69 @@ describe("CropRegionSelector", () => {
     render(<CropRegionSelector />);
 
     fireEvent.click(screen.getByText("クリア"));
+
+    expect(useCompareStore.getState().cropRegion).toBeNull();
+  });
+});
+
+describe("CropRegionSelector の初期化", () => {
+  const image = { width: 800, height: 600 };
+
+  // jsdom は画像を読み込まないので、寸法と読み込みの完了だけを持たせた img を返す。
+  const stubImage = (loads: boolean) =>
+    vi.stubGlobal("Image", function StubImage() {
+      const element = document.createElement("img");
+      Object.defineProperty(element, "width", { get: () => image.width });
+      Object.defineProperty(element, "height", { get: () => image.height });
+      Object.defineProperty(element, "src", {
+        set: () => {
+          if (loads) queueMicrotask(() => element.onload?.(new Event("load")));
+        },
+      });
+      return element;
+    });
+
+  const canvasElement = (): HTMLCanvasElement => {
+    const element = screen.getByRole("img");
+    if (!(element instanceof HTMLCanvasElement)) throw new Error("canvas is missing");
+    return element;
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("開き直しても、画像の寸法を持った状態から選択を始める", async () => {
+    stubImage(true);
+    useCompareStore.setState({ designImage: "data:image/png;base64,abc" });
+    render(<CropRegionSelector />).unmount();
+
+    render(<CropRegionSelector />);
+    const canvas = canvasElement();
+    await waitFor(() => expect(canvas.width).toBe(image.width));
+    expect(canvas.height).toBe(image.height);
+
+    // 半分に縮めて表示している時も、開始点と終点を同じ倍率で画素へ戻す。
+    Object.defineProperty(canvas, "clientWidth", { get: () => canvas.width / 2 });
+    fireEvent.mouseDown(canvas, { clientX: 10, clientY: 20 });
+    fireEvent.mouseMove(canvas, { clientX: 110, clientY: 70 });
+    fireEvent.mouseUp(canvas);
+
+    expect(useCompareStore.getState().cropRegion).toEqual({
+      x: 20,
+      y: 40,
+      width: 200,
+      height: 100,
+    });
+  });
+
+  it("画像の読み込みが終わるまでは、選択を始めない", () => {
+    stubImage(false);
+    useCompareStore.setState({ designImage: "data:image/png;base64,abc" });
+    render(<CropRegionSelector />);
+    const canvas = canvasElement();
+
+    fireEvent.mouseDown(canvas, { clientX: 10, clientY: 10 });
+    fireEvent.mouseMove(canvas, { clientX: 90, clientY: 90 });
+    fireEvent.mouseUp(canvas);
 
     expect(useCompareStore.getState().cropRegion).toBeNull();
   });

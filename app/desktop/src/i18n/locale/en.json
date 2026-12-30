@@ -212,7 +212,7 @@
     "toolsLabel": "Tools",
     "export": "Export",
     "recompare": "Re-compare",
-    "statusThreshold": "Color tolerance {{value}}",
+    "statusThreshold": "Threshold {{value}}",
     "statusMatch": "{{value}}% match",
     "kind": {
       "color": "Color",
@@ -285,7 +285,9 @@
     "desc_blended_diff": "Show differences with blending",
     "desc_draggable_overlay": "Drag design image to compare",
     "desc_pixel_diff": "Mechanical diff detection (red highlights)",
-    "desc_toggle": "Alternate between design and implementation"
+    "desc_toggle": "Alternate between design and implementation",
+    "side_by_side": "Side by side",
+    "desc_side_by_side": "Show design and build next to each other with issue boxes"
   },
   "canvas": {
     "zoomHint": "Ctrl+Wheel: Zoom",
@@ -347,7 +349,8 @@
     "selecting": "Selecting...",
     "selectRegion": "Select Region",
     "clear": "Clear",
-    "canvasLabel": "Crop region canvas"
+    "canvasLabel": "Crop region canvas",
+    "toggle": "Toggle region selection"
   },
   "common": {
     "notMeasured": "Not measured",
@@ -434,5 +437,10 @@
     "addPage": "Add page",
     "sourceCount": "Design sources: {{count}}",
     "selectPage": "Select a page in the tree"
+  },
+  "sideView": {
+    "design": "DESIGN",
+    "build": "BUILD",
+    "diff": "DIFF"
   }
 }

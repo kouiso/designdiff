@@ -21,6 +21,57 @@ describe("useSettingStore", () => {
     expect(state.isLoading).toBe(false);
   });
 
+  describe("差分のしきい値", () => {
+    it("次の起動で読み戻す", async () => {
+      localStorage.clear();
+      vi.mocked(window.electronAPI.getFigmaToken).mockResolvedValue(null);
+      useSettingStore.getState().setDefaultThreshold(0.35);
+      useSettingStore.setState({ defaultThreshold: 0.1 });
+
+      await useSettingStore.getState().loadSettings();
+
+      expect(useSettingStore.getState().defaultThreshold).toBe(0.35);
+    });
+
+    it("認証の問い合わせを待つ間から、保存した値を使う", async () => {
+      localStorage.clear();
+      localStorage.setItem("figdiff-threshold", "0.35");
+      let finish: (token: null) => void = () => undefined;
+      vi.mocked(window.electronAPI.getFigmaToken).mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+
+      const loading = useSettingStore.getState().loadSettings();
+
+      expect(useSettingStore.getState().defaultThreshold).toBe(0.35);
+      finish(null);
+      await loading;
+    });
+
+    it("認証の問い合わせが失敗しても、保存した値を使う", async () => {
+      localStorage.clear();
+      localStorage.setItem("figdiff-threshold", "0.35");
+      vi.mocked(window.electronAPI.getFigmaToken).mockRejectedValue(new Error("ipc failed"));
+
+      await expect(useSettingStore.getState().loadSettings()).rejects.toThrow("ipc failed");
+
+      expect(useSettingStore.getState().defaultThreshold).toBe(0.35);
+    });
+
+    it.each(["", "abc", "-0.1", "1.5"])("保存値が %j なら既定値にする", async (saved) => {
+      localStorage.clear();
+      vi.mocked(window.electronAPI.getFigmaToken).mockResolvedValue(null);
+      localStorage.setItem("figdiff-threshold", saved);
+      useSettingStore.setState({ defaultThreshold: 0.35 });
+
+      await useSettingStore.getState().loadSettings();
+
+      expect(useSettingStore.getState().defaultThreshold).toBe(0.1);
+    });
+  });
+
   describe("setFigmaToken", () => {
     it("saves token via electronAPI and updates state", async () => {
       vi.mocked(window.electronAPI.saveFigmaToken).mockResolvedValueOnce(undefined);

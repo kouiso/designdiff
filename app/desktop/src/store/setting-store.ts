@@ -2,9 +2,19 @@ import { create } from "zustand";
 
 import type { FigmaAuthState } from "@figdiff/shared";
 
+import { COMPARE_THRESHOLD } from "@/lib/compare-threshold";
 import { getPlatform } from "@/lib/platform";
 
 const AUTO_COMPARE_KEY = "figdiff-auto-compare";
+const THRESHOLD_KEY = "figdiff-threshold";
+
+// 範囲外の値を compareImages へ渡すと比較が丸ごと失敗するため、読み戻しで弾く。
+const readSavedThreshold = (): number => {
+  const raw = localStorage.getItem(THRESHOLD_KEY);
+  // Number("") は 0 になり、全画素を差分扱いにしてしまう。
+  const parsed = raw === null || raw.trim() === "" ? Number.NaN : Number(raw);
+  return parsed >= 0 && parsed <= 1 ? parsed : COMPARE_THRESHOLD;
+};
 
 interface SettingState {
   figmaToken: string | null;
@@ -34,7 +44,7 @@ export const useSettingStore = create<SettingState>((set) => ({
   figmaToken: null,
   oauthState: { mode: "none" },
   theme: "dark",
-  defaultThreshold: 0.1,
+  defaultThreshold: COMPARE_THRESHOLD,
   autoCompare: false,
   isLoading: false,
   showTokenDialog: false,
@@ -52,7 +62,8 @@ export const useSettingStore = create<SettingState>((set) => ({
   },
 
   loadSettings: async () => {
-    set({ isLoading: true });
+    // 認証の問い合わせを待つ間や失敗した時にも比較はできるので、先に反映する。
+    set({ isLoading: true, defaultThreshold: readSavedThreshold() });
     try {
       const platform = await getPlatform();
       const [token, oauthState] = await Promise.all([
@@ -75,7 +86,10 @@ export const useSettingStore = create<SettingState>((set) => ({
     set({ theme });
   },
 
-  setDefaultThreshold: (threshold) => set({ defaultThreshold: threshold }),
+  setDefaultThreshold: (threshold) => {
+    localStorage.setItem(THRESHOLD_KEY, String(threshold));
+    set({ defaultThreshold: threshold });
+  },
 
   setAutoCompare: (autoCompare) => {
     localStorage.setItem(AUTO_COMPARE_KEY, String(autoCompare));

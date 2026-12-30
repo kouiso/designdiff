@@ -341,6 +341,97 @@ describe("ComparePage", () => {
     ).toBeInTheDocument();
   });
 
+  it("並べる表示で結果があると、読み込みの状態を畳んで操作だけを残す", () => {
+    useCompareStore.setState({
+      designImage: "data:image/png;base64,abc",
+      screenshotImage: "data:image/png;base64,def",
+      compareResult: buildInspectorFixture(),
+      viewMode: "side_by_side",
+    });
+    render(<ComparePage />);
+
+    const actions = within(screen.getByTestId("compare-actions"));
+    expect(actions.queryByText("読み込み済み")).not.toBeInTheDocument();
+    for (const name of ["変更", "範囲指定の欄を開閉", "問題を報告", "差分を検出"]) {
+      expect(actions.getByRole("button", { name })).toBeInTheDocument();
+    }
+  });
+
+  it("キャンバスの枠を押すと、同じ課題のカードが選ばれる", () => {
+    useCompareStore.setState({
+      designImage: "data:image/png;base64,abc",
+      screenshotImage: "data:image/png;base64,def",
+      compareResult: buildInspectorFixture(),
+      viewMode: "side_by_side",
+    });
+    render(<ComparePage />);
+
+    fireEvent.click(screen.getAllByTestId("region-box")[1]);
+
+    expect(screen.getAllByTestId("issue-card")[1]).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("絞り込みで隠れた課題を画像の枠で選ぶと、すべての表示に戻してカードを出す", () => {
+    useCompareStore.setState({
+      designImage: "data:image/png;base64,abc",
+      screenshotImage: "data:image/png;base64,def",
+      compareResult: buildInspectorFixture(),
+      viewMode: "side_by_side",
+    });
+    render(<ComparePage />);
+    const filter = within(screen.getByTestId("inspector-filter"));
+    const reviewBox = screen.getAllByTestId("region-box")[1];
+    if (!reviewBox) throw new Error("review box is missing");
+
+    // 同じ枠をもう一度押しても、隠れていれば戻す。
+    for (let round = 0; round < 2; round += 1) {
+      fireEvent.click(filter.getByRole("button", { name: "差分" }));
+      expect(screen.getAllByTestId("issue-card")).toHaveLength(1);
+
+      fireEvent.click(reviewBox);
+
+      expect(filter.getByRole("button", { name: "すべて" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(screen.getAllByTestId("issue-card")[1]).toHaveAttribute("aria-pressed", "true");
+    }
+  });
+
+  it("一覧のカードは、キーボードの Space をパンに取られず、マウスでは焦点を持たない", () => {
+    useCompareStore.setState({
+      designImage: "data:image/png;base64,abc",
+      screenshotImage: "data:image/png;base64,def",
+      compareResult: buildInspectorFixture(),
+      viewMode: "side_by_side",
+    });
+    render(<ComparePage />);
+
+    for (const card of [
+      screen.getAllByTestId("issue-card")[1],
+      screen.getAllByTestId("match-card")[0],
+    ]) {
+      if (!card) throw new Error("card is missing");
+      card.focus();
+      // true は preventDefault されていないこと。ブラウザが Space でボタンを押せる。
+      expect(fireEvent.keyDown(card, { code: "Space" })).toBe(true);
+
+      // マウスで押しても焦点が残らないので、次の Space はパンになる。
+      expect(fireEvent.mouseDown(card, { button: 0 })).toBe(false);
+      expect(document.activeElement).not.toBe(card);
+    }
+  });
+
+  it("範囲指定の欄は畳んであり、ボタンで開く", () => {
+    useCompareStore.setState({ designImage: "data:image/png;base64,abc" });
+    render(<ComparePage />);
+
+    expect(screen.queryByRole("img", { name: "範囲選択キャンバス" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "範囲指定の欄を開閉" }));
+
+    expect(screen.getByRole("img", { name: "範囲選択キャンバス" })).toBeInTheDocument();
+  });
+
   it("表示モードと透明度を操作できる", () => {
     useCompareStore.setState({ designImage: "d", screenshotImage: "s" });
     render(<ComparePage />);
@@ -371,7 +462,7 @@ describe("ComparePage Workspace chrome", () => {
 
     const group = screen.getByTestId("view-mode-group");
     const buttons = within(group).getAllByRole("button");
-    expect(buttons).toHaveLength(3);
+    expect(buttons).toHaveLength(5);
     for (const button of buttons) {
       const label = button.getAttribute("aria-label");
       expect(label).toBeTruthy();
@@ -396,7 +487,7 @@ describe("ComparePage Workspace chrome", () => {
     render(<ComparePage />);
 
     expect(screen.getByTestId("status-dimensions")).toHaveTextContent("320 × 660");
-    expect(screen.getByTestId("status-threshold")).toHaveTextContent("色差しきい値 0.1");
+    expect(screen.getByTestId("status-threshold")).toHaveTextContent("しきい値 10.0%");
     expect(screen.getByTestId("status-match")).toHaveTextContent("78% 一致");
   });
 

@@ -5,11 +5,12 @@ import {
   Check,
   ImageIcon,
   Layers,
+  LayoutGrid,
   MessageSquareWarning,
   ScanSearch,
   Split,
+  Target,
   Upload,
-  Zap,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -26,6 +27,8 @@ import { CompareInspector } from "./compare-inspector";
 import { CompareStatusBar } from "./compare-status-bar";
 import { CropRegionSelector } from "./crop-region-selector";
 import { IssueReportDialog } from "./issue-report-dialog";
+import { issueKey } from "./issue-summary";
+import { SideBySideView } from "./side-by-side-view";
 
 import type { LucideIcon } from "lucide-react";
 
@@ -34,10 +37,13 @@ interface FlowMode {
   icon: LucideIcon;
 }
 
+// 前の4つはデザインの並び。透過オーバーレイはデザインに無いが、既存の機能なので残す。
 const FLOW_VIEW_MODES: FlowMode[] = [
-  { id: "pixel_diff", icon: Zap },
-  { id: "transparent_overlay", icon: Layers },
+  { id: "side_by_side", icon: LayoutGrid },
   { id: "split_screen", icon: Split },
+  { id: "pixel_diff", icon: Target },
+  { id: "design_only", icon: ImageIcon },
+  { id: "transparent_overlay", icon: Layers },
 ];
 
 function StepDot({ done, fallback }: { done: boolean; fallback: string }) {
@@ -62,7 +68,9 @@ function ScreenshotLoader({
   onPathChange,
   onLoad,
   onClear,
+  compact,
 }: {
+  compact: boolean;
   hasScreenshot: boolean;
   screenshotPath: string;
   isLoading: boolean;
@@ -71,6 +79,14 @@ function ScreenshotLoader({
   onClear: () => void;
 }) {
   const { t } = useTranslation();
+
+  if (compact) {
+    return (
+      <button type="button" className="fd-btn" onClick={onClear}>
+        {t("compare.change")}
+      </button>
+    );
+  }
 
   return (
     <div className="flex min-w-[min(340px,100%)] flex-1 flex-wrap items-center gap-2">
@@ -130,6 +146,138 @@ function ScreenshotLoader({
   );
 }
 
+function CompareActions({
+  floating,
+  hasResult,
+  hasDesign,
+  hasScreenshot,
+  canCompare,
+  screenshotPath,
+  isLoadingScreenshot,
+  onPathChange,
+  onLoad,
+  onClear,
+  isCropOpen,
+  onToggleCrop,
+  onReportIssue,
+}: {
+  floating: boolean;
+  hasResult: boolean;
+  hasDesign: boolean;
+  hasScreenshot: boolean;
+  canCompare: boolean;
+  screenshotPath: string;
+  isLoadingScreenshot: boolean;
+  onPathChange: (path: string) => void;
+  onLoad: () => void;
+  onClear: () => void;
+  isCropOpen: boolean;
+  onToggleCrop: () => void;
+  onReportIssue: () => void;
+}) {
+  const { t } = useTranslation();
+  const viewMode = useCompareStore((s) => s.viewMode);
+  const overlayOpacity = useCompareStore((s) => s.overlayOpacity);
+  const setOverlayOpacity = useCompareStore((s) => s.setOverlayOpacity);
+  const cropRegion = useCompareStore((s) => s.cropRegion);
+  const isComparing = useCompareStore((s) => s.isComparing);
+  const runComparison = useCompareStore((s) => s.runComparison);
+
+  return (
+    <div
+      className={
+        floating
+          ? // 浮かせるのは広い窓だけ。狭い窓では列が折り返して右上のリセットや画像を覆う。
+            // 浮かせる時も、右上のリセットの幅は空けておく。
+            "flex shrink-0 flex-wrap items-center gap-2 border-[var(--border)] border-b bg-[var(--surface)] px-4 py-2 xl:absolute xl:top-2 xl:left-2 xl:z-10 xl:max-w-[calc(100%-7rem)] xl:border-b-0 xl:bg-transparent xl:p-0"
+          : "flex shrink-0 flex-wrap items-center gap-3 border-[var(--border)] border-b bg-[var(--surface)] px-4 py-2.5"
+      }
+      data-testid="compare-actions"
+    >
+      {!hasResult && (
+        <div className="min-w-[min(220px,100%)] flex-1">
+          <div className="flex items-center gap-2">
+            <span className="fd-chip">{t("home.stepLabel", { n: 3 })}</span>
+            <span className="fd-chip">{t("compare.pageTitle")}</span>
+          </div>
+          <p className="mt-1 text-sm" style={{ color: "var(--muted-fg)" }}>
+            {t("compare.pageDescription")}
+          </p>
+        </div>
+      )}
+
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
+        {!floating && (
+          <div className="flex items-center gap-2">
+            <StepDot done={hasDesign} fallback="1" />
+            <span className="whitespace-nowrap font-medium text-sm">
+              {t("compare.designLabel")}
+            </span>
+            {hasDesign && (
+              <span
+                className="fd-pill"
+                style={{ background: "var(--match-soft)", color: "var(--match)" }}
+              >
+                {t("compare.designLoaded")}
+              </span>
+            )}
+          </div>
+        )}
+        <ScreenshotLoader
+          compact={floating}
+          hasScreenshot={hasScreenshot}
+          screenshotPath={screenshotPath}
+          isLoading={isLoadingScreenshot}
+          onPathChange={onPathChange}
+          onLoad={onLoad}
+          onClear={onClear}
+        />
+        {(viewMode === "transparent_overlay" || viewMode === "draggable_overlay") && (
+          <label className="flex items-center gap-2 text-xs" style={{ color: "var(--muted-fg)" }}>
+            {t("compare.opacity")}
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={overlayOpacity}
+              onChange={(e) => setOverlayOpacity(Number(e.target.value))}
+              style={{ accentColor: "var(--cobalt)" }}
+            />
+            <span className="mono w-10 text-right" style={{ color: "var(--fg)" }}>
+              {Math.round(overlayOpacity * 100)}%
+            </span>
+          </label>
+        )}
+        <button
+          type="button"
+          className="fd-chip"
+          onClick={onToggleCrop}
+          aria-expanded={isCropOpen}
+          aria-label={t("crop.toggle")}
+        >
+          <ScanSearch className="h-3.5 w-3.5" />
+          {cropRegion
+            ? `x:${cropRegion.x} y:${cropRegion.y} w:${cropRegion.width} h:${cropRegion.height}`
+            : t("crop.selectRegion")}
+        </button>
+        <button type="button" className="fd-btn" onClick={onReportIssue}>
+          <MessageSquareWarning className="h-4 w-4" />
+          {t("issueReport.open")}
+        </button>
+        <button
+          type="button"
+          className="fd-btn primary"
+          onClick={runComparison}
+          disabled={!canCompare}
+        >
+          {isComparing ? t("compare.running") : t("compare.run")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function EmptyCanvasState() {
   const { t } = useTranslation();
 
@@ -171,6 +319,10 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
   const [screenshotPath, setScreenshotPath] = useState("");
   const [isLoadingScreenshot, setIsLoadingScreenshot] = useState(false);
   const [isIssueReportOpen, setIsIssueReportOpen] = useState(false);
+  const [isCropOpen, setIsCropOpen] = useState(false);
+  // 前の比較で選んだ枠を、次の結果へ持ち越さない。
+  const [picked, setPicked] = useState<{ comparisonId: string; key: string } | null>(null);
+  const [canvasPick, setCanvasPick] = useState<{ key: string } | null>(null);
   const frameImage = useProjectStore((s) => s.frameImage);
   const selectedFrame = useProjectStore((s) => s.selectedFrame);
   const currentFileKey = useProjectStore((s) => s.currentFileKey);
@@ -178,9 +330,7 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
   const designImage = useCompareStore((s) => s.designImage);
   const screenshotImage = useCompareStore((s) => s.screenshotImage);
   const compareResult = useCompareStore((s) => s.compareResult);
-  const overlayOpacity = useCompareStore((s) => s.overlayOpacity);
   const viewMode = useCompareStore((s) => s.viewMode);
-  const cropRegion = useCompareStore((s) => s.cropRegion);
   const isComparing = useCompareStore((s) => s.isComparing);
   const isLoadingFixTarget = useCompareStore((s) => s.isLoadingFixTarget);
   const error = useCompareStore((s) => s.error);
@@ -189,7 +339,6 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
   const setViewMode = useCompareStore((s) => s.setViewMode);
   const setError = useCompareStore((s) => s.setError);
   const runComparison = useCompareStore((s) => s.runComparison);
-  const setOverlayOpacity = useCompareStore((s) => s.setOverlayOpacity);
   const clearComparison = useCompareStore((s) => s.clearComparison);
 
   useAutoCompare(currentProjectId, selectedFrame?.name ?? null);
@@ -222,7 +371,7 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
 
       if (!isCurrent()) return;
       setScreenshotImage(`data:image/png;base64,${base64}`);
-      setViewMode("transparent_overlay");
+      setViewMode("side_by_side");
     } catch (e) {
       if (!isCurrent()) return;
       setError(`${t("compare.loadFailed")}: ${String(e)}`);
@@ -235,6 +384,16 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
     setScreenshotImage(null);
     clearComparison();
     setScreenshotPath("");
+  };
+
+  const comparisonId = compareResult?.comparisonId ?? null;
+  const activeKey = picked?.comparisonId === comparisonId ? picked.key : issueKey(0);
+  const selectRegion = (key: string) => {
+    if (comparisonId) setPicked({ comparisonId, key });
+  };
+  const selectFromCanvas = (key: string) => {
+    selectRegion(key);
+    setCanvasPick({ key });
   };
 
   const hasDesign = !!designImage;
@@ -284,6 +443,26 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
     </div>
   );
 
+  // 結果があるときは操作を畳み、広い窓ではキャンバスの上に浮かせて比較の面を広く使う。
+  const isToolbarFloating = !!compareResult;
+  const actionBar = (
+    <CompareActions
+      floating={isToolbarFloating}
+      hasResult={!!compareResult}
+      hasDesign={hasDesign}
+      hasScreenshot={hasScreenshot}
+      canCompare={canCompare}
+      screenshotPath={screenshotPath}
+      isLoadingScreenshot={isLoadingScreenshot}
+      onPathChange={setScreenshotPath}
+      onLoad={handleLoadScreenshot}
+      onClear={handleClearScreenshot}
+      isCropOpen={isCropOpen}
+      onToggleCrop={() => setIsCropOpen((open) => !open)}
+      onReportIssue={() => setIsIssueReportOpen(true)}
+    />
+  );
+
   return (
     <div className="flex h-full flex-col" style={{ background: "var(--bg)", color: "var(--fg)" }}>
       {isComparing && <LoadingOverlay message={t("compare.comparing")} />}
@@ -297,58 +476,6 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
           {renderPageTabs(viewModeGroup)}
           {/* 低い窓では中身が入りきらん。タブは残して、この下だけを縦に流す。 */}
           <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
-            <div
-              className="flex shrink-0 flex-wrap items-center gap-3 px-4 py-2.5"
-              style={{ borderBottom: "1px solid var(--border)", background: "var(--surface)" }}
-            >
-              <div className="min-w-[min(220px,100%)] flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="fd-chip">{t("home.stepLabel", { n: 3 })}</span>
-                  <span className="fd-chip">{t("compare.pageTitle")}</span>
-                </div>
-                <p className="mt-1 text-sm" style={{ color: "var(--muted-fg)" }}>
-                  {t("compare.pageDescription")}
-                </p>
-              </div>
-
-              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
-                <div className="flex items-center gap-2">
-                  <StepDot done={hasDesign} fallback="1" />
-                  <span className="whitespace-nowrap font-medium text-sm">
-                    {t("compare.designLabel")}
-                  </span>
-                  {hasDesign && (
-                    <span
-                      className="fd-pill"
-                      style={{ background: "var(--match-soft)", color: "var(--match)" }}
-                    >
-                      {t("compare.designLoaded")}
-                    </span>
-                  )}
-                </div>
-                <ScreenshotLoader
-                  hasScreenshot={hasScreenshot}
-                  screenshotPath={screenshotPath}
-                  isLoading={isLoadingScreenshot}
-                  onPathChange={setScreenshotPath}
-                  onLoad={handleLoadScreenshot}
-                  onClear={handleClearScreenshot}
-                />
-                <button type="button" className="fd-btn" onClick={() => setIsIssueReportOpen(true)}>
-                  <MessageSquareWarning className="h-4 w-4" />
-                  {t("issueReport.open")}
-                </button>
-                <button
-                  type="button"
-                  className="fd-btn primary"
-                  onClick={runComparison}
-                  disabled={!canCompare}
-                >
-                  {isComparing ? t("compare.running") : t("compare.run")}
-                </button>
-              </div>
-            </div>
-
             {error && (
               <div
                 className="mx-4 my-2 rounded-[var(--radius-sm-token)] px-3 py-2 text-sm"
@@ -358,45 +485,30 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
               </div>
             )}
 
-            <div
-              className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-4 py-3"
-              style={{ borderBottom: "1px solid var(--border)" }}
-            >
-              <div className="flex flex-wrap items-center gap-3">
-                {(viewMode === "transparent_overlay" || viewMode === "draggable_overlay") && (
-                  <label
-                    className="flex items-center gap-2 text-xs"
-                    style={{ color: "var(--muted-fg)" }}
-                  >
-                    {t("compare.opacity")}
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      value={overlayOpacity}
-                      onChange={(e) => setOverlayOpacity(Number(e.target.value))}
-                      style={{ accentColor: "var(--cobalt)" }}
-                    />
-                    <span className="mono w-10 text-right" style={{ color: "var(--fg)" }}>
-                      {Math.round(overlayOpacity * 100)}%
-                    </span>
-                  </label>
+            <div className="relative flex flex-1 flex-col">
+              {actionBar}
+              {/* 画像の寸法が面の高さに響くと、範囲指定の欄が画面の外へ押し出される。
+                  中身は絶対配置にして、面の高さを窓の残りと下限だけで決める。 */}
+              <div
+                className={cn(
+                  "fd-dot-grid relative min-h-[120px] flex-1",
+                  // 操作が面の上に浮く幅では、列の下にも画像が見える高さを残す。
+                  isToolbarFloating && "xl:min-h-[240px]",
                 )}
-                <span className="fd-chip">
-                  <ScanSearch className="h-3.5 w-3.5" />
-                  {cropRegion
-                    ? `x:${cropRegion.x} y:${cropRegion.y} w:${cropRegion.width} h:${cropRegion.height}`
-                    : t("crop.selectRegion")}
-                </span>
+              >
+                <div className="absolute inset-0">
+                  {!hasDesign && !hasScreenshot ? (
+                    <EmptyCanvasState />
+                  ) : viewMode === "side_by_side" ? (
+                    <SideBySideView activeKey={activeKey} onSelect={selectFromCanvas} />
+                  ) : (
+                    <CompareCanvas />
+                  )}
+                </div>
               </div>
             </div>
 
-            <div className="fd-dot-grid min-h-[120px] flex-1">
-              {hasDesign || hasScreenshot ? <CompareCanvas /> : <EmptyCanvasState />}
-            </div>
-
-            {hasDesign || hasScreenshot ? (
+            {isCropOpen && (hasDesign || hasScreenshot) ? (
               <div className="shrink-0 px-4 py-3" style={{ borderTop: "1px solid var(--border)" }}>
                 <CropRegionSelector />
               </div>
@@ -414,6 +526,9 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
           currentFileKey={currentFileKey}
           projectId={currentProjectId}
           selectedFrame={selectedFrame}
+          activeKey={activeKey}
+          onSelect={selectRegion}
+          canvasPick={canvasPick}
         />
       </div>
       <IssueReportDialog

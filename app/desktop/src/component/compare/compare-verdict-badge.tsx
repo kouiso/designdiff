@@ -18,13 +18,19 @@ const verdictLabel: Record<DiffVerdict, string> = {
 export function CompareVerdictBadge({
   verdict,
   testId = "compare-verdict-badge",
+  className,
 }: {
   verdict: DiffVerdict;
   testId?: string;
+  className?: string;
 }) {
   return (
     <Badge
-      className={cn("w-fit px-3 py-1 font-bold tracking-wide", verdictClassName[verdict])}
+      className={cn(
+        "w-fit px-3 py-1 font-bold tracking-wide",
+        verdictClassName[verdict],
+        className,
+      )}
       data-testid={testId}
     >
       {verdictLabel[verdict]}

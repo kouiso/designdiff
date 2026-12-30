@@ -212,7 +212,7 @@
     "toolsLabel": "補助ツール",
     "export": "書出",
     "recompare": "再比較",
-    "statusThreshold": "色差しきい値 {{value}}",
+    "statusThreshold": "しきい値 {{value}}",
     "statusMatch": "{{value}}% 一致",
     "kind": {
       "color": "カラー",
@@ -285,7 +285,9 @@
     "desc_blended_diff": "差分をブレンド表示",
     "desc_draggable_overlay": "デザイン画像をドラッグで移動",
     "desc_pixel_diff": "機械的差分検出（赤ハイライト）",
-    "desc_toggle": "デザインと実装を交互に表示"
+    "desc_toggle": "デザインと実装を交互に表示",
+    "side_by_side": "並べる表示",
+    "desc_side_by_side": "デザインと実装を左右に並べ、課題の位置を枠で示す"
   },
   "canvas": {
     "zoomHint": "Ctrl+ホイール: ズーム",
@@ -347,7 +349,8 @@
     "selecting": "選択中...",
     "selectRegion": "範囲指定",
     "clear": "クリア",
-    "canvasLabel": "範囲選択キャンバス"
+    "canvasLabel": "範囲選択キャンバス",
+    "toggle": "範囲指定の欄を開閉"
   },
   "common": {
     "notMeasured": "未実行",
@@ -434,5 +437,10 @@
     "addPage": "画面を追加",
     "sourceCount": "デザインソース {{count}}件",
     "selectPage": "左のツリーからページを選んでください"
+  },
+  "sideView": {
+    "design": "DESIGN",
+    "build": "BUILD",
+    "diff": "DIFF"
   }
 }

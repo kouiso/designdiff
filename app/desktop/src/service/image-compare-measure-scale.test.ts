@@ -51,3 +51,15 @@ describe("compareImages measureScale", () => {
     );
   });
 });
+
+describe("compareImages threshold", () => {
+  it("比較に使ったしきい値を結果に残す", async () => {
+    const result = await compareImages({
+      designImage: "abc",
+      screenshotImage: "def",
+      threshold: 0.35,
+    });
+
+    expect(result.threshold).toBe(0.35);
+  });
+});

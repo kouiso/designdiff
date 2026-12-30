@@ -37,6 +37,32 @@ function renderInspector(overrides: Partial<Parameters<typeof CompareInspector>[
   return { onRecompare };
 }
 
+describe("CompareInspector selection", () => {
+  it("最初の課題を選んだ状態で出し、押したカードの詳細に切り替える", () => {
+    renderInspector();
+    const cards = screen.getAllByTestId("issue-card");
+    expect(cards[0]).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("issue-card-meta")).toHaveTextContent("deltaE: 6.8 / 2");
+
+    fireEvent.click(cards[1]);
+
+    expect(cards[1]).toHaveAttribute("aria-pressed", "true");
+    expect(cards[0]).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("issue-card-meta")).toHaveTextContent("offset: 8 / 2");
+  });
+
+  it("選択を外から渡されたら、その値を使い、押した鍵を返す", () => {
+    const onSelect = vi.fn();
+    renderInspector({ activeKey: "issue-2", onSelect });
+    const cards = screen.getAllByTestId("issue-card");
+    expect(cards[2]).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(cards[0]);
+
+    expect(onSelect).toHaveBeenCalledWith("issue-0");
+  });
+});
+
 describe("CompareInspector score block", () => {
   it("スコア・判定バッジ・3種の件数を出す", () => {
     renderInspector();
@@ -119,7 +145,7 @@ describe("CompareInspector issue list", () => {
   it("カードに bbox と signal / threshold の補助行を残す", () => {
     renderInspector();
 
-    const meta = within(screen.getAllByTestId("issue-card")[0]).getByTestId("issue-card-meta");
+    const meta = screen.getByTestId("issue-card-meta");
     expect(meta).toHaveTextContent(/x:\d+ y:\d+ w:\d+ h:\d+/);
     expect(meta).toHaveTextContent(/\S+: [\d.]+ \/ [\d.]+/);
   });

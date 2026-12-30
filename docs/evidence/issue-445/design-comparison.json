@@ -2,11 +2,11 @@
   "issue": 445,
   "tool": "compare_design (app/mcp-server, stdio)",
   "design": "DesignDiff - FigDiff Redesign.html (2026-11-15), Workspace, rendered in Chromium",
-  "viewport": "1440x900 @2x",
+  "viewport": "empty / setting は 1440x900 @2x。比較画面はデザインの窓の帯より下 1395x813 @2x",
   "areas": {
-    "empty": "プロジェクトのタブの帯より下",
-    "setting": "窓の上 310px（見出しとデザインにある3項目）",
-    "workspace": "画面全体。中身のデータが別物なので、合否ではなく参考値"
+    "empty": "プロジェクトのタブの帯より下。撮り直した絵は前回と同じバイト列なので、値はそのまま",
+    "setting": "窓の上 310px（見出しとデザインにある3項目）。撮り直した絵は前回と同じバイト列なので、値はそのまま",
+    "compare": "窓の帯より下の全面。デザインと同じ中身。製品の絵は e2e/design-parity.spec.ts で撮り直せる（絵はリポジトリに入れない）。side / slider / diff / design はデザインの表示切替の4つ"
   },
   "results": {
     "empty-dark": {
@@ -37,19 +37,79 @@
       "totalPixelCount": 570400,
       "totalRegionCount": 73
     },
-    "workspace-dark": {
+    "compare-side-dark": {
       "status": "FAIL",
-      "matchRate": 83.43,
-      "diffPixelCount": 859097,
-      "totalPixelCount": 5184000,
-      "totalRegionCount": 21
+      "matchRate": 93.91,
+      "diffPixelCount": 276081,
+      "totalPixelCount": 4536540,
+      "totalRegionCount": 26
     },
-    "workspace-light": {
+    "compare-side-light": {
       "status": "FAIL",
-      "matchRate": 79.79,
-      "diffPixelCount": 1047693,
-      "totalPixelCount": 5184000,
-      "totalRegionCount": 27
+      "matchRate": 94.46,
+      "diffPixelCount": 251533,
+      "totalPixelCount": 4536540,
+      "totalRegionCount": 22
+    },
+    "compare-slider-dark": {
+      "status": "FAIL",
+      "matchRate": 93.66,
+      "diffPixelCount": 287428,
+      "totalPixelCount": 4536540,
+      "totalRegionCount": 19
+    },
+    "compare-slider-light": {
+      "status": "FAIL",
+      "matchRate": 94.79,
+      "diffPixelCount": 236527,
+      "totalPixelCount": 4536540,
+      "totalRegionCount": 14
+    },
+    "compare-diff-dark": {
+      "status": "FAIL",
+      "matchRate": 85.84,
+      "diffPixelCount": 642208,
+      "totalPixelCount": 4536540,
+      "totalRegionCount": 18
+    },
+    "compare-diff-light": {
+      "status": "FAIL",
+      "matchRate": 86.56,
+      "diffPixelCount": 609925,
+      "totalPixelCount": 4536540,
+      "totalRegionCount": 13
+    },
+    "compare-design-dark": {
+      "status": "FAIL",
+      "matchRate": 94.34,
+      "diffPixelCount": 256843,
+      "totalPixelCount": 4536540,
+      "totalRegionCount": 25
+    },
+    "compare-design-light": {
+      "status": "FAIL",
+      "matchRate": 95.09,
+      "diffPixelCount": 222838,
+      "totalPixelCount": 4536540,
+      "totalRegionCount": 20
     }
+  },
+  "passLine": "matchRate 95 以上。下回る画面の残る差は remainingDifferences",
+  "remainingDifferences": {
+    "全ての比較画面": [
+      "製品にだけある部品: キャンバスに浮く操作（変更・範囲指定・問題を報告・差分を検出）、左の欄の下の移動ボタン、画面を追加、透過オーバーレイの切替、判定の札、一覧の下の測定値の行、右の欄の下の道具のタブ",
+      "デザインの中身どうしが合わない所: デザインは右の欄に案件の点 96、下の帯にページの一致 78% を出す。製品はどちらも今の比較の値 78",
+      "製品の実データの形: 課題の値は単位の無い数（デザインは ΔE 6.8・+8px・missing）、種類の名前は位置（デザインは余白）、一致した領域は名前と OK だけ",
+      "既定値の違い: しきい値は 10.0%（デザインの絵は 2.0%）。案件の点の色は最も悪いページの判定の色（デザインは緑）"
+    ],
+    "slider": [
+      "分割線が白（デザインは青）、実装側に課題の枠を出さない、画像の外枠の線と操作の案内文"
+    ],
+    "diff": [
+      "製品は実際の画素差分の絵を出す（デザインは実装の灰色の絵に課題の枠）。既存の機能なので残した"
+    ],
+    "design": [
+      "画像の外枠の線と操作の案内文。canvas の拡大描画で文字の縁がデザインより甘い（未確認: 差の内訳は測っていない）"
+    ]
   }
 }

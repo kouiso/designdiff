@@ -56,3 +56,18 @@ describe("条件記録のレポート互換性", () => {
     expect(markdown).toContain("Applied normalization and alignment");
   });
 });
+
+describe("色差しきい値の記録", () => {
+  it("比較で使った値を、Markdown と JSON の両方に残す", () => {
+    const result = CompareDesignResultSchema.parse({ ...legacy, threshold: 0.35 });
+
+    expect(generateMarkdownReport(result)).toContain("**Diff Threshold:** 35.0%");
+    expect(JSON.parse(generateJsonReport(result)).threshold).toBe(0.35);
+  });
+
+  it("値を持たない結果には行を作らない", () => {
+    expect(generateMarkdownReport(CompareDesignResultSchema.parse(legacy))).not.toContain(
+      "Diff Threshold",
+    );
+  });
+});
