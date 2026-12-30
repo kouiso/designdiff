@@ -21,6 +21,30 @@ describe("useSettingStore", () => {
     expect(state.isLoading).toBe(false);
   });
 
+  describe("差分のしきい値", () => {
+    it("次の起動で読み戻す", async () => {
+      localStorage.clear();
+      vi.mocked(window.electronAPI.getFigmaToken).mockResolvedValue(null);
+      useSettingStore.getState().setDefaultThreshold(0.35);
+      useSettingStore.setState({ defaultThreshold: 0.1 });
+
+      await useSettingStore.getState().loadSettings();
+
+      expect(useSettingStore.getState().defaultThreshold).toBe(0.35);
+    });
+
+    it.each(["", "abc", "-0.1", "1.5"])("保存値が %j なら既定値にする", async (saved) => {
+      localStorage.clear();
+      vi.mocked(window.electronAPI.getFigmaToken).mockResolvedValue(null);
+      localStorage.setItem("figdiff-threshold", saved);
+      useSettingStore.setState({ defaultThreshold: 0.35 });
+
+      await useSettingStore.getState().loadSettings();
+
+      expect(useSettingStore.getState().defaultThreshold).toBe(0.1);
+    });
+  });
+
   describe("setFigmaToken", () => {
     it("saves token via electronAPI and updates state", async () => {
       vi.mocked(window.electronAPI.saveFigmaToken).mockResolvedValueOnce(undefined);

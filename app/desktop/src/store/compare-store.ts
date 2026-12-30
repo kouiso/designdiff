@@ -7,7 +7,6 @@ import type {
 } from "@figdiff/shared";
 
 import { summarizeComparison } from "@/component/compare/compare-score";
-import { COMPARE_THRESHOLD } from "@/lib/compare-threshold";
 import { getFigmaNodeVerifier, type FigmaNodeVerificationSource } from "@/lib/platform";
 import {
   type DesktopFixVerification,
@@ -26,6 +25,7 @@ import {
   usePageResultStore,
 } from "@/store/page-result-store";
 import { useProjectStore } from "@/store/project-store";
+import { useSettingStore } from "@/store/setting-store";
 import { useTabStore } from "@/store/tab-store";
 
 export type ViewMode =
@@ -304,7 +304,7 @@ export const useCompareStore = create<CompareState>((set, get) => ({
     const fileKey = projectState.currentFileKey;
     const nodeId = projectState.selectedFrame?.id ?? null;
     const activeFixTarget = activeFixTargetFor(fixTarget, fileKey, nodeId, designImage);
-    const threshold = COMPARE_THRESHOLD;
+    const threshold = useSettingStore.getState().defaultThreshold;
     const conditions: FixComparisonConditions = {
       designImage,
       threshold,

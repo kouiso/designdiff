@@ -4,6 +4,7 @@ import type { DesktopCompareResult } from "@/service/image-compare";
 
 import { useCompareStore } from "./compare-store";
 import { useProjectStore } from "./project-store";
+import { useSettingStore } from "./setting-store";
 import { useTabStore } from "./tab-store";
 
 vi.mock("@/service/image-compare", () => ({
@@ -212,6 +213,18 @@ describe("useCompareStore", () => {
   });
 
   describe("runComparison", () => {
+    it("設定のしきい値を compareImages に渡す", async () => {
+      const { compareImages } = await import("@/service/image-compare");
+      vi.mocked(compareImages).mockRejectedValueOnce(new Error("stop"));
+      useSettingStore.setState({ defaultThreshold: 0.35 });
+      useCompareStore.setState({ designImage: "d", screenshotImage: "s" });
+
+      await useCompareStore.getState().runComparison();
+
+      expect(compareImages).toHaveBeenCalledWith(expect.objectContaining({ threshold: 0.35 }));
+      useSettingStore.setState({ defaultThreshold: 0.1 });
+    });
+
     it("designImage が null の場合 error セット", async () => {
       useCompareStore.setState({ designImage: null, screenshotImage: "img" });
       await useCompareStore.getState().runComparison();
