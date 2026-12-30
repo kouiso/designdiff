@@ -24,7 +24,7 @@ You are an expert build error resolution specialist. Your mission is to get buil
 npx tsc --noEmit --pretty
 npx tsc --noEmit --pretty --incremental false   # Show all errors
 npm run build
-npx eslint . --ext .ts,.tsx,.js,.jsx
+pnpm lint:oxlint
 ```
 
 ## Workflow
@@ -89,8 +89,8 @@ rm -rf .next node_modules/.cache && npm run build
 # Reinstall dependencies
 rm -rf node_modules package-lock.json && npm install
 
-# Fix ESLint auto-fixable
-npx eslint . --fix
+# Fix oxlint auto-fixable
+pnpm lint:oxlint:fix
 ```
 
 ## Success Metrics

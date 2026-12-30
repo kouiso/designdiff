@@ -13,7 +13,7 @@ designdiff を実弾(sample-corporate Figma など)で使い倒し、踏んだ�
 5. 台帳 `dogfood-gap-ledger.md` を更新
 
 ## 品質ゲート (safe)
-- 各 fix PR は CI(ci.yml) 全緑で merge（build/typecheck/test/check/lint:eslint）
+- 各 fix PR は CI(ci.yml) 全緑で merge（build/typecheck/test/check/lint:oxlint）
 - behavioral は merge 前に e2e/unit で観測。done詐称禁止
 - 外部 issue は顧客固有のデザイン文脈(URL/node/コピー/会社名)を伏せ、汎用 repro で記述
 

@@ -21,7 +21,7 @@ applyTo: "**/*.ts,**/*.tsx"
 ## `any`型の完全禁止
 
 - **対象**: `as any`, `any[]`, `: any`, `<any>`, `Promise<any>`
-- **例外**: ESLint設定許可ファイルのみ
+- **例外**: lint 設定（`.oxlintrc.json`）で許可したファイルのみ
 - **対処法**: 適切型定義、最小限インターフェース、zodスキーマ、ジェネリクス
 
 ```typescript

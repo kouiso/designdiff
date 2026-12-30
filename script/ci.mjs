@@ -11,7 +11,7 @@ const plans = {
   build: [["pnpm", "build"]],
   lint: [
     ["pnpm", "check"],
-    ["pnpm", "lint:eslint"],
+    ["pnpm", "lint:oxlint"],
   ],
   typecheck: [["pnpm", "typecheck"]],
   test: [

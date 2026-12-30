@@ -48,7 +48,7 @@ test("full and fast CI preserve cloud command profiles and stop on each tool fai
     for (const command of [
       "pnpm lint",
       "pnpm check",
-      "pnpm lint:eslint",
+      "pnpm lint:oxlint",
       "pnpm typecheck",
       "pnpm -r run test:coverage",
       "node script/oracle-compare.mjs self-test",

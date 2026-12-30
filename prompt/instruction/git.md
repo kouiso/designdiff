@@ -45,7 +45,7 @@ applyTo: "**"
 
 All PRs must pass:
 1. `pnpm lint` (Biome)
-2. `pnpm lint:eslint` (ESLint v9)
+2. `pnpm lint:oxlint` (oxlint, type-aware)
 3. `pnpm typecheck` (TypeScript)
 4. `pnpm test --run` (Vitest)
 

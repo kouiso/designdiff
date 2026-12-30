@@ -3,7 +3,6 @@
   "compilerOptions": {
     "noEmit": true,
     "jsx": "react-jsx",
-    "baseUrl": ".",
     "paths": {
       "@figdiff/credential-store": ["./package/credential-store/src/index.ts"],
       "@figdiff/shared": ["./package/shared/src/index.ts"],

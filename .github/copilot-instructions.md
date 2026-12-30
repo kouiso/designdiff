@@ -17,7 +17,7 @@ TypeScript/Node.js monorepo using Turborepo.
 |---|---|
 | Runtime | Node.js ≥25 + TypeScript |
 | Monorepo | Turborepo + pnpm workspaces |
-| Linter | Biome + ESLint |
+| Linter | Biome + oxlint |
 | Build | Turbo |
 | Testing | Vitest |
 
@@ -27,7 +27,8 @@ TypeScript/Node.js monorepo using Turborepo.
 pnpm install             # Install dependencies
 pnpm dev                 # Start all packages in dev mode
 pnpm build               # Build all packages
-pnpm lint                # Biome + ESLint lint
+pnpm lint                # Biome lint + arrow function check
+pnpm lint:oxlint         # oxlint (type-aware)
 pnpm typecheck           # TypeScript type check
 pnpm test                # Run tests
 ```
@@ -36,7 +37,7 @@ pnpm test                # Run tests
 
 - Comments: Japanese, explain *why* only (not what)
 - Commit messages: English, Conventional Commits (`feat:`, `fix:`, `chore:`, etc.)
-- No `any` types / No `@ts-ignore` / No `eslint-disable` (fix root cause)
+- No `any` types / No `@ts-ignore` / No `eslint-disable` / `oxlint-disable` (fix root cause)
 - `git reset --hard/--soft/--mixed` forbidden
 - `--no-verify` forbidden / `--force` forbidden (use `--force-with-lease` only)
 - Update `CHANGELOG.md` with every user-facing change (Keep a Changelog, SemVer). Behavioral changes, new tools, and breaking changes must land an entry in the same PR — a release diff without a changelog line is incomplete.
