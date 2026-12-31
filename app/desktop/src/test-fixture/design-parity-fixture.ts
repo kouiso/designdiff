@@ -67,7 +67,8 @@ function drawScreen(build: boolean, ratio: number): string {
   const context = canvas.getContext("2d");
   if (!context) throw new Error("canvas 2d context is unavailable");
   context.scale(ratio, ratio);
-  context.textBaseline = "middle";
+  // 座標と字の基線は、デザインの HTML の画面を 320x660 に直して測った値。
+  context.textBaseline = "alphabetic";
 
   const box = (x: number, y: number, w: number, h: number, r: number, fill: string) => {
     context.fillStyle = fill;
@@ -82,7 +83,11 @@ function drawScreen(build: boolean, ratio: number): string {
     size: number,
     weight: number,
     color: string,
-    { align = "left", mono = false }: { align?: CanvasTextAlign; mono?: boolean } = {},
+    {
+      align = "left",
+      mono = false,
+      spacing = 0,
+    }: { align?: CanvasTextAlign; mono?: boolean; spacing?: number } = {},
   ) => {
     const family = mono
       ? "'JetBrains Mono Variable', monospace"
@@ -90,54 +95,61 @@ function drawScreen(build: boolean, ratio: number): string {
     context.font = `${weight} ${size}px ${family}`;
     context.fillStyle = color;
     context.textAlign = align;
+    context.letterSpacing = `${spacing}px`;
     context.fillText(value, x, y);
   };
 
   box(0, 0, SCREEN.width, SCREEN.height, 26, "#0E1116");
-  text("9:41", 22, 22, 12, 700, "#fff", { mono: true });
-  text("•••  ▾  ▮", 298, 22, 12, 700, "#fff", { align: "right" });
-  text("おはよう、Kenji", 22, 61, 13, 400, "#8A93A6");
-  text("残高ホーム", 22, 87, 25, build ? 600 : 700, "#fff");
+  text("9:41", 22, 26, 12, 700, "#fff", { mono: true, spacing: -0.12 });
+  text("•••", 263.5, 26, 12, 700, "#fff");
+  text("▾", 281.4, 26, 12, 700, "#fff");
+  text("▮", 291.4, 26, 12, 700, "#fff");
+  text("おはよう、Kenji", 22, 65, 13, 400, "#8A93A6");
+  text("残高ホーム", 22, 97, 25, build ? 600 : 700, "#fff", { spacing: -0.5 });
 
-  const gradient = context.createLinearGradient(22, 122, 298, 273);
+  const gradient = context.createLinearGradient(53.5, 89.5, 266.5, 302.5);
   gradient.addColorStop(0, "#3B5BDB");
   gradient.addColorStop(1, "#5C3BDB");
   context.fillStyle = gradient;
   context.beginPath();
-  context.roundRect(22, 122, 276, 151, 20);
+  context.roundRect(22, 121, 276, 150, 20);
   context.fill();
-  text("利用可能残高", 42, 148, 12, 400, "rgba(255,255,255,.8)");
-  text("¥482,300", 42, 184, 30, 700, "#fff", { mono: true });
+  text("利用可能残高", 42, 151, 12, 400, "rgba(255,255,255,.8)");
+  text("¥482,300", 42, 193, 30, 700, "#fff", { mono: true, spacing: -0.3 });
   if (!build) {
-    box(195, 179, 44, 19, 8, "rgba(255,255,255,.22)");
-    text("+2.4%", 217, 189, 11, 700, "#fff", { align: "center" });
+    box(191.6, 179, 43.2, 18, 8, "rgba(255,255,255,.22)");
+    text("+2.4%", 213.2, 192, 11, 700, "#fff", { align: "center" });
   }
   ["送金", "請求", "チャージ"].forEach((label, index) => {
     const x = 42 + index * 82;
-    box(x, 220, 72, 35, 11, "rgba(255,255,255,.16)");
-    text(label, x + 36, 238, 12, 700, "#fff", { align: "center" });
+    box(x, 218, 72, 35, 11, "rgba(255,255,255,.16)");
+    text(label, x + 36, 239, 12, 700, "#fff", { align: "center" });
   });
 
   // 実装側はカード下の余白が 8px 広い。
   const shift = build ? 8 : 0;
-  text("最近の取引", 22, 306 + shift, 13, 700, "#B7BECC");
+  text("最近の取引", 22, 308 + shift, 13, 700, "#B7BECC");
   const rows = [
     ["Starbucks Coffee", "−¥680", "#E8743B"],
     ["給与 振込", "+¥320,000", "#2FB67C"],
     ["Amazon.co.jp", "−¥4,280", "#E84B6B"],
   ] as const;
   rows.forEach(([name, amount, color], index) => {
-    const y = 324 + shift + index * 70;
+    const y = 323 + shift + index * 70;
     box(22, y, 276, 60, 16, "#161A22");
     box(36, y + 12, 36, 36, 12, color);
-    text(name, 84, y + 22, 13.5, 600, "#fff");
-    text("今日", 84, y + 40, 11, 400, "#7C8696");
+    text(name, 84, y + 27.5, 13.5, 600, "#fff");
+    text("今日", 84, y + 42.5, 11, 400, "#7C8696");
     const amountColor = amount.startsWith("+") ? "#3FD08A" : "#fff";
-    text(amount, 284, y + 30, 13, 700, amountColor, { align: "right", mono: true });
+    text(amount, 284, y + 34.5, 13, 700, amountColor, {
+      align: "right",
+      mono: true,
+      spacing: -0.13,
+    });
   });
 
   box(22, 584, 276, 50, build ? 14 : 16, build ? "#4C6EF5" : "#3B5BDB");
-  text("新しい送金を作成", 160, 609, 15, 700, "#fff", { align: "center" });
+  text("新しい送金を作成", 160, 614, 15, 700, "#fff", { align: "center" });
   return canvas.toDataURL("image/png");
 }
 
