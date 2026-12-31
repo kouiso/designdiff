@@ -6,7 +6,7 @@
   "areas": {
     "empty": "プロジェクトのタブの帯より下。撮り直した絵は前回と同じバイト列なので、値はそのまま",
     "setting": "窓の上 310px（見出しとデザインにある3項目）。撮り直した絵は前回と同じバイト列なので、値はそのまま",
-    "compare": "窓の帯より下の全面。デザインと同じ中身。製品の絵は e2e/design-parity.spec.ts で撮り直せる（絵はリポジトリに入れない）。side / slider / diff / design はデザインの表示切替の4つ"
+    "compare": "窓の帯 (42px) より下の全面。デザインと同じ中身。デザインの絵は e2e/design-capture.spec.ts (HTML は FIGDIFF_DESIGN_HTML で渡す)、製品の絵は e2e/design-parity.spec.ts で、どちらも 2790x1626 で撮る (絵はリポジトリに入れない)。side / slider / diff / design はデザインの表示切替の4つ"
   },
   "results": {
     "empty-dark": {
@@ -39,62 +39,62 @@
     },
     "compare-side-dark": {
       "status": "FAIL",
-      "matchRate": 93.9,
-      "diffPixelCount": 276690,
+      "matchRate": 95.51,
+      "diffPixelCount": 203809,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 27
+      "totalRegionCount": 21
     },
     "compare-side-light": {
       "status": "FAIL",
-      "matchRate": 94.45,
-      "diffPixelCount": 251922,
+      "matchRate": 95.5,
+      "diffPixelCount": 204002,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 24
+      "totalRegionCount": 28
     },
     "compare-slider-dark": {
       "status": "FAIL",
-      "matchRate": 94.09,
-      "diffPixelCount": 268316,
+      "matchRate": 95.63,
+      "diffPixelCount": 198181,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 19
+      "totalRegionCount": 16
     },
     "compare-slider-light": {
       "status": "FAIL",
-      "matchRate": 94.82,
-      "diffPixelCount": 235061,
+      "matchRate": 95.65,
+      "diffPixelCount": 197150,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 15
+      "totalRegionCount": 20
     },
     "compare-diff-dark": {
       "status": "FAIL",
-      "matchRate": 85.83,
-      "diffPixelCount": 642897,
-      "totalPixelCount": 4536540,
-      "totalRegionCount": 19
-    },
-    "compare-diff-light": {
-      "status": "FAIL",
-      "matchRate": 86.54,
-      "diffPixelCount": 610597,
+      "matchRate": 87.49,
+      "diffPixelCount": 567351,
       "totalPixelCount": 4536540,
       "totalRegionCount": 15
     },
+    "compare-diff-light": {
+      "status": "FAIL",
+      "matchRate": 87.64,
+      "diffPixelCount": 560757,
+      "totalPixelCount": 4536540,
+      "totalRegionCount": 20
+    },
     "compare-design-dark": {
       "status": "FAIL",
-      "matchRate": 94.47,
-      "diffPixelCount": 250696,
+      "matchRate": 95.98,
+      "diffPixelCount": 182409,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 25
+      "totalRegionCount": 19
     },
     "compare-design-light": {
       "status": "FAIL",
-      "matchRate": 95.13,
-      "diffPixelCount": 220784,
+      "matchRate": 95.94,
+      "diffPixelCount": 184031,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 22
+      "totalRegionCount": 24
     }
   },
-  "passLine": "matchRate 95 以上。下回る画面の残る差は remainingDifferences",
+  "passLine": "matchRate 95 以上。差分表示の2枚が下回る。比較画面の8枚は 95 以上でも本ツールの status は FAIL。残る差は remainingDifferences",
   "remainingDifferences": {
     "全ての比較画面": [
       "製品にだけある部品: キャンバスに浮く操作（変更・範囲指定・問題を報告・差分を検出）、左の欄の下の移動ボタン、画面を追加、透過オーバーレイの切替、判定の札、一覧の下の測定値の行、右の欄の下の道具のタブ",
@@ -107,7 +107,11 @@
       "製品は実際の画素差分の絵を出す（デザインは実装の灰色の絵に課題の枠）。既存の機能なので残した"
     ],
     "理由の部品の外": [
-      "部品の矩形ごとに差分画素を数えると、製品にだけある部品・デザイン内の値の食い違い・しきい値の値・差分表示の実画素の絵を除いても、全画素の 2.7〜4.7% が残る（右の欄 1.6〜1.9、差分表示以外は画像の中 0.6〜1.3、左の欄 0.7〜0.8、ほか。一致カードの中身はここに入れた）。この中身は切り分けていない（未確認）"
+      "並べる表示 (暗) は、上の理由の部品の外に全画素の 3.18% が残る (一致カードの中身を含む数え方)。撮り方を直す前は同じ数え方で 4.70%",
+      "4.70 → 3.18 の内訳: デザインの絵が 2788x1624 で撮れて引き伸ばされていた分 -1.50、製品の切り抜きがタブの帯を 40px と見ていた分 (実際は 42px) -0.13、比較用の画面の絵の座標をデザインの実測にそろえた分 +0.11",
+      "3.18% の場所別 (全画素比): 画像の中 1.09、同じ語で 1px を超える配置の違い 0.82、線と箱のふち 0.78、片側にしかない語 0.15、平らな面の色違い 0.13、分類できない 0.10、角丸・影 0.06、同じ語で 1px 以内のずれ 0.04、同じ位置の文字 0.02。画素の場所で分けた数で、原因を1画素ずつ確かめた物ではない。配置の違いには、「画面を追加」が入る分だけ下の案件がずれる影響を含む",
+      "実装とデザインの違いで残る物の例: 左の木の行の間隔 (ページ 30px に対して 32px、案件 34px に対して 36px)、課題カードの高さ (80px に対して 88px) と角丸 (8px に対して 5px)、一部の字の大きさと太さ、中央の画像の位置 (1〜2px)、一致した領域の枠 (選んでいない時は製品に出ない)",
+      "画像の中の残りは、画像の位置の違い (おおよそ半分)、比較用の画面を canvas で描くことによる字の描かれ方の違い (デザインは HTML の文字)、一致した領域の枠 (デザインは実装側に常に出し、製品は一致カードを選んだ時だけ出す。枠の線で全画素の約 0.10%)"
     ]
   }
 }

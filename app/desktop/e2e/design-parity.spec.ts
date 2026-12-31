@@ -7,7 +7,7 @@ import { expect, type Page, test } from "@playwright/test";
 // デザインの HTML の Workspace 案は、窓の帯より下が 1395x813。製品の窓の帯 (プロジェクトのタブ) を
 // 足した大きさで開き、帯より下を撮ると、同じ大きさの絵どうしを比べられる。
 const WORKSPACE = { width: 1395, height: 813 };
-const TAB_BAR_HEIGHT = 40;
+const TAB_BAR_HEIGHT = 42;
 
 // 証跡の更新は ISSUE_445_EVIDENCE=1 のときだけ docs/ に書く。通常実行では追跡ファイルを汚さない。
 const OUT_DIR = process.env.ISSUE_445_EVIDENCE
@@ -83,6 +83,8 @@ const seed = (page: Page, imageRatio?: number) =>
 
 const shot = async (page: Page, name: string) => {
   await page.mouse.move(0, 0);
+  // 帯の高さがずれると、製品の絵だけが上下にずれてデザインと比べられる。
+  expect((await page.locator("aside").first().boundingBox())?.y).toBe(TAB_BAR_HEIGHT);
   await page.screenshot({
     path: resolve(OUT_DIR, `${name}.png`),
     animations: "disabled",
