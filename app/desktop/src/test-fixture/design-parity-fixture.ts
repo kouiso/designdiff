@@ -149,7 +149,7 @@ const ISSUES: DiffIssue[] = [
     severity: "critical",
     figmaNodeId: "d1",
     evidence: {
-      signal: "deltaE",
+      signal: "delta_e_2000",
       value: 6.8,
       threshold: 2,
       expected: "#3B5BDB",
@@ -162,7 +162,13 @@ const ISSUES: DiffIssue[] = [
     kind: "position",
     severity: "major",
     figmaNodeId: "d2",
-    evidence: { signal: "offset", value: 8, threshold: 2, expected: "24px", actual: "32px" },
+    evidence: {
+      signal: "translation_offset",
+      value: 8,
+      threshold: 2,
+      expected: "24px",
+      actual: "32px",
+    },
   },
   {
     regionId: "d3",

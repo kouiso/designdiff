@@ -502,7 +502,7 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
                   ) : viewMode === "side_by_side" ? (
                     <SideBySideView activeKey={activeKey} onSelect={selectFromCanvas} />
                   ) : (
-                    <CompareCanvas />
+                    <CompareCanvas activeKey={activeKey} onSelect={selectFromCanvas} />
                   )}
                 </div>
               </div>

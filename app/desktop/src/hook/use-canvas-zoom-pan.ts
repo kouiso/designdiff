@@ -12,6 +12,37 @@ interface UseCanvasZoomPanOptions {
   initialScale?: number;
 }
 
+// 焦点の枠を動かして見せる時に、窓の端から空ける幅。上下は浮いた操作の列を避ける。
+const FOCUS_MARGIN = { x: 30, y: 52 };
+
+/** 範囲が窓の外にある時に、見える位置まで動かす量。窓より大きい範囲は、始まりを窓の端に合わせる。 */
+function panDelta(start: number, end: number, viewStart: number, viewEnd: number): number {
+  if (start >= viewStart && end <= viewEnd) return 0;
+  if (end - start > viewEnd - viewStart || start < viewStart) return viewStart - start;
+  return viewEnd - end;
+}
+
+/**
+ * 焦点の枠を窓の中へ入れる移動量。分割表示のように左側を切り取って見せる要素は、
+ * data-visible-from (切り取る位置の割合) を持つので、見えている部分を基準にする。
+ */
+function panIntoView(container: HTMLElement, target: HTMLElement): { x: number; y: number } {
+  const view = container.getBoundingClientRect();
+  const rect = target.getBoundingClientRect();
+  if (view.width === 0 || view.height === 0) return { x: 0, y: 0 };
+
+  let left = rect.left;
+  const clip = target.closest<HTMLElement>("[data-visible-from]");
+  if (clip) {
+    const bounds = clip.getBoundingClientRect();
+    left = Math.max(left, bounds.left + bounds.width * Number(clip.dataset.visibleFrom));
+  }
+  return {
+    x: panDelta(left, rect.right, view.left + FOCUS_MARGIN.x, view.right - FOCUS_MARGIN.x),
+    y: panDelta(rect.top, rect.bottom, view.top + FOCUS_MARGIN.y, view.bottom - FOCUS_MARGIN.y),
+  };
+}
+
 /**
  * Figma風のキャンバス操作を提供するカスタムフック
  *
@@ -25,6 +56,10 @@ interface UseCanvasZoomPanOptions {
  * - スペースキー + ドラッグ: パン
  * - 中クリック + ドラッグ: パン
  * - Ctrl/Cmd + 0: 100%表示にリセット
+ *
+ * data-pan-into-view を持つ要素に焦点が移ると、見える位置までパンする。
+ * コンテナは overflow: clip にする。hidden だと焦点の移動でブラウザが中を送り、
+ * transform のリセットでは戻せなくなる。
  */
 export function useCanvasZoomPan({
   minScale = 0.1,
@@ -180,10 +215,19 @@ export function useCanvasZoomPan({
       state.swallowClick = false;
     };
 
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target;
+      if (!(target instanceof HTMLElement) || !target.hasAttribute("data-pan-into-view")) return;
+      const delta = panIntoView(container, target);
+      if (delta.x === 0 && delta.y === 0) return;
+      setTransform((prev) => ({ ...prev, x: prev.x + delta.x, y: prev.y + delta.y }));
+    };
+
     // passive: false でホイールのpreventDefaultを有効化
     container.addEventListener("wheel", onWheel, { passive: false });
     container.addEventListener("mousedown", onMouseDown);
     container.addEventListener("click", onClickCapture, true);
+    container.addEventListener("focusin", onFocusIn);
     // mousemove/mouseup は window で捕捉（コンテナ外にドラッグしても追従）
     window.addEventListener("mousemove", onMouseMove);
     window.addEventListener("mouseup", onMouseUp);
@@ -192,6 +236,7 @@ export function useCanvasZoomPan({
       container.removeEventListener("wheel", onWheel);
       container.removeEventListener("mousedown", onMouseDown);
       container.removeEventListener("click", onClickCapture, true);
+      container.removeEventListener("focusin", onFocusIn);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mouseup", onMouseUp);
     };
