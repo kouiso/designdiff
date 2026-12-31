@@ -6,7 +6,11 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/component/ui/button";
 import { useCanvasZoomPan } from "@/hook/use-canvas-zoom-pan";
 import { cn } from "@/lib/util";
+import type { DesktopCompareResult } from "@/service/image-compare";
 import { useCompareStore, type ViewMode } from "@/store/compare-store";
+
+import { RegionBoxLayer } from "./region-boxes";
+import { placeSides } from "./side-by-side-placement";
 
 // --- Drawing functions per view mode ---
 
@@ -56,13 +60,6 @@ function drawSplitScreen(
     ctx.drawImage(screenshot, 0, 0);
     ctx.restore();
   }
-  // 分割線は重なった画像上で常に判別できるコントラストを優先するため。
-  ctx.strokeStyle = "#fff";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(splitX, 0);
-  ctx.lineTo(splitX, canvas.height);
-  ctx.stroke();
 }
 
 function drawBlendedDiff(
@@ -187,6 +184,13 @@ function CanvasTags({
       {viewMode === "split_screen" && (
         <>
           {build && <CanvasTag {...build} side="right" />}
+          {/* canvas に描くとテーマの切り替えで色が追従しないので、要素で重ねる。 */}
+          <span
+            aria-hidden="true"
+            data-testid="split-line"
+            className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2"
+            style={{ left: `${splitPosition * 100}%`, background: "var(--cobalt)" }}
+          />
           <span
             aria-hidden="true"
             data-testid="split-handle"
@@ -229,13 +233,80 @@ function CanvasTag({
   );
 }
 
+interface SplitFrame {
+  width: number;
+  height: number;
+  shotWidth: number;
+  shotHeight: number;
+}
+
+/** 分割表示の実装側 (分割線の右) にだけ、比較で出た領域の枠を重ねる。 */
+function SplitRegions({
+  result,
+  frame,
+  splitPosition,
+  activeKey,
+  onSelect,
+}: {
+  result: DesktopCompareResult;
+  frame: SplitFrame;
+  splitPosition: number;
+  activeKey: string | null;
+  onSelect: (key: string) => void;
+}) {
+  // 分割表示は実装の画像を素の大きさで置く。比較キャンバスがその上のどこに当たるかを求める。
+  const geometry = result.comparisonGeometry;
+  const { screenshot } = placeSides(geometry);
+  const scaleX = frame.shotWidth / screenshot.width;
+  const scaleY = frame.shotHeight / screenshot.height;
+  const percent = (value: number, total: number): string => `${(value / total) * 100}%`;
+
+  return (
+    // 実装の画像がキャンバスより大きいと枠が画像の外へ出るので、端で切る。
+    // 上と右の余りは、選んだ枠の値の札が切れないための分。
+    <div
+      data-testid="split-regions"
+      className="pointer-events-none absolute inset-0"
+      style={{ clipPath: `inset(-24px -48px -4px ${splitPosition * 100}%)` }}
+    >
+      <RegionBoxLayer
+        result={result}
+        activeKey={activeKey}
+        onSelect={onSelect}
+        style={{
+          left: percent((0 - screenshot.left) * scaleX, frame.width),
+          top: percent((0 - screenshot.top) * scaleY, frame.height),
+          width: percent(geometry.canvas_width * scaleX, frame.width),
+          height: percent(geometry.canvas_height * scaleY, frame.height),
+          right: "auto",
+          bottom: "auto",
+        }}
+      />
+    </div>
+  );
+}
+
+// 押す操作の手ぶれで分割線が飛んだり、枠を選べなくなったりしないための遊び (px)。
+const DRAG_TOLERANCE = 3;
+
 // --- Main component ---
 
-export function CompareCanvas() {
+export function CompareCanvas({
+  activeKey = null,
+  onSelect,
+}: {
+  activeKey?: string | null;
+  /** 渡すと、分割表示の実装側に押せる枠を出す。 */
+  onSelect?: (key: string) => void;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [splitPosition, setSplitPosition] = useState(0.5);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const [isDraggingMode, setIsDraggingMode] = useState(false);
+  const [splitFrame, setSplitFrame] = useState<SplitFrame | null>(null);
+  // 枠の上から線を引いた時の click は、選択にしない。
+  const draggedRef = useRef(false);
+  const pressedAtRef = useRef({ x: 0, y: 0 });
 
   // Cache loaded images to avoid re-decoding on every opacity/split change
   const imageCacheRef = useRef<{
@@ -302,6 +373,17 @@ export function CompareCanvas() {
         dragOffset,
         diffBase64: diffImageBase64,
       });
+
+      setSplitFrame(
+        viewMode === "split_screen" && screenshot
+          ? {
+              width: canvas.width,
+              height: canvas.height,
+              shotWidth: screenshot.width,
+              shotHeight: screenshot.height,
+            }
+          : null,
+      );
     };
 
     draw().catch((e) => setError(String(e)));
@@ -316,20 +398,26 @@ export function CompareCanvas() {
     setError,
   ]);
 
-  const handleMouseDown = () => {
+  const handleMouseDown = (e: React.MouseEvent) => {
+    draggedRef.current = false;
+    pressedAtRef.current = { x: e.clientX, y: e.clientY };
     if (viewMode === "draggable_overlay" || viewMode === "split_screen") {
       setIsDraggingMode(true);
     }
   };
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const handleMouseMove = (e: React.MouseEvent) => {
+    const { x: pressedX, y: pressedY } = pressedAtRef.current;
+    if (isDraggingMode && Math.hypot(e.clientX - pressedX, e.clientY - pressedY) > DRAG_TOLERANCE) {
+      draggedRef.current = true;
+    }
     if (viewMode === "draggable_overlay" && isDraggingMode) {
       setDragOffset((prev) => ({
         x: prev.x + e.movementX / scale,
         y: prev.y + e.movementY / scale,
       }));
     }
-    if (viewMode === "split_screen" && isDraggingMode && canvasRef.current) {
+    if (viewMode === "split_screen" && draggedRef.current && isDraggingMode && canvasRef.current) {
       const rect = canvasRef.current.getBoundingClientRect();
       const x = e.clientX - rect.left;
       setSplitPosition(Math.max(0, Math.min(1, x / rect.width)));
@@ -340,6 +428,16 @@ export function CompareCanvas() {
     setIsDraggingMode(false);
   };
 
+  const handleClickCapture = (e: React.MouseEvent) => {
+    // detail が 0 の click はキーボード操作なので通す。
+    if (draggedRef.current && e.detail > 0) e.stopPropagation();
+    draggedRef.current = false;
+  };
+
+  const isSplit = viewMode === "split_screen";
+  // 分割とデザインのみは、デザインに無い外枠と案内文を出さない。案内は title に残す。
+  const bare = isSplit || viewMode === "design_only";
+
   return (
     <div
       ref={containerRef}
@@ -348,15 +446,22 @@ export function CompareCanvas() {
     >
       {/* 小さい画像は中央に、大きい画像は操作の列を避けた左上から置く。 */}
       <div className="flex h-full w-full px-[30px] py-[52px]" style={transformStyle}>
-        <div className="relative m-auto h-fit w-fit shrink-0">
+        {/* 枠は画像に重ねた別の要素なので、引く操作は画像と枠をまとめた外側で受ける。 */}
+        <div
+          role="presentation"
+          className="relative m-auto h-fit w-fit shrink-0"
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={handleMouseUp}
+          onMouseLeave={handleMouseUp}
+          onClickCapture={handleClickCapture}
+        >
           <canvas
             ref={canvasRef}
-            onMouseDown={handleMouseDown}
-            onMouseMove={handleMouseMove}
-            onMouseUp={handleMouseUp}
-            onMouseLeave={handleMouseUp}
+            title={bare ? t("canvas.hint") : undefined}
             className={cn(
-              "block border bg-background",
+              "block",
+              !bare && "border bg-background",
               viewMode === "draggable_overlay"
                 ? "cursor-move"
                 : viewMode === "split_screen"
@@ -366,6 +471,15 @@ export function CompareCanvas() {
             role="img"
             aria-label={t("compare.canvasLabel")}
           />
+          {isSplit && compareResult && splitFrame && onSelect && (
+            <SplitRegions
+              result={compareResult}
+              frame={splitFrame}
+              splitPosition={splitPosition}
+              activeKey={activeKey}
+              onSelect={onSelect}
+            />
+          )}
           {(designImage || screenshotImage) && (
             <CanvasTags
               viewMode={viewMode}
@@ -380,9 +494,11 @@ export function CompareCanvas() {
       <div className="absolute right-2 bottom-2 rounded-md bg-card/90 px-2 py-1 text-muted-foreground text-xs shadow-sm backdrop-blur-sm">
         {Math.round(scale * 100)}%
       </div>
-      <div className="absolute bottom-2 left-2 rounded-md bg-card/90 px-2 py-1 text-muted-foreground text-xs shadow-sm backdrop-blur-sm">
-        {t("canvas.hint")}
-      </div>
+      {!bare && (
+        <div className="absolute bottom-2 left-2 rounded-md bg-card/90 px-2 py-1 text-muted-foreground text-xs shadow-sm backdrop-blur-sm">
+          {t("canvas.hint")}
+        </div>
+      )}
       <Button
         variant="ghost"
         size="sm"

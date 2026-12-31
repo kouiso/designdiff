@@ -37,6 +37,22 @@ function renderInspector(overrides: Partial<Parameters<typeof CompareInspector>[
   return { onRecompare };
 }
 
+describe("CompareInspector の値の単位", () => {
+  it("色は ΔE、平行移動は px を付けて出す", () => {
+    const result = buildInspectorFixture();
+    const [color, position] = result.diffReport?.issues ?? [];
+    if (!result.diffReport || !color || !position) throw new Error("fixture has no issues");
+    result.diffReport.issues = [
+      { ...color, evidence: { ...color.evidence, signal: "delta_e_2000" } },
+      { ...position, evidence: { ...position.evidence, signal: "translation_offset" } },
+    ];
+    renderInspector({ compareResult: result });
+
+    const values = screen.getAllByTestId("issue-card-value").map((value) => value.textContent);
+    expect(values).toEqual(["ΔE 6.8", "8px"]);
+  });
+});
+
 describe("CompareInspector selection", () => {
   it("最初の課題を選んだ状態で出し、押したカードの詳細に切り替える", () => {
     renderInspector();

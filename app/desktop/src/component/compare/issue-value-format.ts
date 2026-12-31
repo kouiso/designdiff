@@ -1,3 +1,5 @@
+import type { DiffIssue } from "@figdiff/shared";
+
 const EMPTY_VALUE = "—";
 const MAX_DECIMALS = 3;
 
@@ -30,4 +32,16 @@ export function formatIssueValue(value: unknown): string {
     return stringifyObject(value);
   }
   return String(value);
+}
+
+/**
+ * カードと枠の札に出す差の大きさ。単位は指標から分かるものだけに付ける。
+ * SSIM のような単位の無い指標は値だけにする。
+ */
+export function formatIssueDelta({ kind, evidence }: Pick<DiffIssue, "kind" | "evidence">): string {
+  if (kind === "missing") return "missing";
+  const value = formatIssueValue(evidence.value);
+  if (evidence.signal === "delta_e_2000") return `ΔE ${value}`;
+  if (evidence.signal === "translation_offset") return `${value}px`;
+  return value;
 }

@@ -65,6 +65,118 @@ describe("CompareCanvas", () => {
     expect(screen.getByTestId("canvas-tag")).toHaveTextContent("DIFF");
   });
 
+  it.each([
+    "split_screen",
+    "design_only",
+  ] as const)("%s は画像の外枠と操作の案内文を出さず、案内は title に残す", (viewMode) => {
+    useCompareStore.setState({ designImage: "d", screenshotImage: "s", viewMode });
+    render(<CompareCanvas />);
+    const canvas = screen.getByRole("img");
+
+    expect(canvas.className).not.toContain("border");
+    expect(canvas).toHaveAttribute("title", expect.stringContaining("Ctrl+ホイール"));
+    expect(screen.queryByText(/Ctrl\+ホイール/)).not.toBeInTheDocument();
+  });
+
+  it("ほかの表示は、画像の外枠と操作の案内文を残す", () => {
+    useCompareStore.setState({ designImage: "d", screenshotImage: "s" });
+    render(<CompareCanvas />);
+
+    expect(screen.getByRole("img").className).toContain("border");
+    expect(screen.getByText(/Ctrl\+ホイール/)).toBeInTheDocument();
+  });
+
+  describe("分割表示の課題の枠", () => {
+    // canvas の mock は本物の img しか描けないので、寸法と読み込みの完了だけを持たせた img を返す。
+    beforeEach(() => {
+      vi.stubGlobal("Image", function StubImage() {
+        const element = document.createElement("img");
+        Object.defineProperty(element, "width", { get: () => 320 });
+        Object.defineProperty(element, "height", { get: () => 660 });
+        Object.defineProperty(element, "src", {
+          set: () => queueMicrotask(() => element.onload?.(new Event("load"))),
+        });
+        return element;
+      });
+      useCompareStore.setState({
+        designImage: "d",
+        screenshotImage: "s",
+        viewMode: "split_screen",
+        compareResult: buildInspectorFixture(),
+      });
+    });
+
+    it("実装側に枠を出し、分割線の右だけを見せる", async () => {
+      render(<CompareCanvas activeKey="issue-0" onSelect={vi.fn()} />);
+
+      await waitFor(() => expect(screen.getAllByTestId("region-box")).toHaveLength(3));
+      expect(screen.getByTestId("split-regions").style.clipPath).toBe(
+        "inset(-24px -48px -4px 50%)",
+      );
+      expect(screen.getByTestId("split-line").style.left).toBe("50%");
+      expect(screen.getByTestId("split-line").style.background).toBe("var(--cobalt)");
+    });
+
+    it("範囲指定した比較の枠は、実装の画像の切り出した位置に重ねる", async () => {
+      const result = buildInspectorFixture();
+      useCompareStore.setState({
+        compareResult: {
+          ...result,
+          comparisonGeometry: {
+            ...result.comparisonGeometry,
+            canvas_width: 160,
+            canvas_height: 330,
+            crop_region: { x: 32, y: 66, width: 160, height: 330 },
+          },
+        },
+      });
+      render(<CompareCanvas activeKey="issue-0" onSelect={vi.fn()} />);
+
+      await waitFor(() => expect(screen.getAllByTestId("region-box")).toHaveLength(3));
+      const layer = screen.getByTestId("split-regions").firstElementChild;
+      expect(layer).toHaveStyle({ left: "10%", top: "10%", width: "50%", height: "50%" });
+    });
+
+    it("枠を押すと選び、枠から分割線を引いた後の click では選ばない", async () => {
+      const onSelect = vi.fn();
+      render(<CompareCanvas activeKey="issue-0" onSelect={onSelect} />);
+      await waitFor(() => expect(screen.getAllByTestId("region-box")).toHaveLength(3));
+      const box = screen.getAllByTestId("region-box")[1];
+      if (!box) throw new Error("box is missing");
+
+      fireEvent.mouseDown(box, { button: 0 });
+      fireEvent.mouseUp(box);
+      fireEvent.click(box, { detail: 1 });
+      expect(onSelect).toHaveBeenCalledWith("issue-1");
+
+      onSelect.mockClear();
+      fireEvent.mouseDown(box, { button: 0 });
+      fireEvent.mouseMove(box, { clientX: 40 });
+      fireEvent.mouseUp(box);
+      fireEvent.click(box, { detail: 1 });
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it("押した時の手ぶれ (数px) は分割線を動かさず、選択にする", async () => {
+      const onSelect = vi.fn();
+      render(<CompareCanvas activeKey="issue-0" onSelect={onSelect} />);
+      await waitFor(() => expect(screen.getAllByTestId("region-box")).toHaveLength(3));
+      const box = screen.getAllByTestId("region-box")[1];
+      if (!box) throw new Error("box is missing");
+      Object.defineProperty(screen.getByRole("img"), "getBoundingClientRect", {
+        value: () => ({ left: 0, width: 100 }),
+      });
+
+      fireEvent.mouseDown(box, { button: 0, clientX: 80, clientY: 10 });
+      fireEvent.mouseMove(box, { clientX: 82, clientY: 11 });
+      fireEvent.mouseUp(box);
+      fireEvent.click(box, { detail: 1 });
+
+      expect(onSelect).toHaveBeenCalledWith("issue-1");
+      expect(screen.getByTestId("split-line").style.left).toBe("50%");
+    });
+  });
+
   it("canvas 要素がレンダリングされる", () => {
     render(<CompareCanvas />);
     expect(screen.getByRole("img")).toBeInTheDocument();
@@ -201,9 +313,6 @@ describe("CompareCanvas", () => {
     await waitFor(() => expect(context?.drawImage).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 0));
     context?.rect.mockClear();
-    context?.moveTo.mockClear();
-    context?.lineTo.mockClear();
-    context?.stroke.mockClear();
     context?.__clearEvents();
 
     fireEvent.mouseDown(canvas);
@@ -219,17 +328,12 @@ describe("CompareCanvas", () => {
       expect(events).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ type: "rect", props: { x: 0, y: 0, width: 0, height: 60 } }),
-          expect.objectContaining({ type: "moveTo", props: { x: 0, y: 0 } }),
-          expect.objectContaining({ type: "lineTo", props: { x: 0, y: 60 } }),
-          expect.objectContaining({ type: "stroke" }),
         ]),
       );
     });
+    expect(screen.getByTestId("split-line").style.left).toBe("0%");
 
     context?.rect.mockClear();
-    context?.moveTo.mockClear();
-    context?.lineTo.mockClear();
-    context?.stroke.mockClear();
     context?.__clearEvents();
     const rightMoveEvent = new MouseEvent("mousemove", { bubbles: true });
     Object.defineProperties(rightMoveEvent, {
@@ -242,12 +346,10 @@ describe("CompareCanvas", () => {
       expect(events).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ type: "rect", props: { x: 0, y: 0, width: 100, height: 60 } }),
-          expect.objectContaining({ type: "moveTo", props: { x: 100, y: 0 } }),
-          expect.objectContaining({ type: "lineTo", props: { x: 100, y: 60 } }),
-          expect.objectContaining({ type: "stroke" }),
         ]),
       );
     });
+    expect(screen.getByTestId("split-line").style.left).toBe("100%");
     fireEvent.mouseUp(canvas);
   });
 

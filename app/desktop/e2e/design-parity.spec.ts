@@ -169,3 +169,49 @@ test("枠の上の Space ドラッグはパンだけをして、選択を変え�
   await page.keyboard.press("Space");
   await expect(cards.nth(1)).toHaveAttribute("aria-pressed", "true");
 });
+
+test("分割表示の枠は実装の画像に重なり、押すと選び、引くと分割線だけが動く", async ({ page }) => {
+  await seed(page);
+  await page.getByRole("button", { name: "分割画面", exact: true }).click();
+  const boxes = page.getByTestId("region-box");
+  const cards = page.getByTestId("issue-card");
+  const line = page.getByTestId("split-line");
+  await expect(boxes).toHaveCount(4);
+
+  const canvas = await page
+    .getByRole("img", { name: "デザイン比較キャンバス" })
+    .boundingBox();
+  const before = await line.boundingBox();
+  const target = await boxes.nth(2).boundingBox();
+  if (!canvas || !before || !target) throw new Error("split view is not visible");
+  // 枠は画像の中に収まる。
+  expect(target.x).toBeGreaterThanOrEqual(canvas.x);
+  expect(target.x + target.width).toBeLessThanOrEqual(canvas.x + canvas.width);
+  expect(target.y + target.height).toBeLessThanOrEqual(canvas.y + canvas.height);
+
+  // 分割線より右の点は押せて、左の点は枠に当たらない。
+  const right = { x: target.x + target.width * 0.8, y: target.y + target.height / 2 };
+  const left = { x: target.x + target.width * 0.2, y: right.y };
+  const testIdAt = (point: { x: number; y: number }) =>
+    page.evaluate(
+      ({ x, y }) =>
+        document.elementFromPoint(x, y)?.closest("[data-testid]")?.getAttribute("data-testid"),
+      point,
+    );
+  expect(await testIdAt(right)).toBe("region-box");
+  expect(await testIdAt(left)).not.toBe("region-box");
+
+  await page.mouse.click(right.x, right.y);
+  await expect(cards.nth(2)).toHaveAttribute("aria-pressed", "true");
+  expect((await line.boundingBox())?.x).toBe(before.x);
+  await shot(page, "split-select");
+
+  const other = await boxes.nth(1).boundingBox();
+  if (!other) throw new Error("region box is not visible");
+  await page.mouse.move(other.x + other.width * 0.8, other.y + other.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + canvas.width * 0.25, other.y + other.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await line.boundingBox())?.x).toBeLessThan(before.x);
+  await expect(cards.nth(2)).toHaveAttribute("aria-pressed", "true");
+});

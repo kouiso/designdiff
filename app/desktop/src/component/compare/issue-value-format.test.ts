@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { formatIssueValue } from "./issue-value-format";
+import type { DiffIssue } from "@figdiff/shared";
+
+import { formatIssueDelta, formatIssueValue } from "./issue-value-format";
 
 describe("formatIssueValue", () => {
   it("文字列はそのまま返す", () => {
@@ -44,5 +46,26 @@ describe("formatIssueValue", () => {
 
   it("真偽値は文字列にする", () => {
     expect(formatIssueValue(true)).toBe("true");
+  });
+});
+
+describe("formatIssueDelta", () => {
+  const issue = (kind: DiffIssue["kind"], signal: string, value: number): DiffIssue => ({
+    regionId: "r",
+    bbox: { x: 0, y: 0, w: 1, h: 1 },
+    kind,
+    severity: "major",
+    evidence: { signal, value, threshold: 0 },
+  });
+
+  it.each([
+    ["color", "delta_e_2000", 6.8, "ΔE 6.8"],
+    ["position", "translation_offset", 8, "8px"],
+    ["missing", "presence", 1, "missing"],
+    // SSIM のように単位の無い指標は、値だけを出す。
+    ["position", "ssim", 0.81234, "0.812"],
+    ["typography", "fontWeight", -100, "-100"],
+  ] as const)("%s の %s は %d を %s と出す", (kind, signal, value, expected) => {
+    expect(formatIssueDelta(issue(kind, signal, value))).toBe(expected);
   });
 });

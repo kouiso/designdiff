@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import type { DiffIssue } from "@figdiff/shared";
 
-import { formatIssueValue } from "./issue-value-format";
+import { formatIssueDelta, formatIssueValue } from "./issue-value-format";
 import { spaceActivatedButtonProps } from "./keep-space-for-pan";
 
 interface IssueCardProps {
@@ -47,7 +47,7 @@ export function IssueCard({ issue, name, active, onSelect }: IssueCardProps) {
           style={{ color: accent }}
           data-testid="issue-card-value"
         >
-          {formatIssueValue(issue.evidence.value)}
+          {formatIssueDelta(issue)}
         </span>
       </span>
       <span
