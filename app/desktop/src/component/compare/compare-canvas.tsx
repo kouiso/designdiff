@@ -286,6 +286,7 @@ function SplitRegions({
       {/* 実装の画像がキャンバスより大きい時も小さい時も、枠は見えている画像の端で切る。 */}
       <div
         data-testid="split-regions"
+        data-visible-from={splitPosition}
         className="pointer-events-none absolute inset-0"
         style={{ clipPath: `inset(0% ${clipRight} ${clipBottom} ${splitPosition * 100}%)` }}
       >
@@ -463,7 +464,7 @@ export function CompareCanvas({
   return (
     <div
       ref={containerRef}
-      className="relative h-full w-full overflow-hidden"
+      className="relative h-full w-full overflow-clip"
       data-testid="compare-canvas-container"
     >
       {/* 小さい画像は中央に、大きい画像は操作の列を避けた左上から置く。 */}

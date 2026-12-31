@@ -122,6 +122,7 @@ function BoxButton({
     <button
       type="button"
       data-testid="region-box"
+      data-pan-into-view=""
       data-tone={box.tone}
       aria-label={box.name}
       aria-pressed={active}

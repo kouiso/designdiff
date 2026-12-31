@@ -214,3 +214,76 @@ test("分割表示の枠は実装の画像に重なり、押すと選び、引�
   await expect.poll(async () => (await line.boundingBox())?.x).toBeLessThan(before.x);
   await expect(cards.nth(2)).toHaveAttribute("aria-pressed", "true");
 });
+
+test("大きい画像の枠にキーボードで移っても、中が送られず、焦点の枠が見える", async ({ page }) => {
+  // 4倍 (1280x2640) は、下の方の枠が窓の外に出る大きさ。
+  await seed(page, 4);
+  await page.getByRole("button", { name: "分割画面", exact: true }).click();
+  const boxes = page.getByTestId("region-box");
+  await expect(boxes).toHaveCount(4);
+  const reset = page.getByRole("button", { name: "リセット" });
+  const resetBefore = await reset.boundingBox();
+
+  const focusState = () =>
+    page.evaluate(() => {
+      const box = document.activeElement;
+      const container = document.querySelector('[data-testid="compare-canvas-container"]');
+      const line = document.querySelector('[data-testid="split-line"]');
+      if (!box || !container || !line) throw new Error("focused box is missing");
+      let scrolled = 0;
+      for (let node = box.parentElement; node; node = node.parentElement) {
+        scrolled += Math.abs(node.scrollTop) + Math.abs(node.scrollLeft);
+      }
+      const rect = box.getBoundingClientRect();
+      const view = container.getBoundingClientRect();
+      const left = Math.max(rect.left, view.left, line.getBoundingClientRect().right);
+      return {
+        testId: box.getAttribute("data-testid"),
+        scrolled,
+        seenWidth: Math.min(rect.right, view.right) - left,
+        seenHeight: Math.min(rect.bottom, view.bottom) - Math.max(rect.top, view.top),
+      };
+    });
+
+  const canvas = page.getByRole("img", { name: "デザイン比較キャンバス" });
+  const canvasBefore = await canvas.boundingBox();
+
+  await boxes.nth(0).focus();
+  for (let index = 0; index < 4; index += 1) {
+    if (index > 0) await page.keyboard.press("Tab");
+    await expect(boxes.nth(index)).toBeFocused();
+    await expect.poll(async () => (await focusState()).seenHeight).toBeGreaterThan(10);
+    const state = await focusState();
+    expect(state.testId).toBe("region-box");
+    expect(state.scrolled).toBe(0);
+    expect(state.seenWidth).toBeGreaterThan(20);
+    expect(await reset.boundingBox()).toEqual(resetBefore);
+  }
+
+  // 戻すと、画像は元の位置に戻る。
+  await page.keyboard.press("Control+0");
+  await expect.poll(() => canvas.boundingBox()).toEqual(canvasBefore);
+});
+
+test("並べる表示でも、窓の外へ動かした枠は、キーボードで移ると見える位置に戻る", async ({
+  page,
+}) => {
+  await seed(page);
+  const box = page.getByTestId("region-box").nth(0);
+  const view = await page.getByTestId("side-by-side-view").boundingBox();
+  if (!view) throw new Error("side view is not visible");
+  await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2);
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(async () => (await box.boundingBox())?.y).toBeLessThan(view.y - 100);
+
+  await box.focus();
+  await expect.poll(async () => (await box.boundingBox())?.y).toBeGreaterThanOrEqual(view.y);
+  const scrolled = await box.evaluate((element) => {
+    let total = 0;
+    for (let node = element.parentElement; node; node = node.parentElement) {
+      total += Math.abs(node.scrollTop) + Math.abs(node.scrollLeft);
+    }
+    return total;
+  });
+  expect(scrolled).toBe(0);
+});

@@ -135,7 +135,7 @@ export function SideBySideView({
   return (
     <div
       ref={containerRef}
-      className="relative h-full w-full overflow-hidden"
+      className="relative h-full w-full overflow-clip"
       data-testid="side-by-side-view"
     >
       <div className="absolute inset-0" style={transformStyle}>
