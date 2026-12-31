@@ -53,15 +53,15 @@
     },
     "compare-slider-dark": {
       "status": "FAIL",
-      "matchRate": 94.14,
-      "diffPixelCount": 265855,
+      "matchRate": 94.09,
+      "diffPixelCount": 268316,
       "totalPixelCount": 4536540,
       "totalRegionCount": 19
     },
     "compare-slider-light": {
       "status": "FAIL",
-      "matchRate": 94.87,
-      "diffPixelCount": 232587,
+      "matchRate": 94.82,
+      "diffPixelCount": 235061,
       "totalPixelCount": 4536540,
       "totalRegionCount": 15
     },
@@ -102,9 +102,7 @@
       "製品の実データの形: 種類の名前は位置（デザインは余白。データの種類に余白は無い）、移動量は大きさだけで符号が無い（デザインは +8px）、一致した領域は名前と OK だけ",
       "既定値の違い: しきい値は 10.0%（デザインの絵は 2.0%）。案件の点の色は最も悪いページの判定の色（デザインは緑）"
     ],
-    "slider": [
-      "分割線の初めの位置は 50%（デザインは 52%）。今回の直しの範囲に無いので残した"
-    ],
+    "slider": ["分割線の初めの位置は 50%（デザインは 52%）。今回の直しの範囲に無いので残した"],
     "diff": [
       "製品は実際の画素差分の絵を出す（デザインは実装の灰色の絵に課題の枠）。既存の機能なので残した"
     ],

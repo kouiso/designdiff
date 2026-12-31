@@ -178,9 +178,7 @@ test("分割表示の枠は実装の画像に重なり、押すと選び、引�
   const line = page.getByTestId("split-line");
   await expect(boxes).toHaveCount(4);
 
-  const canvas = await page
-    .getByRole("img", { name: "デザイン比較キャンバス" })
-    .boundingBox();
+  const canvas = await page.getByRole("img", { name: "デザイン比較キャンバス" }).boundingBox();
   const before = await line.boundingBox();
   const target = await boxes.nth(2).boundingBox();
   if (!canvas || !before || !target) throw new Error("split view is not visible");
@@ -203,6 +201,7 @@ test("分割表示の枠は実装の画像に重なり、押すと選び、引�
 
   await page.mouse.click(right.x, right.y);
   await expect(cards.nth(2)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("region-label")).toBeVisible();
   expect((await line.boundingBox())?.x).toBe(before.x);
   await shot(page, "split-select");
 

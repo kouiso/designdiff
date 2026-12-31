@@ -55,7 +55,7 @@ describe("formatIssueDelta", () => {
     bbox: { x: 0, y: 0, w: 1, h: 1 },
     kind,
     severity: "major",
-    evidence: { signal, value, threshold: 0 },
+    evidence: { signal, value, threshold: 0, expected: null, actual: null },
   });
 
   it.each([

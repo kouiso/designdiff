@@ -110,9 +110,7 @@ describe("CompareCanvas", () => {
       render(<CompareCanvas activeKey="issue-0" onSelect={vi.fn()} />);
 
       await waitFor(() => expect(screen.getAllByTestId("region-box")).toHaveLength(3));
-      expect(screen.getByTestId("split-regions").style.clipPath).toBe(
-        "inset(-24px -48px -4px 50%)",
-      );
+      expect(screen.getByTestId("split-regions").style.clipPath).toBe("inset(0% 0% 0% 50%)");
       expect(screen.getByTestId("split-line").style.left).toBe("50%");
       expect(screen.getByTestId("split-line").style.background).toBe("var(--cobalt)");
     });
@@ -135,6 +133,73 @@ describe("CompareCanvas", () => {
       await waitFor(() => expect(screen.getAllByTestId("region-box")).toHaveLength(3));
       const layer = screen.getByTestId("split-regions").firstElementChild;
       expect(layer).toHaveStyle({ left: "10%", top: "10%", width: "50%", height: "50%" });
+    });
+
+    it("分割線の左や画像の外に隠れる枠は、キーボードの移動先に残さない", async () => {
+      const result = buildInspectorFixture();
+      const report = result.diffReport;
+      if (!report) throw new Error("report is missing");
+      const [first, second, third] = report.issues;
+      if (!first || !second || !third) throw new Error("issues are missing");
+      useCompareStore.setState({
+        compareResult: {
+          ...result,
+          diffReport: {
+            ...report,
+            issues: [
+              // 分割線 (x=160) をまたぐ枠だけが見える。
+              { ...first, bbox: { x: 100, y: 100, w: 100, h: 20 } },
+              { ...second, bbox: { x: 0, y: 200, w: 160, h: 20 } },
+              { ...third, bbox: { x: 200, y: 660, w: 100, h: 20 } },
+            ],
+          },
+        },
+      });
+      render(<CompareCanvas activeKey="issue-0" onSelect={vi.fn()} />);
+      await waitFor(() => expect(screen.getAllByTestId("region-box")).toHaveLength(1));
+
+      // 分割線を右端まで引くと、押せる枠は残らない。
+      const canvas = screen.getByRole("img");
+      Object.defineProperty(canvas, "getBoundingClientRect", {
+        value: () => ({ left: 0, width: 100 }),
+      });
+      fireEvent.mouseDown(canvas, { button: 0, clientX: 50 });
+      fireEvent.mouseMove(canvas, { clientX: 100 });
+      fireEvent.mouseUp(canvas);
+
+      await waitFor(() => expect(screen.queryAllByTestId("region-box")).toHaveLength(0));
+    });
+
+    it("枠は実装の画像の端で切り、画像の無い所には押せる範囲を残さない", async () => {
+      vi.stubGlobal("Image", function SmallShotImage() {
+        const element = document.createElement("img");
+        let isShot = false;
+        Object.defineProperty(element, "width", { get: () => (isShot ? 240 : 320) });
+        Object.defineProperty(element, "height", { get: () => (isShot ? 495 : 660) });
+        Object.defineProperty(element, "src", {
+          set: (value: string) => {
+            isShot = value === "s";
+            queueMicrotask(() => element.onload?.(new Event("load")));
+          },
+        });
+        return element;
+      });
+      render(<CompareCanvas activeKey="issue-0" onSelect={vi.fn()} />);
+
+      await waitFor(() =>
+        expect(screen.getByTestId("split-regions").style.clipPath).toBe("inset(0% 25% 25% 50%)"),
+      );
+    });
+
+    it("選んだ枠の値の札は、切り取る層の外で、見えている部分の角に出す", async () => {
+      render(<CompareCanvas activeKey="issue-0" onSelect={vi.fn()} />);
+
+      const label = await screen.findByTestId("region-label");
+      expect(label).toHaveTextContent("6.8");
+      expect(screen.getByTestId("split-regions")).not.toContainElement(label);
+      // 枠は x=16 から始まるが、分割線 (中央) より左は見えない。
+      expect(label.parentElement?.style.left).toBe("50%");
+      expect(screen.getAllByTestId("region-box")[0]).toBeEmptyDOMElement();
     });
 
     it("枠を押すと選び、枠から分割線を引いた後の click では選ばない", async () => {

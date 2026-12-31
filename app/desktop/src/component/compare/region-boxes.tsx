@@ -32,6 +32,17 @@ interface Size {
   height: number;
 }
 
+/** 比較キャンバスの座標で表した、枠が見える範囲。 */
+export interface VisibleArea {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const overlaps = ({ bbox }: RegionBox, { left, top, right, bottom }: VisibleArea): boolean =>
+  bbox.x < right && bbox.x + bbox.w > left && bbox.y < bottom && bbox.y + bbox.h > top;
+
 function listRegionBoxes(result: DesktopCompareResult): RegionBox[] {
   const report = result.diffReport;
   if (!report) return [];
@@ -77,16 +88,32 @@ function pickBox(
   return next?.key ?? clicked.key;
 }
 
+/** 選んだ枠の値の札。枠の左上の角の上に出す。 */
+function ValueTag({ box }: { box: RegionBox }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-testid="region-label"
+      className="absolute -top-2 -left-0.5 -translate-y-full whitespace-nowrap px-1.5 py-0.5 font-extrabold text-[10px]"
+      style={{ background: TONE_STYLE[box.tone].color, color: "#fff", borderRadius: 5 }}
+    >
+      {box.value}
+    </span>
+  );
+}
+
 function BoxButton({
   box,
   canvas,
   active,
+  showTag,
   stackOrder,
   onPick,
 }: {
   box: RegionBox;
   canvas: Size;
   active: boolean;
+  showTag: boolean;
   stackOrder: number;
   onPick: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
@@ -99,7 +126,8 @@ function BoxButton({
       aria-label={box.name}
       aria-pressed={active}
       onClick={onPick}
-      className="pointer-events-auto absolute p-0"
+      // 画像の端で切る表示でも焦点の位置が分かるように、焦点の線は内側に引く。
+      className="pointer-events-auto absolute p-0 focus-visible:outline-2 focus-visible:outline-[var(--cobalt)] focus-visible:-outline-offset-4"
       style={{
         left: percent(box.bbox.x, canvas.width),
         top: percent(box.bbox.y, canvas.height),
@@ -112,15 +140,7 @@ function BoxButton({
         zIndex: stackOrder,
       }}
     >
-      {active && (
-        <span
-          aria-hidden="true"
-          className="absolute -top-2 -left-0.5 -translate-y-full whitespace-nowrap px-1.5 py-0.5 font-extrabold text-[10px]"
-          style={{ background: tone.color, color: "#fff", borderRadius: 5 }}
-        >
-          {box.value}
-        </span>
-      )}
+      {active && showTag && <ValueTag box={box} />}
     </button>
   );
 }
@@ -134,11 +154,17 @@ export function RegionBoxLayer({
   activeKey,
   onSelect,
   style,
+  visibleArea,
+  showTag = true,
 }: {
   result: DesktopCompareResult;
   activeKey: string | null;
   onSelect: (key: string) => void;
   style?: CSSProperties;
+  /** 渡すと、範囲の外に隠れる枠は作らない。見えないボタンがキーボードの移動先に残るため。 */
+  visibleArea?: VisibleArea;
+  /** 枠を切り取って出す側は false にして、札を ActiveRegionTag で外に出す。 */
+  showTag?: boolean;
 }) {
   const canvas = {
     width: result.comparisonGeometry.canvas_width,
@@ -146,7 +172,9 @@ export function RegionBoxLayer({
   };
   // 一致した領域は画面全体を埋めることがあるので、選んだものだけ枠を出す。
   const shownBoxes = listRegionBoxes(result).filter(
-    (box) => box.tone !== "match" || box.key === activeKey,
+    (box) =>
+      (box.tone !== "match" || box.key === activeKey) &&
+      (!visibleArea || overlaps(box, visibleArea)),
   );
   // 小さい枠ほど前面に置き、大きい枠に隠れないようにする。
   const byAreaDesc = [...shownBoxes].sort((a, b) => area(b) - area(a));
@@ -173,10 +201,47 @@ export function RegionBoxLayer({
           box={box}
           canvas={canvas}
           active={box.key === activeKey}
+          showTag={showTag}
           stackOrder={byAreaDesc.indexOf(box) + 1}
           onPick={(event) => handlePick(box, event)}
         />
       ))}
+    </div>
+  );
+}
+
+/**
+ * 選んだ枠の札だけの層。枠を切り取る範囲の外へ置き、札が欠けないようにする。
+ * 枠が一部だけ見える時は、見えている部分の角に出す。
+ */
+export function ActiveRegionTag({
+  result,
+  activeKey,
+  visibleArea,
+  style,
+}: {
+  result: DesktopCompareResult;
+  activeKey: string | null;
+  visibleArea: VisibleArea;
+  style?: CSSProperties;
+}) {
+  const box = listRegionBoxes(result).find(
+    (candidate) => candidate.key === activeKey && overlaps(candidate, visibleArea),
+  );
+  if (!box) return null;
+  const { canvas_width: width, canvas_height: height } = result.comparisonGeometry;
+
+  return (
+    <div className="pointer-events-none absolute inset-0" style={style}>
+      <span
+        className="absolute"
+        style={{
+          left: percent(Math.max(box.bbox.x, visibleArea.left), width),
+          top: percent(Math.max(box.bbox.y, visibleArea.top), height),
+        }}
+      >
+        <ValueTag box={box} />
+      </span>
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { cn } from "@/lib/util";
 import type { DesktopCompareResult } from "@/service/image-compare";
 import { useCompareStore, type ViewMode } from "@/store/compare-store";
 
-import { RegionBoxLayer } from "./region-boxes";
+import { ActiveRegionTag, RegionBoxLayer } from "./region-boxes";
 import { placeSides } from "./side-by-side-placement";
 
 // --- Drawing functions per view mode ---
@@ -260,29 +260,51 @@ function SplitRegions({
   const scaleX = frame.shotWidth / screenshot.width;
   const scaleY = frame.shotHeight / screenshot.height;
   const percent = (value: number, total: number): string => `${(value / total) * 100}%`;
+  // 分割線の右で、実装の画像とキャンバスの両方に収まる所だけが見える。
+  const shownWidth = Math.min(frame.width, frame.shotWidth);
+  const shownHeight = Math.min(frame.height, frame.shotHeight);
+  const visibleArea = {
+    left: (splitPosition * frame.width) / scaleX + screenshot.left,
+    top: screenshot.top,
+    right: shownWidth / scaleX + screenshot.left,
+    bottom: shownHeight / scaleY + screenshot.top,
+  };
+  // 比較キャンバス全体が、表示している canvas のどこに当たるか。
+  const layerStyle = {
+    left: percent((0 - screenshot.left) * scaleX, frame.width),
+    top: percent((0 - screenshot.top) * scaleY, frame.height),
+    width: percent(geometry.canvas_width * scaleX, frame.width),
+    height: percent(geometry.canvas_height * scaleY, frame.height),
+    right: "auto",
+    bottom: "auto",
+  };
+  const clipRight = percent(frame.width - shownWidth, frame.width);
+  const clipBottom = percent(frame.height - shownHeight, frame.height);
 
   return (
-    // 実装の画像がキャンバスより大きいと枠が画像の外へ出るので、端で切る。
-    // 上と右の余りは、選んだ枠の値の札が切れないための分。
-    <div
-      data-testid="split-regions"
-      className="pointer-events-none absolute inset-0"
-      style={{ clipPath: `inset(-24px -48px -4px ${splitPosition * 100}%)` }}
-    >
-      <RegionBoxLayer
+    <>
+      {/* 実装の画像がキャンバスより大きい時も小さい時も、枠は見えている画像の端で切る。 */}
+      <div
+        data-testid="split-regions"
+        className="pointer-events-none absolute inset-0"
+        style={{ clipPath: `inset(0% ${clipRight} ${clipBottom} ${splitPosition * 100}%)` }}
+      >
+        <RegionBoxLayer
+          result={result}
+          activeKey={activeKey}
+          onSelect={onSelect}
+          visibleArea={visibleArea}
+          showTag={false}
+          style={layerStyle}
+        />
+      </div>
+      <ActiveRegionTag
         result={result}
         activeKey={activeKey}
-        onSelect={onSelect}
-        style={{
-          left: percent((0 - screenshot.left) * scaleX, frame.width),
-          top: percent((0 - screenshot.top) * scaleY, frame.height),
-          width: percent(geometry.canvas_width * scaleX, frame.width),
-          height: percent(geometry.canvas_height * scaleY, frame.height),
-          right: "auto",
-          bottom: "auto",
-        }}
+        visibleArea={visibleArea}
+        style={layerStyle}
       />
-    </div>
+    </>
   );
 }
 
