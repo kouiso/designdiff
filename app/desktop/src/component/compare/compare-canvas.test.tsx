@@ -347,6 +347,35 @@ describe("CompareCanvas", () => {
     expect(canvas.width).toBe(200);
   });
 
+  it("古い画像の読み込みが後から失敗しても、今の表示にエラーを出さない", async () => {
+    const pending: (() => void)[] = [];
+    vi.stubGlobal("Image", function StubImage() {
+      const element = document.createElement("img");
+      Object.defineProperty(element, "width", { get: () => 160 });
+      Object.defineProperty(element, "height", { get: () => 330 });
+      Object.defineProperty(element, "src", {
+        set: (value: string) => {
+          if (value === "broken") pending.push(() => element.onerror?.(new Event("error")));
+          else queueMicrotask(() => element.onload?.(new Event("load")));
+        },
+      });
+      return element;
+    });
+    useCompareStore.setState({ designImage: "broken", viewMode: "design_only" });
+    render(<CompareCanvas />);
+    const canvas = screen.getByRole<HTMLCanvasElement>("img");
+    await waitFor(() => expect(pending).toHaveLength(1));
+
+    act(() => useCompareStore.setState({ designImage: "next" }));
+    await waitFor(() => expect(canvas.width).toBe(160));
+    await act(async () => {
+      pending[0]?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(useCompareStore.getState().error).toBeNull();
+  });
+
   it("canvas 要素がレンダリングされる", () => {
     render(<CompareCanvas />);
     expect(screen.getByRole("img")).toBeInTheDocument();

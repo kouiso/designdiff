@@ -8,7 +8,7 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ### Fixed
 
-- Desktop compare screen (#445): switching pages or views while a large image is still loading no longer lets the late drawing overwrite the new one, the usage hint is also shown when the pointer is over an issue box in the diff view, and the matched-region card puts the region name on its own line in the normal text color.
+- Desktop compare screen (#445): switching pages or views while a large image is still loading no longer lets the late drawing overwrite the new one or a late load failure show an error on it, the usage hint is also shown when the pointer is over an issue box in the diff view, and the matched-region card puts the region name on its own line in the normal text color.
 
 ### Added
 

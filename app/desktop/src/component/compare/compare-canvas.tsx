@@ -453,7 +453,10 @@ export function CompareCanvas({
       );
     };
 
-    draw().catch((e) => setError(String(e)));
+    draw().catch((e) => {
+      // 切り替える前の画像の失敗は、今の表示のエラーではない。
+      if (!stale) setError(String(e));
+    });
     return () => {
       stale = true;
     };
