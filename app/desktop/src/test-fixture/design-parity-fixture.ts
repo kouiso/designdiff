@@ -326,6 +326,8 @@ export async function seedDesignParity(
   const screenshotImage = drawScreen(true, imageRatio);
   useCompareStore.setState({
     designImage,
+    // 実際のアプリはページのデザインを開くと比較先を持つので、ツリーとタブがそのページを指す。
+    designTarget: { projectId: PROJECT.id, pageId: "f1", sourceId: "s1", revision: "parity" },
     screenshotImage,
     // ピクセル差分の表示は、実際の比較の出力を使う。
     compareResult: {
