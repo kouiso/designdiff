@@ -65,5 +65,5 @@ Hooks are superior to prompt rules because:
 |------|---------|----------|
 | `git-safety.sh` | PreToolUse Bash | --no-verify, git reset, --force, --legacy-peer-deps |
 | `file-safety.sh` | PreToolUse Write\|Edit | Backup files, lint config protection |
-| `post-edit-check.sh` | PostToolUse Edit\|Write | console.log, debugger, any type, @ts-ignore, eslint-disable / oxlint-disable |
+| `post-edit-check.sh` | PostToolUse Edit\|Write | console.log, debugger, any type, @ts-ignore, eslint-disable |
 | `validate-pr-body.sh` | PostToolUse Bash | PR template compliance |
