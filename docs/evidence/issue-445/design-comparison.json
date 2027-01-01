@@ -4,8 +4,8 @@
   "design": "DesignDiff - FigDiff Redesign.html (2026-11-15), Workspace, rendered in Chromium",
   "viewport": "empty / setting は 1440x900 @2x。比較画面はデザインの窓の帯より下 1395x813 @2x",
   "areas": {
-    "empty": "プロジェクトのタブの帯より下。撮り直した絵は前回と同じバイト列なので、値はそのまま",
-    "setting": "窓の上 310px（見出しとデザインにある3項目）。撮り直した絵は前回と同じバイト列なので、値はそのまま",
+    "empty": "プロジェクトのタブの帯より下。今回の直しの前後で製品の絵がバイト一致したので、値はそのまま",
+    "setting": "窓の上 310px（見出しとデザインにある3項目）。今回の直しの前後で設定の窓の絵がバイト一致したので、値はそのまま",
     "compare": "窓の帯 (42px) より下の全面。デザインと同じ中身。デザインの絵は e2e/design-capture.spec.ts (HTML は FIGDIFF_DESIGN_HTML で渡す)、製品の絵は e2e/design-parity.spec.ts で、どちらも 2790x1626 で撮る (絵はリポジトリに入れない)。side / slider / diff / design はデザインの表示切替の4つ"
   },
   "results": {
@@ -39,79 +39,251 @@
     },
     "compare-side-dark": {
       "status": "FAIL",
-      "matchRate": 95.51,
-      "diffPixelCount": 203809,
+      "matchRate": 96.54,
+      "diffPixelCount": 157044,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 21
+      "totalRegionCount": 34
     },
     "compare-side-light": {
       "status": "FAIL",
-      "matchRate": 95.5,
-      "diffPixelCount": 204002,
+      "matchRate": 96.62,
+      "diffPixelCount": 153191,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 28
+      "totalRegionCount": 30
     },
     "compare-slider-dark": {
       "status": "FAIL",
-      "matchRate": 95.63,
-      "diffPixelCount": 198181,
+      "matchRate": 97.11,
+      "diffPixelCount": 131044,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 16
+      "totalRegionCount": 30
     },
     "compare-slider-light": {
       "status": "FAIL",
-      "matchRate": 95.65,
-      "diffPixelCount": 197150,
+      "matchRate": 97.07,
+      "diffPixelCount": 133136,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 20
+      "totalRegionCount": 26
     },
     "compare-diff-dark": {
       "status": "FAIL",
-      "matchRate": 87.49,
-      "diffPixelCount": 567351,
+      "matchRate": 97.17,
+      "diffPixelCount": 128384,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 15
+      "totalRegionCount": 31
     },
     "compare-diff-light": {
       "status": "FAIL",
-      "matchRate": 87.64,
-      "diffPixelCount": 560757,
+      "matchRate": 97.04,
+      "diffPixelCount": 134318,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 20
+      "totalRegionCount": 26
     },
     "compare-design-dark": {
       "status": "FAIL",
-      "matchRate": 95.98,
-      "diffPixelCount": 182409,
+      "matchRate": 97.28,
+      "diffPixelCount": 123606,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 19
+      "totalRegionCount": 31
     },
     "compare-design-light": {
       "status": "FAIL",
-      "matchRate": 95.94,
-      "diffPixelCount": 184031,
+      "matchRate": 97.14,
+      "diffPixelCount": 129851,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 24
+      "totalRegionCount": 27
     }
   },
-  "passLine": "matchRate 95 以上。差分表示の2枚が下回る。比較画面の8枚は 95 以上でも本ツールの status は FAIL。残る差は remainingDifferences",
+  "passLine": "matchRate 95 以上。比較画面の8枚はすべて 95 以上だが、本ツールの status は FAIL のまま。残る差は remainingDifferences",
   "remainingDifferences": {
     "全ての比較画面": [
-      "製品にだけある部品: キャンバスに浮く操作（変更・範囲指定・問題を報告・差分を検出）、左の欄の下の移動ボタン、画面を追加、透過オーバーレイの切替、判定の札、一覧の下の測定値の行、右の欄の下の道具のタブ",
+      "製品にだけある部品: キャンバスに浮く操作（変更・範囲指定・問題を報告・差分を検出）、左の欄の下の移動ボタン、画面を追加（下の案件が下へずれる）、透過オーバーレイの切替、判定の札、選んだ課題の測定値の行、右の欄の下の道具のタブ",
       "デザインの中身どうしが合わない所: デザインは右の欄に案件の点 96、下の帯にページの一致 78% を出す。製品はどちらも今の比較の値 78",
-      "製品の実データの形: 種類の名前は位置（デザインは余白。データの種類に余白は無い）、移動量は大きさだけで符号が無い（デザインは +8px）、一致した領域は名前と OK だけ",
-      "既定値の違い: しきい値は 10.0%（デザインの絵は 2.0%）。案件の点の色は最も悪いページの判定の色（デザインは緑）"
+      "製品の実データの形: 種類の名前は位置（デザインは余白）、移動量は符号が無い（デザインは +8px）、一致した領域は名前と OK だけの1行（デザインは値つきのカード）",
+      "既定値の違い: しきい値は 10.0%（デザインの絵は 2.0%）。案件の点の色は最も悪いページの判定の色（デザインは緑）",
+      "一致した領域の枠は、製品は一致カードを選んだ時だけ出す（デザインは常に出す）。画面全体を覆う領域があるためで、意図した違い",
+      "表示切替のアイコンは 16px（デザインは 15px）で、分割表示の絵柄が違う",
+      "画像の中: 比較用の画面の絵はテストが canvas で描くので、デザインの HTML と文字や位置が数 px 違う"
     ],
-    "slider": ["分割線の初めの位置は 50%（デザインは 52%）。今回の直しの範囲に無いので残した"],
     "diff": [
-      "製品は実際の画素差分の絵を出す（デザインは実装の灰色の絵に課題の枠）。既存の機能なので残した"
-    ],
-    "理由の部品の外": [
-      "並べる表示 (暗) は、上の理由の部品の外に全画素の 3.18% が残る (一致カードの中身を含む数え方)。撮り方を直す前は同じ数え方で 4.70%",
-      "4.70 → 3.18 の内訳: デザインの絵が 2788x1624 で撮れて引き伸ばされていた分 -1.50、製品の切り抜きがタブの帯を 40px と見ていた分 (実際は 42px) -0.13、比較用の画面の絵の座標をデザインの実測にそろえた分 +0.11",
-      "3.18% の場所別 (全画素比): 画像の中 1.09、同じ語で 1px を超える配置の違い 0.82、線と箱のふち 0.78、片側にしかない語 0.15、平らな面の色違い 0.13、分類できない 0.10、角丸・影 0.06、同じ語で 1px 以内のずれ 0.04、同じ位置の文字 0.02。画素の場所で分けた数で、原因を1画素ずつ確かめた物ではない。配置の違いには、「画面を追加」が入る分だけ下の案件がずれる影響を含む",
-      "実装とデザインの違いで残る物の例: 左の木の行の間隔 (ページ 30px に対して 32px、案件 34px に対して 36px)、課題カードの高さ (80px に対して 88px) と角丸 (8px に対して 5px)、一部の字の大きさと太さ、中央の画像の位置 (1〜2px)、一致した領域の枠 (選んでいない時は製品に出ない)",
-      "画像の中の残りは、画像の位置の違い (おおよそ半分)、比較用の画面を canvas で描くことによる字の描かれ方の違い (デザインは HTML の文字)、一致した領域の枠 (デザインは実装側に常に出し、製品は一致カードを選んだ時だけ出す。枠の線で全画素の約 0.10%)"
+      "製品は実際の画素差分（赤・黄）を灰色にした実装の絵の上に重ねる。デザインの絵に赤・黄の画素は無い。比較の結果を消さないために残した"
     ]
+  },
+  "compareSteps": {
+    "note": "2027-01-01 に同じ機械で測った3段。前の回の値（差分表示 87.49 など）は別の環境で撮った絵なので並べて比べない",
+    "before": {
+      "compare-side-dark": {
+        "status": "FAIL",
+        "matchRate": 94.67,
+        "diffPixelCount": 241734,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 18
+      },
+      "compare-side-light": {
+        "status": "FAIL",
+        "matchRate": 94.79,
+        "diffPixelCount": 236267,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 25
+      },
+      "compare-slider-dark": {
+        "status": "FAIL",
+        "matchRate": 95.27,
+        "diffPixelCount": 214552,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 15
+      },
+      "compare-slider-light": {
+        "status": "FAIL",
+        "matchRate": 95.31,
+        "diffPixelCount": 212750,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 20
+      },
+      "compare-diff-dark": {
+        "status": "FAIL",
+        "matchRate": 87.69,
+        "diffPixelCount": 558324,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 14
+      },
+      "compare-diff-light": {
+        "status": "FAIL",
+        "matchRate": 87.77,
+        "diffPixelCount": 554769,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 19
+      },
+      "compare-design-dark": {
+        "status": "FAIL",
+        "matchRate": 95.63,
+        "diffPixelCount": 198122,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 17
+      },
+      "compare-design-light": {
+        "status": "FAIL",
+        "matchRate": 95.53,
+        "diffPixelCount": 202910,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 23
+      }
+    },
+    "componentsOnly": {
+      "compare-side-dark": {
+        "status": "FAIL",
+        "matchRate": 96.5,
+        "diffPixelCount": 158846,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 35
+      },
+      "compare-side-light": {
+        "status": "FAIL",
+        "matchRate": 96.58,
+        "diffPixelCount": 155038,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 31
+      },
+      "compare-slider-dark": {
+        "status": "FAIL",
+        "matchRate": 97.07,
+        "diffPixelCount": 132846,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 31
+      },
+      "compare-slider-light": {
+        "status": "FAIL",
+        "matchRate": 97.02,
+        "diffPixelCount": 134983,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 27
+      },
+      "compare-diff-dark": {
+        "status": "FAIL",
+        "matchRate": 97.13,
+        "diffPixelCount": 130186,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 32
+      },
+      "compare-diff-light": {
+        "status": "FAIL",
+        "matchRate": 97.0,
+        "diffPixelCount": 136165,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 27
+      },
+      "compare-design-dark": {
+        "status": "FAIL",
+        "matchRate": 97.24,
+        "diffPixelCount": 125408,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 32
+      },
+      "compare-design-light": {
+        "status": "FAIL",
+        "matchRate": 97.1,
+        "diffPixelCount": 131698,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 28
+      }
+    },
+    "withFixtureTarget": {
+      "compare-side-dark": {
+        "status": "FAIL",
+        "matchRate": 96.54,
+        "diffPixelCount": 157044,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 34
+      },
+      "compare-side-light": {
+        "status": "FAIL",
+        "matchRate": 96.62,
+        "diffPixelCount": 153191,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 30
+      },
+      "compare-slider-dark": {
+        "status": "FAIL",
+        "matchRate": 97.11,
+        "diffPixelCount": 131044,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 30
+      },
+      "compare-slider-light": {
+        "status": "FAIL",
+        "matchRate": 97.07,
+        "diffPixelCount": 133136,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 26
+      },
+      "compare-diff-dark": {
+        "status": "FAIL",
+        "matchRate": 97.17,
+        "diffPixelCount": 128384,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 31
+      },
+      "compare-diff-light": {
+        "status": "FAIL",
+        "matchRate": 97.04,
+        "diffPixelCount": 134318,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 26
+      },
+      "compare-design-dark": {
+        "status": "FAIL",
+        "matchRate": 97.28,
+        "diffPixelCount": 123606,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 31
+      },
+      "compare-design-light": {
+        "status": "FAIL",
+        "matchRate": 97.14,
+        "diffPixelCount": 129851,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 27
+      }
+    }
   }
 }
