@@ -27,7 +27,7 @@ argument-hint: "<PR番号またはURL>"
 - Codex へ渡す時は、「## 投稿」の節を prompt に**そのまま貼る**（レビューは Devin へ渡さん、kouiso 2026-11-10）。
   Codex は `.claude/skills/` を自動で読まんので、貼らんと投稿の決まりが効かん。
   貼る範囲は「## 投稿」から「### 配布」の直前まで。
-- **bot のレビューの扱い**: Devin Review は起こさず、待たず、マージの条件にしない。マージの前に、今の head への「判定: must 0件」が要る。検査など、ほかの条件は変えない。判定は、作った AI とは別のレビュー役が出し、もう1人の反証役が崩しにかかった後の物だけを数える。手順 2d の相互確認を通した review-pr の Approve と must 0件の COMMENT も、この判定に数える。2d の相互確認が反証役の確かめに当たる（`Cross-review unavailable:` の回は数えない）。2d の相互確認を通した回の 4a の COMMENT で MUST が 0 件の時は、本文に「判定: must 0件」の1行を書く。4b の COMMENT は、結論の行の「must 0 件」がこれに当たる。SHOULD だけが残る回は、自分の PR では COMMENT になって数え、別名義の PR では `REQUEST_CHANGES` になる。すでに付いている Devin Review と CodeRabbit の指摘は、重さを問わず全部に、直した commit か直さない理由を返信し、解決してからマージする。レビュー担当は bot の指摘を入力として読み、判断は自分で書く。
+- **bot のレビューの扱い**: Devin Review は起こさず、待たず、マージの条件にしない。マージの前に、今の head への「判定: must 0件」と、それを受けて PR の作者と別の名義が今の head に出した Approve の両方が要る。COMMENT の「判定: must 0件」だけではマージしない。検査など、ほかの条件は変えない。判定は、作った AI とは別のレビュー役が出し、もう1人の反証役が崩しにかかった後の物だけを数える。手順 2d の相互確認が反証役の確かめに当たる（`Cross-review unavailable:` の回は数えない）。2d の相互確認を通した review-pr の Approve は、判定と Approve を兼ねる。自分の PR で COMMENT にした回は判定だけなので、Approve は別の名義が出す。2d の相互確認を通した回の 4a の COMMENT で MUST が 0 件の時は、本文に「判定: must 0件」の1行を書く。4b の COMMENT は、結論の行の「must 0 件」がこれに当たる。すでに付いている Devin Review と CodeRabbit の指摘は、重さを問わず全部に、直した commit か直さない理由を返信し、解決してからマージする。レビュー担当は bot の指摘を入力として読み、判断は自分で書く。
 
 ## 文句が出たら、その場でこのファイルを直す（/bad を待たへん）
 
@@ -1513,7 +1513,7 @@ If SHA matches → proceed.
 
 **Step 2 — Post.**
 - New threads: one `POST /repos/<O>/<R>/pulls/<N>/reviews` with `commit_id`（Step 0 で照合した head の SHA）, `body`（Step build-v で決めた物だけ）and `comments[]` (path / line / side / body。複数行は start_line / start_side も). `event` は MUST か SHOULD があれば `REQUEST_CHANGES`、無ければ `COMMENT`。自分の PR など `REQUEST_CHANGES` が使えない時は `COMMENT`。pending にしない。
-- 判定に数える must・should が、付ける行が無く本文だけに書く新しい指摘・重複で drop した分・残置か書換にした分・bot のスレッドへの返信に回した分・前の review の本文だけに書いてある、行が無い分（ほかの人や bot が書いた分も。2e）だけで、新しいスレッドが 0 件の時も、review は出す（`comments[]` は空、`event` は上と同じ規則）。既存スレッドがある分は、新しいスレッドの有無に関わらず、1件以上あれば本文に `must N 件・should N 件（既存スレッドと重複: <thread URL>）` と書く。`Cross-review unavailable:` の回は should の数だけ書く。前の review の本文だけに書いてある、行が無い分はこの N に入れず、2e の1行（題と前の review の URL）で書く。返信の endpoint は review を作らないので、返信だけでは判定が残らない。何も投稿せずに終えると、判定が PR に残らない。
+- 判定に数える must・should が、付ける行が無く本文だけに書く新しい指摘・重複で drop した分・残置か書換にした分・bot のスレッドへの返信に回した分・前の review の本文だけに書いてある、行が無い分（ほかの人や bot が書いた分も。2e）だけで、新しいスレッドが 0 件の時も、review は出す（`comments[]` は空、`event` は上と同じ規則）。既存スレッドがある分は、新しいスレッドの有無に関わらず、1件以上あれば本文に `must N 件・should N 件（既存スレッドと重複: <thread URL>）` と書く。`Cross-review unavailable:` の回で must が 0 件の時は、should の数だけ書く。前の review の本文だけに書いてある、行が無い分はこの N に入れず、2e の1行（題と前の review の URL）で書く。返信の endpoint は review を作らないので、返信だけでは判定が残らない。何も投稿せずに終えると、判定が PR に残らない。
 - Reply to an existing bot thread (from Phase 3b.5): REST `POST /repos/<O>/<R>/pulls/<N>/comments/<COMMENT_ID>/replies` with `@<author>` mention.
 
 **Step 3 — Report.** `投稿済み: [<TAG>] <1 行 title> — <thread URL>` を1件ずつ。最後に件数と `投稿済み一覧:` の番号付き本文。
@@ -1572,7 +1572,7 @@ For every unresolved thread, produce one row:
 - 返信が無く現物も変わっていない項目だけが「未対応」。
 - コード変更を伴わない仕様確認の返信は、その旨を書いて未対応に数えない。
 - bot の指摘も同じ扱い。bot が古い head を見て出した指摘は、現在の head で再確認して落とす。
-- 公開リポジトリでは、今の head に「判定: must 0件」（数え方は「bot のレビューの扱い」）があることも照合する。無ければ、スレッドが全部 resolve 済みでもマージ可と書かない。
+- 公開リポジトリでは、「bot のレビューの扱い」の条件がそろっていることも照合する。そろっていなければ、スレッドが全部 resolve 済みでもマージ可と書かない。
 - マージ可否は `mergeable` の一語で答えない。GitHub の値とローカルの `git merge-tree` を両方見て、
   食い違ったらその食い違いを報告する。GitHub 側の計算は stale になる。
 
