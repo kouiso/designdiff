@@ -222,7 +222,7 @@ cosmetic issues written in MUST-tone AND real mischarge bugs tagged medium.
   Pre-existing debt is NEVER MUST: propose separately as follow-up (§2.1).
 - f. 画面・API・CLI・CI の設定など動きが変わる PR で、今の版（head）で撮った実機か実行の証拠が PR 本文かコメントに無い。証拠の形は、前後の動きは動画、静止点は注釈つきの画像、CLI・CI はログ。
 - g. 使う人に見える物（画面・文言・リンク・通知・操作の手順・制限）か、後で手入れが要る物（設定項目・CI を止める検査・hook・決まり）を、出どころの無いまま足す・変える・外す。見方は Appendix A の「根拠の無い変更」。
-- h. 検査を切るコメント（`eslint-disable`・`oxlint-disable`・`@ts-ignore`）を、差分で新しく足す。TypeScript も JavaScript も同じで、理由を書いても外さない（`AGENTS.md` の「Coding Rules」）。
+- h. 検査を切るコメント（`eslint-disable`・`oxlint-disable`・`@ts-ignore`・`@ts-expect-error`）を、差分で新しく足す。TypeScript も JavaScript も同じで、理由を書いても外さない（`AGENTS.md` の「Coding Rules」。`@ts-expect-error` は `prompt/instruction/code-review.md:43`）。
 
 **SUGGEST gate (kouiso 2026-07-23) — emit ONLY when ALL THREE hold:**
 1. Introduced by THIS PR's diff (PR起因) — never pre-existing code
@@ -1717,7 +1717,7 @@ subagent へ渡す prompt にはこの節を貼る。
 以下のアンチパターンを発見したら**必ず指摘**：
 
 1. **TypeScript/JavaScript**
-   - `eslint-disable`・`oxlint-disable`・`@ts-ignore` のコメントの追加（MUST の h。例外なし）
+   - `eslint-disable`・`oxlint-disable`・`@ts-ignore`・`@ts-expect-error` のコメントの追加（MUST の h。例外なし。`@ts-expect-error` の根拠は `prompt/instruction/code-review.md:43`）
    - `any`型の使用（型安全性の放棄）
    - `as`による型アサーション（型ユーティリティで解決すべき）
    - ネストが深すぎる条件分岐（早期リターンで解決）
