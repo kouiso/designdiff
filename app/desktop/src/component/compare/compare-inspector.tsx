@@ -132,7 +132,10 @@ function ScoreBlock({ compareResult }: { compareResult: DesktopCompareResult | n
   const color = score === null ? "var(--muted-fg)" : TONE_COLOR[VERDICT_TONE[verdict]];
 
   return (
-    <div className="px-4 py-3.5 leading-[normal]" style={{ borderBottom: "1px solid var(--border)" }}>
+    <div
+      className="px-4 py-3.5 leading-[normal]"
+      style={{ borderBottom: "1px solid var(--border)" }}
+    >
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span
           role="img"
@@ -165,7 +168,10 @@ function ScoreBlock({ compareResult }: { compareResult: DesktopCompareResult | n
       <div className="mt-2.5">
         <DistributionBar counts={counts} />
       </div>
-      <p className="mt-[9px] flex flex-wrap gap-x-3 text-[11.5px]" style={{ color: "var(--muted-fg)" }}>
+      <p
+        className="mt-[9px] flex flex-wrap gap-x-3 text-[11.5px]"
+        style={{ color: "var(--muted-fg)" }}
+      >
         <CountText
           id="diff"
           count={counts.diff}

@@ -6,18 +6,18 @@ import { useTranslation } from "react-i18next";
 import type { CompareDesignResult } from "@figdiff/shared";
 
 import { Button } from "@/component/ui/button";
-import { cn } from "@/lib/util";
 import { getReportExport } from "@/lib/platform";
 import type { ReportExportAdapter } from "@/lib/platform/platform-adapter";
+import { cn } from "@/lib/util";
 
 interface CompareReportExportProps {
   result: CompareDesignResult;
 }
 
-/** 保存先が無い環境 (Web など) や読み込み中でも、下端の「書出 / 再比較」の並びを崩さない無効ボタン。 */
 // 下の操作列で隣の再比較と高さと字をそろえる。
 const FOOTER_BUTTON_CLASS = "h-[38px] rounded-[5px] font-semibold text-[13.5px]";
 
+/** 保存先が無い環境 (Web など) や読み込み中でも、下端の「書出 / 再比較」の並びを崩さない無効ボタン。 */
 export function UnavailableFooterExport() {
   const { t } = useTranslation();
   return (
