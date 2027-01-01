@@ -9,6 +9,7 @@ import { cn } from "@/lib/util";
 import type { DesktopCompareResult } from "@/service/image-compare";
 import { useCompareStore, type ViewMode } from "@/store/compare-store";
 
+import { IMAGE_TAG_CLASS, IMAGE_TAG_STYLE } from "./image-tag";
 import { ActiveRegionTag, RegionBoxLayer } from "./region-boxes";
 import { placeSides } from "./side-by-side-placement";
 
@@ -259,10 +260,11 @@ function CanvasTag({
     <span
       data-testid="canvas-tag"
       className={cn(
-        "pointer-events-none absolute top-2.5 px-[9px] py-[3px] font-extrabold text-[11px] leading-[normal] tracking-[0.02em]",
+        "pointer-events-none",
+        IMAGE_TAG_CLASS,
         side === "left" ? "left-2.5" : "right-2.5",
       )}
-      style={{ borderRadius: 6, color: "#fff", background }}
+      style={{ ...IMAGE_TAG_STYLE, background }}
     >
       {label}
     </span>

@@ -15,7 +15,7 @@ interface CompareReportExportProps {
 }
 
 // 下の操作列で隣の再比較と高さと字をそろえる。
-const FOOTER_BUTTON_CLASS = "h-[38px] rounded-[5px] font-semibold text-[13.5px]";
+const FOOTER_BUTTON_CLASS = "h-[38px] rounded-[var(--radius-sm-token)] font-semibold text-[13.5px]";
 
 /** 保存先が無い環境 (Web など) や読み込み中でも、下端の「書出 / 再比較」の並びを崩さない無効ボタン。 */
 export function UnavailableFooterExport() {

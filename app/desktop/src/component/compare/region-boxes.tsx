@@ -95,7 +95,11 @@ function ValueTag({ box }: { box: RegionBox }) {
       aria-hidden="true"
       data-testid="region-label"
       className="absolute -top-2 -left-0.5 -translate-y-full whitespace-nowrap px-1.5 py-0.5 font-extrabold text-[10px] leading-[normal]"
-      style={{ background: TONE_STYLE[box.tone].color, color: "#fff", borderRadius: 5 }}
+      style={{
+        background: TONE_STYLE[box.tone].color,
+        color: "#fff",
+        borderRadius: "var(--radius-sm-token)",
+      }}
     >
       {box.value}
     </span>

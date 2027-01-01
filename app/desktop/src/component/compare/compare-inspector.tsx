@@ -425,7 +425,7 @@ function InspectorFooter({
         <button
           type="button"
           className="fd-btn primary w-full justify-center"
-          style={{ height: 38, borderRadius: 5 }}
+          style={{ height: 38, borderRadius: "var(--radius-sm-token)" }}
           onClick={onRecompare}
           disabled={!canCompare}
         >
