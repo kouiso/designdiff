@@ -924,11 +924,10 @@ async function resolveScreenshotPath(
       const frames = await figmaService.getFrames(parsedDesignSource.fileKey);
       const effectiveNodeId =
         parsedDesignSource.nodeId ?? (fallbackNodeId ? normalizeNodeId(fallbackNodeId) : undefined);
+      const frameName = args.frame_name?.toLowerCase();
       const matched =
         (effectiveNodeId ? frames.find((f) => f.id === effectiveNodeId) : undefined) ??
-        (args.frame_name
-          ? frames.find((f) => f.name.toLowerCase() === args.frame_name!.toLowerCase())
-          : undefined);
+        (frameName ? frames.find((f) => f.name.toLowerCase() === frameName) : undefined);
       captureWidth = matched?.width;
     } catch {
       // proceed with default width
