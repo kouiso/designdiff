@@ -63,7 +63,7 @@ function Side({
         />
       </div>
       <figcaption
-        className="absolute top-2.5 left-2.5 px-2.5 py-0.5 font-extrabold text-[11px]"
+        className="absolute top-2.5 left-2.5 px-[9px] py-[3px] font-extrabold text-[11px] leading-[normal] tracking-[0.02em]"
         style={{ borderRadius: 6, color: "#fff", ...labelStyle }}
       >
         {label}

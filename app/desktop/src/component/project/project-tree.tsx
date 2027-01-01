@@ -42,12 +42,12 @@ function PageRow({ projectId, page, active, onOpen }: PageRowProps) {
   return (
     <button
       type="button"
-      className="flex w-full items-center gap-[7px] px-2 py-1.5 text-left"
+      className="flex w-full items-center gap-[7px] px-2 py-1.5 text-left leading-[normal]"
       onClick={() => onOpen(page.id)}
       aria-current={active ? "true" : undefined}
       title={sourceCoverage}
       style={{
-        borderRadius: "var(--radius-sm-token)",
+        borderRadius: 6,
         color: active ? "var(--fg)" : "var(--muted-fg)",
         background: active ? "var(--cobalt-soft)" : "transparent",
         fontSize: 12.5,
@@ -181,11 +181,11 @@ export function ProjectTree({ query, currentPage, onNavigate }: ProjectTreeProps
       <div key={project.id} className="mb-0.5">
         <button
           type="button"
-          className="flex w-full items-center gap-[7px] px-2 py-[7px] text-left"
+          className="flex w-full items-center gap-[7px] px-2 py-[7px] text-left leading-[normal]"
           onClick={() => handleOpenProject(project.id, project.name)}
           aria-expanded={open}
           style={{
-            borderRadius: "var(--radius-sm-token)",
+            borderRadius: 6,
             color: open ? "var(--fg)" : "var(--fg-2)",
             background: open ? "var(--bg-2)" : "transparent",
             fontSize: 12.5,

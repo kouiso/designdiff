@@ -354,7 +354,7 @@ export function CompareCanvas({
   onSelect?: (key: string) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [splitPosition, setSplitPosition] = useState(0.5);
+  const [splitPosition, setSplitPosition] = useState(0.52);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const [isDraggingMode, setIsDraggingMode] = useState(false);
   const [splitFrame, setSplitFrame] = useState<SplitFrame | null>(null);

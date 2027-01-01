@@ -64,7 +64,7 @@ describe("formatIssueDelta", () => {
     ["missing", "presence", 1, "missing"],
     // SSIM のように単位の無い指標は、値だけを出す。
     ["position", "ssim", 0.81234, "0.812"],
-    ["typography", "fontWeight", -100, "-100"],
+    ["typography", "fontWeight", -100, "−100"],
   ] as const)("%s の %s は %d を %s と出す", (kind, signal, value, expected) => {
     expect(formatIssueDelta(issue(kind, signal, value))).toBe(expected);
   });

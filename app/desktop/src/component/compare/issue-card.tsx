@@ -28,7 +28,7 @@ export function IssueCard({ issue, name, active, onSelect }: IssueCardProps) {
       aria-pressed={active}
       {...spaceActivatedButtonProps}
       onClick={onSelect}
-      className="block w-full rounded-[var(--radius-sm-token)] px-3 py-2.5 text-left"
+      className="block w-full rounded-[8px] px-[11px] py-2.5 text-left leading-[normal]"
       style={{
         background: active ? soft : "var(--bg-2)",
         border: `1px solid ${active ? accent : "var(--border)"}`,

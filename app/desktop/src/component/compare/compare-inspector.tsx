@@ -1,12 +1,11 @@
 import { type ReactNode, useMemo, useState } from "react";
 
-import { RefreshCw, SlidersHorizontal } from "lucide-react";
+import { RefreshCw, SlidersVertical } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { DiffIssue } from "@figdiff/shared";
 
 import { ScoreBar } from "@/component/ui/score-bar";
-import { cn } from "@/lib/util";
 import type { DesktopCompareResult } from "@/service/image-compare";
 
 import { CompareReportExport, UnavailableFooterExport } from "./compare-report-export";
@@ -133,20 +132,20 @@ function ScoreBlock({ compareResult }: { compareResult: DesktopCompareResult | n
   const color = score === null ? "var(--muted-fg)" : TONE_COLOR[VERDICT_TONE[verdict]];
 
   return (
-    <div className="space-y-2.5 px-4 py-3.5" style={{ borderBottom: "1px solid var(--border)" }}>
+    <div className="px-4 py-3.5 leading-[normal]" style={{ borderBottom: "1px solid var(--border)" }}>
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span
           role="img"
           aria-label={
             score === null ? t("common.notMeasured") : t("inspector.scoreAria", { value: score })
           }
-          className="mono font-extrabold text-[30px] leading-none"
+          className="mono font-extrabold text-[30px]"
           style={{ color }}
           data-testid="inspector-score-value"
         >
           {score === null ? "—" : score}
         </span>
-        <span className="text-xs" style={{ color: "var(--muted-fg)" }}>
+        <span className="text-[12.5px]" style={{ color: "var(--muted-fg)" }}>
           {t("inspector.scoreSuffix")}
         </span>
         <span className="ml-auto">
@@ -163,8 +162,10 @@ function ScoreBlock({ compareResult }: { compareResult: DesktopCompareResult | n
           )}
         </span>
       </div>
-      <DistributionBar counts={counts} />
-      <p className="flex flex-wrap gap-x-3 text-[11.5px]" style={{ color: "var(--muted-fg)" }}>
+      <div className="mt-2.5">
+        <DistributionBar counts={counts} />
+      </div>
+      <p className="mt-[9px] flex flex-wrap gap-x-3 text-[11.5px]" style={{ color: "var(--muted-fg)" }}>
         <CountText
           id="diff"
           count={counts.diff}
@@ -211,9 +212,9 @@ function FilterControl({
             type="button"
             aria-pressed={active}
             onClick={() => onChange(item.id)}
-            className="rounded-[var(--radius-sm-token)] px-2 py-1.5 font-semibold text-xs"
+            className="rounded-[6px] py-1.5 font-semibold text-[12px] leading-[normal]"
             style={{
-              background: active ? "var(--cobalt)" : "var(--surface-2)",
+              background: active ? "var(--cobalt)" : "var(--bg-2)",
               color: active ? "var(--cobalt-fg)" : "var(--muted-fg)",
               border: `1px solid ${active ? "var(--cobalt)" : "var(--border)"}`,
             }}
@@ -402,7 +403,7 @@ function InspectorFooter({
   const { t } = useTranslation();
   return (
     <div
-      className="flex shrink-0 items-start gap-2 px-4 py-3"
+      className="flex shrink-0 items-start gap-2 p-3"
       style={{ borderTop: "1px solid var(--border)", background: "var(--surface)" }}
       data-testid="inspector-footer"
     >
@@ -413,15 +414,19 @@ function InspectorFooter({
           <UnavailableFooterExport />
         </div>
       )}
-      <button
-        type="button"
-        className={cn("fd-btn primary min-w-0 flex-1 justify-center")}
-        onClick={onRecompare}
-        disabled={!canCompare}
-      >
-        <RefreshCw className="h-4 w-4" aria-hidden="true" />
-        {t("inspector.recompare")}
-      </button>
+      {/* 余白の違う2つのボタンを同じ幅にするため、どちらも枠で包んで幅を分ける。 */}
+      <div className="min-w-0 flex-1">
+        <button
+          type="button"
+          className="fd-btn primary w-full justify-center"
+          style={{ height: 38, borderRadius: 5 }}
+          onClick={onRecompare}
+          disabled={!canCompare}
+        >
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          {t("inspector.recompare")}
+        </button>
+      </div>
     </div>
   );
 }
@@ -457,12 +462,12 @@ export function CompareInspector({
         className="flex h-[46px] shrink-0 items-center gap-2 px-4"
         style={{ borderBottom: "1px solid var(--border)" }}
       >
-        <SlidersHorizontal
-          className="h-4 w-4"
+        <SlidersVertical
+          className="h-[15px] w-[15px]"
           style={{ color: "var(--cobalt)" }}
           aria-hidden="true"
         />
-        <h2 className="font-bold text-sm">{t("inspector.title")}</h2>
+        <h2 className="font-bold text-[13.5px]">{t("inspector.title")}</h2>
       </div>
 
       <div className="scroll min-h-0 flex-1 overflow-auto">

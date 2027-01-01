@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { CompareDesignResult } from "@figdiff/shared";
 
 import { Button } from "@/component/ui/button";
+import { cn } from "@/lib/util";
 import { getReportExport } from "@/lib/platform";
 import type { ReportExportAdapter } from "@/lib/platform/platform-adapter";
 
@@ -14,10 +15,13 @@ interface CompareReportExportProps {
 }
 
 /** 保存先が無い環境 (Web など) や読み込み中でも、下端の「書出 / 再比較」の並びを崩さない無効ボタン。 */
+// 下の操作列で隣の再比較と高さと字をそろえる。
+const FOOTER_BUTTON_CLASS = "h-[38px] rounded-[5px] font-semibold text-[13.5px]";
+
 export function UnavailableFooterExport() {
   const { t } = useTranslation();
   return (
-    <Button variant="outline" size="sm" className="w-full" disabled>
+    <Button variant="outline" size="sm" className={cn("w-full", FOOTER_BUTTON_CLASS)} disabled>
       <Download className="h-4 w-4" aria-hidden="true" />
       {t("inspector.export")}
     </Button>
@@ -87,7 +91,7 @@ export function CompareReportExport({ result }: CompareReportExportProps) {
           <Button
             variant="outline"
             size="sm"
-            className="min-w-0 flex-1"
+            className={cn("min-w-0 flex-1", FOOTER_BUTTON_CLASS)}
             disabled={saving}
             onClick={save}
           >

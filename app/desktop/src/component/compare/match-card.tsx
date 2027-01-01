@@ -18,7 +18,7 @@ export function MatchCard({ name, active, onSelect }: MatchCardProps) {
       aria-pressed={active}
       {...spaceActivatedButtonProps}
       onClick={onSelect}
-      className="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm-token)] px-3 py-2 text-left"
+      className="flex w-full items-center justify-between gap-2 rounded-[8px] px-[11px] py-2 text-left"
       style={{
         background: active ? "var(--match-soft)" : "var(--bg-2)",
         border: `1px solid ${active ? "var(--match)" : "var(--border)"}`,

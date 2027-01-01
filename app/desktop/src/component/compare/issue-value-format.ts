@@ -43,5 +43,6 @@ export function formatIssueDelta({ kind, evidence }: Pick<DiffIssue, "kind" | "e
   const value = formatIssueValue(evidence.value);
   if (evidence.signal === "delta_e_2000") return `ΔE ${value}`;
   if (evidence.signal === "translation_offset") return `${value}px`;
-  return value;
+  // 引く記号はデザインに合わせて数学の負号にする。
+  return value.replace(/^-/, "−");
 }

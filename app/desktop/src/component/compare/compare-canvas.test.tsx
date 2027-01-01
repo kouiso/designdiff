@@ -110,8 +110,8 @@ describe("CompareCanvas", () => {
       render(<CompareCanvas activeKey="issue-0" onSelect={vi.fn()} />);
 
       await waitFor(() => expect(screen.getAllByTestId("region-box")).toHaveLength(3));
-      expect(screen.getByTestId("split-regions").style.clipPath).toBe("inset(0% 0% 0% 50%)");
-      expect(screen.getByTestId("split-line").style.left).toBe("50%");
+      expect(screen.getByTestId("split-regions").style.clipPath).toBe("inset(0% 0% 0% 52%)");
+      expect(screen.getByTestId("split-line").style.left).toBe("52%");
       expect(screen.getByTestId("split-line").style.background).toBe("var(--cobalt)");
     });
 
@@ -187,7 +187,7 @@ describe("CompareCanvas", () => {
       render(<CompareCanvas activeKey="issue-0" onSelect={vi.fn()} />);
 
       await waitFor(() =>
-        expect(screen.getByTestId("split-regions").style.clipPath).toBe("inset(0% 25% 25% 50%)"),
+        expect(screen.getByTestId("split-regions").style.clipPath).toBe("inset(0% 25% 25% 52%)"),
       );
     });
 
@@ -197,8 +197,8 @@ describe("CompareCanvas", () => {
       const label = await screen.findByTestId("region-label");
       expect(label).toHaveTextContent("6.8");
       expect(screen.getByTestId("split-regions")).not.toContainElement(label);
-      // 枠は x=16 から始まるが、分割線 (中央) より左は見えない。
-      expect(label.parentElement?.style.left).toBe("50%");
+      // 枠は x=16 から始まるが、分割線より左は見えない。
+      expect(label.parentElement?.style.left).toBe("52%");
       expect(screen.getAllByTestId("region-box")[0]).toBeEmptyDOMElement();
     });
 
@@ -238,7 +238,7 @@ describe("CompareCanvas", () => {
       fireEvent.click(box, { detail: 1 });
 
       expect(onSelect).toHaveBeenCalledWith("issue-1");
-      expect(screen.getByTestId("split-line").style.left).toBe("50%");
+      expect(screen.getByTestId("split-line").style.left).toBe("52%");
     });
   });
 
@@ -567,8 +567,8 @@ describe("CompareCanvas", () => {
       expect(canvas.width).toBe(100);
       expect(canvas.height).toBe(60);
       if (viewMode === "split_screen") {
-        expect(rectSpy).toHaveBeenNthCalledWith(1, 0, 0, 50, 60);
-        expect(rectSpy).toHaveBeenNthCalledWith(2, 50, 0, 50, 60);
+        expect(rectSpy).toHaveBeenNthCalledWith(1, 0, 0, 52, 60);
+        expect(rectSpy).toHaveBeenNthCalledWith(2, 52, 0, 48, 60);
       }
     } finally {
       drawSpy.mockRestore();
