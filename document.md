@@ -64,7 +64,7 @@ FigDiffのアプローチ:
 | ビルド | Vite (electron-vite) | 6.x |
 | パッケージマネージャー | pnpm | 9.x |
 | バリデーション | Zod | 最新 |
-| リンター | Biome + ESLint v9 (type-aware) | 最新 |
+| リンター | Biome + oxlint (type-aware) | 最新 |
 
 ### なぜElectron？
 - Node.js API（sharp等）をメインプロセスで直接利用可能

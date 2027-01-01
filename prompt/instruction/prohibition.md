@@ -7,14 +7,14 @@ applyTo: "**/*.ts,**/*.tsx,**/*.js,**/*.jsx,**/*.py,**/*.dart"
 ## Never Do
 
 1. **No plain-text token storage** — Use OS Keychain (`keyring` crate) only
-2. **No `any` type** — Use proper types or generics
-3. **No type assertions** (`as` keyword) — oxlint enforces `assertionStyle: "never"`
+2. **No `any` type where oxlint does not check it** (tests, ignored files) — use proper types or generics
+3. **No type assertions where oxlint does not check them** (tests, `app/figma-plugin/src/`, ignored files)
 4. **No direct `invoke()` calls** — Always use `src/lib/tauri-command.ts` wrapper
 5. **No `Vec<u8>` over Tauri IPC** — Use base64 String for images
 6. **No plural folder names** — `component/`, not `components/`
 7. **No PascalCase file names** — `home-page.tsx`, not `HomePage.tsx`
 8. **No lint disable comments** (`eslint-disable` / `oxlint-disable`) without justification
-9. **No `console.log`** — Use `console.info/warn/error` only
+9. **No `console.log` where oxlint does not check it** (tests, `.mjs` scripts, ignored files) — use `console.info/warn/error`
 10. **No committing `.env` files** or secrets to git
 
 ## Review Feedback Loop Prevention

@@ -38,8 +38,8 @@ applyTo: "**/*.ts,**/*.tsx,**/*.js,**/*.jsx,**/*.py,**/*.dart"
 
 PRレビュー時、以下を**必ず**全diffファイルで確認すること：
 
-- [ ] `as SomeType` が含まれていないか（`as const`以外はすべて[MUST]指摘）
-- [ ] `any` が含まれていないか（`: any`, `any[]`, `<any>`, `Promise<any>` → [MUST]指摘）
+- [ ] oxlint が見ない所（試験・`app/figma-plugin/src/` など）で `as SomeType` が含まれていないか（`as const`以外はすべて[MUST]指摘）
+- [ ] oxlint が見ない所（試験・`app/figma-plugin/src/` など）で `any` が含まれていないか（`: any`, `any[]`, `<any>`, `Promise<any>` → [MUST]指摘）
 - [ ] `// @ts-ignore` / `// @ts-expect-error` が含まれていないか → [MUST]指摘
 - [ ] `setTimeout`/`setInterval` がタイミングハック（モーダル閉じ待ち等）として使われていないか → [MUST]指摘
 - [ ] `catch` ブロックでエラーが握りつぶされていないか（`catch {}`, `catch { console.log }` のみ） → [SUGGEST]指摘

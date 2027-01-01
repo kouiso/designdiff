@@ -16,8 +16,8 @@ reviews:
     citing the relevant prompt/instruction/*.md file as the rule basis:
     1. Behavioral change PR with no Playwright/screenshot/execution evidence in the PR body -> verification-mandate.md
     2. Division, image processing, file I/O, or coordinate transform with no boundary/guard check -> prohibition.md
-    3. `as SomeType` (not `as const`), `any`, `console.log`, PascalCase file name, plural folder name -> prohibition.md
-    4. Hardcoded Figma/node ID literal; empty `catch {}` block; silent empty `return` on error path -> prohibition.md, essential-thinking.md
+    3. In files where oxlint has the rule off: `as SomeType` (not `as const`), `any`, `console.log`. Anywhere: a plural folder name that `check-naming` does not list -> prohibition.md
+    4. Hardcoded Figma/node ID literal; a `catch` that holds only a comment; silent empty `return` on error path -> prohibition.md, essential-thinking.md
     5. CI/workflow file added directly to main without a PR; `--force` or `--no-verify` usage -> prohibition.md
     6. Code/test uses `compare_design`, `match%`, or FigDiff own output as a correctness oracle -> verification-mandate.md
     7. Review comment that merely restates another bot finding without independent code reading -> code-review.md (NOTE level only)
