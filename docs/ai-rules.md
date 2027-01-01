@@ -26,8 +26,8 @@
 | `prompt/instruction/*.md` | 23 | SoT (詳細ルール。必要なときだけ読む) | 手書き | `core` `persona` `data-driven-execution` の 3 ファイル |
 | `prompt/skill/*.md` | 8 | SoT (SKILL.md 形式ではない旧式の Skill 文書) | 手書き | なし |
 | `prompt/agent/*.md` `prompt/context/*.md` `prompt/command/*.md` | 18 / 3 / 1 | SoT (Claude 向けの元データ) | 手書き | なし |
-| `.agents/skills/<name>/` | 5 ディレクトリ | SoT (共通 Skill) | 手書き | なし |
-| `.claude/skills/<name>/` (`git-workflow` `github-actions-efficiency` `github-actions-hardening` `review-pr` `verification-mandate`) | 5 ディレクトリ | GEN | `script/sync-ai-rules.sh` が `.agents/skills/` からコピー | なし |
+| `.agents/skills/<name>/` | 8 ディレクトリ | SoT (共通 Skill) | 手書き | なし |
+| `.claude/skills/<name>/` (`git-workflow` `github-actions-efficiency` `github-actions-hardening` `review-pr` `verification-mandate` `pr-rules` `self-review` `pr-self-comment`) | 8 ディレクトリ | GEN | `script/sync-ai-rules.sh` が `.agents/skills/` からコピー | なし |
 | `.claude/skills/<その他>/` | 44 ディレクトリ (うち 33 が `origin: ECC` の外部由来) | AI固有 (Claude) | 手書き・外部由来 | なし |
 | `.claude/rules/` `.claude/agents/` `.claude/contexts/` | 7 / 19 / 3 | AI固有 (Claude)。`prompt/` へのシンボリックリンク (`agents` の 1 件は実ファイル) | symlink | `rules/core.md` `rules/persona.md` のリンク先が暗号化 |
 | `.claude/commands/` | 73 | AI固有 (Claude) | 手書き | `top5.md` が暗号化 |

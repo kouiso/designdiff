@@ -57,6 +57,13 @@ Cite the relevant file from `prompt/instruction/` as the rule basis.
 
 > Rule basis: `prompt/instruction/verification-mandate.md`, `prohibition.md`, `code-review.md`, `essential-thinking.md`
 
+## 共通 skill の読み替え
+
+- レビューの手順: `.agents/skills/review-pr/SKILL.md`
+- 手元の検査: `node script/ci.mjs fast && pnpm lint:oxlint && pnpm typecheck`
+- PR の base: `develop`
+- `self-review` と `pr-self-comment` は、社内の共通の手順の写し。ここでは直さない
+
 ## GitHub Project での作業管理
 
 - この repo のボードの設定は `.github/scrum-board.yml` にある
