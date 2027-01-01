@@ -221,6 +221,7 @@ cosmetic issues written in MUST-tone AND real mischarge bugs tagged medium.
   Pre-existing debt is NEVER MUST: propose separately as follow-up (§2.1).
 - f. 画面・API・CLI・CI の設定など動きが変わる PR で、今の版（head）で撮った実機か実行の証拠が PR 本文かコメントに無い。証拠の形は、前後の動きは動画、静止点は注釈つきの画像、CLI・CI はログ。
 - g. 使う人に見える物（画面・文言・リンク・通知・操作の手順・制限）か、後で手入れが要る物（設定項目・CI を止める検査・hook・決まり）を、出どころの無いまま足す・変える・外す。見方は Appendix A の「根拠の無い変更」。
+- h. TypeScript の検査を切るコメント（`oxlint-disable`・`eslint-disable`・`biome-ignore`・`@ts-ignore`・`@ts-expect-error` など）を、差分で新しく足す。外すのは2つだけ。生成の道具が出すファイルの中の物と、規則が止める書き方そのものが仕様で要る所（制御文字を弾く正規表現など）で理由を同じ所のコメントに書いた物。`any`・非 null の `!`・型の検査を切るコメントは、理由があっても外さない。
 
 **SUGGEST gate (kouiso 2026-07-23) — emit ONLY when ALL THREE hold:**
 1. Introduced by THIS PR's diff (PR起因) — never pre-existing code
@@ -1055,7 +1056,7 @@ PR そのものへの指摘（本文・タイトル・テンプレ・証跡・is
 
 | Try in order | Catalog source |
 | --- | --- |
-| `[MUST]` | このファイルのこの表が正本 → BUG / SECURITY / TYPE-UNSAFE / TYPE-NONULL-ASSERT（`.oxlintrc.json` の `ignorePatterns` に当たる所だけ） / TYPE-LOOSE / STYLE-ENUM / STYLE-NO-DESTRUCT / PERF-NAMED / DESIGN-DEEP-NEST / DESIGN-WRONG-CONTROL / DESIGN-WRONG-COLLECTION / DESIGN-DUPLICATION / MAINTAIN-MAGIC-NUM-5 / STYLE-RETURNVAL-MISUSE / CONFLICT-ARTIFACT / UNGROUNDED-CHANGE（MUST の g） / EVIDENCE-MISSING（Severity Decision Tree の MUST の f） |
+| `[MUST]` | このファイルのこの表が正本 → BUG / SECURITY / TYPE-UNSAFE / TYPE-NONULL-ASSERT（`.oxlintrc.json` の `ignorePatterns` に当たる所だけ） / TYPE-LOOSE / STYLE-ENUM / STYLE-NO-DESTRUCT / PERF-NAMED / DESIGN-DEEP-NEST / DESIGN-WRONG-CONTROL / DESIGN-WRONG-COLLECTION / DESIGN-DUPLICATION / MAINTAIN-MAGIC-NUM-5 / STYLE-RETURNVAL-MISUSE / CONFLICT-ARTIFACT / UNGROUNDED-CHANGE（MUST の g） / LINT-SUPPRESS（MUST の h） / EVIDENCE-MISSING（Severity Decision Tree の MUST の f） |
 | `[SHOULD]` | DESIGN-EXTRACT-FUNCTION / DESIGN-COMMON-EXTRACT-2 / PERF-OPTIONAL / NAMING-IMPROVEMENT / TEST-STANDARD（Appendix A の「テストを書く・直す・消す基準」に反する物） |
 | `[SUGGEST]` | STYLE-HOIST-ARROW / MAINTAIN-MAGIC-NUM-2 / STATE-MGMT / CLEANUP-LEAK / CATCH-SWALLOW |
 | `[Q]` | intent-unclear |
@@ -1122,7 +1123,7 @@ Origin: 2026-07-30 kouiso 「webはいままいぺーじや課金管理以外の
 
 | Condition | Adjustment |
 | --- | --- |
-| `*.test.ts` / `__tests__/` / `cypress/` / `e2e/` | -1 step (MUST→SHOULD, SHOULD→SUGGEST, etc.)。TEST-STANDARD には当てない |
+| `*.test.ts` / `__tests__/` / `cypress/` / `e2e/` | -1 step (MUST→SHOULD, SHOULD→SUGGEST, etc.)。TEST-STANDARD と LINT-SUPPRESS には当てない |
 | generated / lockfile / `*.snap` / `*.lock` | -1 step |
 | PR diff 外の既存コードにもとからある問題 | **drop** (scope violation) |
 | domain core / shared util / shared schema | no adjustment |
@@ -1713,6 +1714,7 @@ subagent へ渡す prompt にはこの節を貼る。
 以下のアンチパターンを発見したら**必ず指摘**：
 
 1. **TypeScript/JavaScript**
+   - TypeScript の検査を切るコメントの追加（MUST の h。例外は h に書いた2つだけ）
    - `any`型の使用（型安全性の放棄）
    - `as`による型アサーション（型ユーティリティで解決すべき）
    - ネストが深すぎる条件分岐（早期リターンで解決）
