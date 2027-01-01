@@ -242,13 +242,18 @@ describe("CompareCanvas", () => {
     });
   });
 
-  it("差分表示は寸法の違う実装の絵も比較キャンバスの座標に置き、枠を重ねる", async () => {
+  it("差分表示はデザインの寸法が違っても比較キャンバスの寸法で実装の絵を置き、枠を重ねる", async () => {
+    // crop が無い比較のキャンバスと差分画像は、実装の画像と同じ寸法になる。
     vi.stubGlobal("Image", function StubImage() {
       const element = document.createElement("img");
-      Object.defineProperty(element, "width", { get: () => 160 });
-      Object.defineProperty(element, "height", { get: () => 330 });
+      let isDesign = false;
+      Object.defineProperty(element, "width", { get: () => (isDesign ? 160 : 320) });
+      Object.defineProperty(element, "height", { get: () => (isDesign ? 330 : 660) });
       Object.defineProperty(element, "src", {
-        set: () => queueMicrotask(() => element.onload?.(new Event("load"))),
+        set: (value: string) => {
+          isDesign = value === "d";
+          queueMicrotask(() => element.onload?.(new Event("load")));
+        },
       });
       return element;
     });
@@ -262,19 +267,23 @@ describe("CompareCanvas", () => {
         diffImageBase64: "diff",
         comparisonGeometry: {
           ...result.comparisonGeometry,
-          screenshot_original_width: 160,
-          screenshot_original_height: 330,
+          design_original_width: 160,
+          design_original_height: 330,
         },
       },
     });
     render(<CompareCanvas activeKey="issue-0" onSelect={vi.fn()} />);
-    const context = screen.getByRole<HTMLCanvasElement>("img").getContext("2d");
+    const canvas = screen.getByRole<HTMLCanvasElement>("img");
+    const context = canvas.getContext("2d");
     const drawSpy = vi.spyOn(context ?? new CanvasRenderingContext2D(), "drawImage");
     drawSpy.mockImplementation(() => undefined);
 
     await waitFor(() =>
       expect(drawSpy).toHaveBeenCalledWith(expect.any(HTMLImageElement), 0, 0, 320, 660),
     );
+    // 描画先がデザインの寸法のままだと、上の引数が正しくても絵は切り取られる。
+    expect(canvas.width).toBe(320);
+    expect(canvas.height).toBe(660);
     const boxes = screen.getAllByTestId("region-box");
     // 枠の上でも案内が読めるよう、title は枠の祖先にある。
     expect(boxes[0]?.closest("[title]")?.getAttribute("title")).toContain("Ctrl+ホイール");
