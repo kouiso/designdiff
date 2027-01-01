@@ -76,7 +76,7 @@ applyTo: "**"
     2. `pnpm lint:oxlint` (oxlint, type-aware)
     3. `pnpm typecheck` (TypeScript)
     4. `pnpm test --run` (Vitest)
-    5. 公開リポジトリの PR は、今の head で Devin Review が完了していて、その指摘が全部直っているか返信して resolve されていること（未実施・実行中ならマージしない。詳細は review-pr skill の「公開リポジトリの Devin Review」）
+    5. 公開リポジトリの PR は、今の head に「判定: must 0件」があり（作った AI とは別のレビュー役と反証役を通した物）、付いた bot の指摘が全部返信つきで resolve されていること。Devin Review は起こさず、待たない（詳細は review-pr skill の「bot のレビューの扱い」）
 
     Do NOT merge if any check fails. Fix the root cause — NEVER suppress.
   </action>
