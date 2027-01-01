@@ -396,7 +396,7 @@ gh api graphql -f query='{
 | 一番新しい review の印 | 扱い |
 | --- | --- |
 | 無い（review が無い・古い head への判定だけ・Approve だけで判定の行が無い） | 見る |
-| `Cross-review unavailable:` か「反証役: 未実施」のように、反証が未実施と書いてある（「判定: must 0件」が並んでいても、この行に当てる） | 外さない。2d を回せるようになっていれば、もう一度見る。まだ回せない時は同じ head に review を重ねず、「反証待ち」と報告する |
+| `Cross-review unavailable:` か「反証役: 未実施」のように、反証が未実施と書いてある（「判定: must 0件」が並んでいても、この行に当てる） | 外さない。2d を回せるようになっていれば、もう一度見る。まだ回せなくても、「判定: must N件」（N は1以上）が並んでいて、その review より後に作者の動きがあれば見る。どちらでもない時は同じ head に review を重ねず、「反証待ち」と報告する |
 | 「判定: must N件」（N は1以上）か `レビュアー異議あり:` | その review より後に作者の動きがあれば見る。無ければ外し、「作者待ち」と報告する |
 | 「判定: must 0件」か、結論の行の「must 0 件」 | 外す。マージの条件に数えられる判定が済んでいる |
 
@@ -1567,7 +1567,7 @@ If SHA matches → proceed.
    未解決 N 件。解決するまでマージしない。
    ```
    Devin Review か CodeRabbit の未解決スレッドが1件以上の時だけ書く。当てはまらなければ足さない。
-3. **Post**: 先に Phase 4a の Step 0（head の SHA 確認）を行い、head が動いていたら Approve を出さず Phase 2 からやり直し、新しく読んだ head の SHA を以後の基準にする。そのうえで `POST /repos/<O>/<R>/pulls/<N>/reviews` with `event: APPROVE`, `commit_id: <Step 0 で照合した head の SHA>` and `body: <approve_body>`（`commit_id` を省くと GitHub は最新の commit に付けるため、読んでいない commit への承認になり得る）. SUGGEST 以下の指摘が残っていれば、同じ呼び出しの `comments[]` に載せる。自分の PR など `APPROVE` が使えない時は `COMMENT`。この時だけ、画像のすぐ下に結論の行（`must 0 件・should 0 件。自分の PR のため承認は出さない`。自分の PR でない時は、承認を使えない理由）を1行足す。
+3. **Post**: 先に Phase 4a の Step 0（head の SHA 確認）を行い、head が動いていたら Approve を出さず Phase 2 からやり直し、新しく読んだ head の SHA を以後の基準にする。そのうえで `POST /repos/<O>/<R>/pulls/<N>/reviews` with `event: APPROVE`, `commit_id: <Step 0 で照合した head の SHA>` and `body: <approve_body>`（`commit_id` を省くと GitHub は最新の commit に付けるため、読んでいない commit への承認になり得る）. SUGGEST 以下の指摘が残っていれば、同じ呼び出しの `comments[]` に載せる。自分の PR など `APPROVE` が使えない時は `COMMENT`。この時だけ、画像のすぐ下に結論の行（`must 0 件・should 0 件。自分の PR のため承認は出さない`。自分の PR でない時は `must 0 件・should 0 件。` の後に、承認を使えない理由を書く）を1行足す。
 4. **Confirm**: 4a-post の Post-post verification を同じように行い、report the PR URL and re-display the body verbatim.
 
 **Prohibited in 4b**:
