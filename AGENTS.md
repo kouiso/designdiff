@@ -50,7 +50,7 @@ Cite the relevant file from `prompt/instruction/` as the rule basis.
 | 1 | **false-done** | Behavioral change PR with no Playwright/screenshot/execution evidence in PR body | 違反 (MUST) |
 | 2 | **guard-missing** | Division, image processing, file I/O, or coordinate transform with no boundary/guard check | 違反 (MUST) |
 | 3 | **type/lint/naming** | In files where oxlint has the rule off: `as SomeType` (not `as const`), `any`, `console.log`. Anywhere: a plural folder name that `check-naming` does not list | 違反 (MUST) |
-| 4 | **stale-id / silent-swallow** | Hardcoded Figma/node ID literal; a `catch` that holds only a comment; silent empty `return` on error path | 違反 (MUST) |
+| 4 | **stale-id / silent-swallow** | Hardcoded Figma/node ID literal; an empty `catch {}` in files oxlint ignores; a `catch` that holds only a comment; silent empty `return` on error path | 違反 (MUST) |
 | 5 | **PR-bypass / unauthorized-git** | CI/workflow file added directly to main without a PR; evidence of `--force` or `--no-verify` | 違反 (MUST) |
 | 6 | **self-certification** | Code/test uses `compare_design`, `match%`, or FigDiff's own status as a correctness oracle | 違反 (MUST) |
 | 7 | **review-plagiarism** | Review comment is a restatement of another bot's finding without independent code reading | 注意 (NOTE) |
