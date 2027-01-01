@@ -39,77 +39,78 @@
     },
     "compare-side-dark": {
       "status": "FAIL",
-      "matchRate": 96.54,
-      "diffPixelCount": 156990,
+      "matchRate": 97.71,
+      "diffPixelCount": 103689,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 35
+      "totalRegionCount": 39
     },
     "compare-side-light": {
       "status": "FAIL",
-      "matchRate": 96.62,
-      "diffPixelCount": 153121,
+      "matchRate": 97.64,
+      "diffPixelCount": 107161,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 31
+      "totalRegionCount": 40
     },
     "compare-slider-dark": {
       "status": "FAIL",
-      "matchRate": 97.11,
-      "diffPixelCount": 130989,
+      "matchRate": 97.48,
+      "diffPixelCount": 114133,
       "totalPixelCount": 4536540,
       "totalRegionCount": 30
     },
     "compare-slider-light": {
       "status": "FAIL",
-      "matchRate": 97.07,
-      "diffPixelCount": 133064,
+      "matchRate": 97.4,
+      "diffPixelCount": 117792,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 26
+      "totalRegionCount": 31
     },
     "compare-diff-dark": {
       "status": "FAIL",
-      "matchRate": 97.17,
-      "diffPixelCount": 128339,
+      "matchRate": 97.45,
+      "diffPixelCount": 115841,
       "totalPixelCount": 4536540,
       "totalRegionCount": 31
     },
     "compare-diff-light": {
       "status": "FAIL",
-      "matchRate": 97.04,
-      "diffPixelCount": 134268,
+      "matchRate": 97.35,
+      "diffPixelCount": 120265,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 26
+      "totalRegionCount": 30
     },
     "compare-design-dark": {
       "status": "FAIL",
-      "matchRate": 97.28,
-      "diffPixelCount": 123533,
+      "matchRate": 97.63,
+      "diffPixelCount": 107690,
       "totalPixelCount": 4536540,
       "totalRegionCount": 32
     },
     "compare-design-light": {
       "status": "FAIL",
-      "matchRate": 97.14,
-      "diffPixelCount": 129774,
+      "matchRate": 97.52,
+      "diffPixelCount": 112435,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 28
+      "totalRegionCount": 32
     }
   },
   "passLine": "matchRate 95 以上。比較画面の8枚はすべて 95 以上だが、本ツールの status は FAIL のまま。残る差は remainingDifferences",
   "remainingDifferences": {
     "全ての比較画面": [
-      "製品にだけある部品: キャンバスに浮く操作（変更・範囲指定・問題を報告・差分を検出）、左の欄の下の移動ボタン、画面を追加（下の案件が下へずれる）、透過オーバーレイの切替、判定の札、選んだ課題の測定値の行、右の欄の下の道具のタブ",
+      "製品にだけある部品: キャンバスに浮く操作（変更・範囲指定・問題を報告・差分を検出）、左の欄の下の移動ボタン、画面を追加（下の案件が下へずれる）、透過オーバーレイの切替、判定の札、選んだ課題の測定値の行、右の欄の下の道具のタブ、右上の「リセット」と右下の 100% の表示 (拡大と移動を戻す操作と今の倍率。デザインには無いが機能として残す)",
       "デザインの中身どうしが合わない所: デザインは右の欄に案件の点 96、下の帯にページの一致 78% を出す。製品はどちらも今の比較の値 78",
-      "製品の実データの形: 種類の名前は位置（デザインは余白）、移動量は符号が無い（デザインは +8px）、一致した領域は名前と OK だけの1行（デザインは値つきのカード）",
+      "製品の実データの形: 種類の名前は位置（デザインは余白）、移動量は符号が無い（デザインは +8px）、一致した領域は値が無い（デザインは種類の名前と値つきのカード。製品は「一致」と名前と OK だけ）",
       "既定値の違い: しきい値は 10.0%（デザインの絵は 2.0%）。案件の点の色は最も悪いページの判定の色（デザインは緑）",
       "一致した領域の枠は、製品は一致カードを選んだ時だけ出す（デザインは常に出す）。画面全体を覆う領域があるためで、意図した違い",
-      "画像の中: 比較用の画面の絵はテストが canvas で描くので、デザインの HTML と文字や位置が数 px 違う"
+      "下の欄の「書出」: 撮影は Web 版で、保存先が無いので無効の見た目になる（デザインは有効の見た目）。Electron 版では有効になり、左に形式の選択 (Markdown／JSON) が出る",
+      "画像の中: 比較用の画面の絵はテストが canvas で描くので、デザインの HTML と字のにじみや画面の枠の約 1px の位置が違う"
     ],
     "diff": [
       "製品は実際の画素差分（赤・黄）を灰色にした実装の絵の上に重ねる。デザインの絵に赤・黄の画素は無い。比較の結果を消さないために残した"
     ]
   },
   "compareSteps": {
-    "note": "2027-01-01 に同じ機械で測った3段。前の回の値（差分表示 87.49 など）は別の環境で撮った絵なので並べて比べない。results は、表示切替のアイコンをデザインの線と 15px にそろえた後の最終の値",
+    "note": "2027-01-01 から 01-02 に同じ機械で測った。before から withFixtureTarget までは最初の直し。reviewFixes はレビュー指摘の直し (製品の側) だけを足した値。fixtureAligned は見本の画面の字と部品の縦位置をデザインの絵に合わせた値で、results と同じ。見本の直しで上がった分は製品の改善ではない。デザインの絵は撮り直していない。前の回の値 (差分表示 87.49 など) は別の環境で撮った絵なので並べて比べない",
     "before": {
       "compare-side-dark": {
         "status": "FAIL",
@@ -282,6 +283,122 @@
         "diffPixelCount": 129851,
         "totalPixelCount": 4536540,
         "totalRegionCount": 27
+      }
+    },
+    "reviewFixes": {
+      "compare-side-dark": {
+        "status": "FAIL",
+        "matchRate": 96.59,
+        "diffPixelCount": 154662,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 34
+      },
+      "compare-side-light": {
+        "status": "FAIL",
+        "matchRate": 96.71,
+        "diffPixelCount": 149297,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 34
+      },
+      "compare-slider-dark": {
+        "status": "FAIL",
+        "matchRate": 97.16,
+        "diffPixelCount": 128661,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 29
+      },
+      "compare-slider-light": {
+        "status": "FAIL",
+        "matchRate": 97.15,
+        "diffPixelCount": 129240,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 29
+      },
+      "compare-diff-dark": {
+        "status": "FAIL",
+        "matchRate": 97.22,
+        "diffPixelCount": 126011,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 30
+      },
+      "compare-diff-light": {
+        "status": "FAIL",
+        "matchRate": 97.12,
+        "diffPixelCount": 130444,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 29
+      },
+      "compare-design-dark": {
+        "status": "FAIL",
+        "matchRate": 97.33,
+        "diffPixelCount": 121205,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 31
+      },
+      "compare-design-light": {
+        "status": "FAIL",
+        "matchRate": 97.22,
+        "diffPixelCount": 125950,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 31
+      }
+    },
+    "fixtureAligned": {
+      "compare-side-dark": {
+        "status": "FAIL",
+        "matchRate": 97.71,
+        "diffPixelCount": 103689,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 39
+      },
+      "compare-side-light": {
+        "status": "FAIL",
+        "matchRate": 97.64,
+        "diffPixelCount": 107161,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 40
+      },
+      "compare-slider-dark": {
+        "status": "FAIL",
+        "matchRate": 97.48,
+        "diffPixelCount": 114133,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 30
+      },
+      "compare-slider-light": {
+        "status": "FAIL",
+        "matchRate": 97.4,
+        "diffPixelCount": 117792,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 31
+      },
+      "compare-diff-dark": {
+        "status": "FAIL",
+        "matchRate": 97.45,
+        "diffPixelCount": 115841,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 31
+      },
+      "compare-diff-light": {
+        "status": "FAIL",
+        "matchRate": 97.35,
+        "diffPixelCount": 120265,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 30
+      },
+      "compare-design-dark": {
+        "status": "FAIL",
+        "matchRate": 97.63,
+        "diffPixelCount": 107690,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 32
+      },
+      "compare-design-light": {
+        "status": "FAIL",
+        "matchRate": 97.52,
+        "diffPixelCount": 112435,
+        "totalPixelCount": 4536540,
+        "totalRegionCount": 32
       }
     }
   }

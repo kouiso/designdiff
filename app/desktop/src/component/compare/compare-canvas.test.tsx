@@ -74,7 +74,7 @@ describe("CompareCanvas", () => {
     const canvas = screen.getByRole("img");
 
     expect(canvas.className).not.toContain("border");
-    expect(canvas).toHaveAttribute("title", expect.stringContaining("Ctrl+ホイール"));
+    expect(canvas.parentElement).toHaveAttribute("title", expect.stringContaining("Ctrl+ホイール"));
     expect(screen.queryByText(/Ctrl\+ホイール/)).not.toBeInTheDocument();
   });
 
@@ -276,6 +276,8 @@ describe("CompareCanvas", () => {
       expect(drawSpy).toHaveBeenCalledWith(expect.any(HTMLImageElement), 0, 0, 320, 660),
     );
     const boxes = screen.getAllByTestId("region-box");
+    // 枠の上でも案内が読めるよう、title は枠の祖先にある。
+    expect(boxes[0]?.closest("[title]")?.getAttribute("title")).toContain("Ctrl+ホイール");
     expect(boxes[0]?.style.opacity).toBe("1");
     expect(boxes[1]?.style.opacity).toBe("0.34");
   });
@@ -311,6 +313,38 @@ describe("CompareCanvas", () => {
     await act(async () => pending[0]?.());
 
     expect(canvas.width).toBe(11);
+  });
+
+  it("大きい絵の読み込み中に別のページへ切り替えたら、古い描画が新しい表示を消さない", async () => {
+    const pending: (() => void)[] = [];
+    vi.stubGlobal("Image", function StubImage() {
+      const element = document.createElement("img");
+      let size = 160;
+      Object.defineProperty(element, "width", { get: () => size });
+      Object.defineProperty(element, "height", { get: () => 330 });
+      Object.defineProperty(element, "src", {
+        set: (value: string) => {
+          if (value === "next") size = 200;
+          const load = () => element.onload?.(new Event("load"));
+          if (value === "large") pending.push(load);
+          else queueMicrotask(load);
+        },
+      });
+      return element;
+    });
+    useCompareStore.setState({ designImage: "large", viewMode: "design_only" });
+    render(<CompareCanvas />);
+    const canvas = screen.getByRole<HTMLCanvasElement>("img");
+    await waitFor(() => expect(pending).toHaveLength(1));
+
+    act(() => useCompareStore.setState({ designImage: "next" }));
+    await waitFor(() => expect(canvas.width).toBe(200));
+    await act(async () => {
+      pending[0]?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(canvas.width).toBe(200);
   });
 
   it("canvas 要素がレンダリングされる", () => {

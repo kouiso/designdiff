@@ -6,6 +6,10 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+### Fixed
+
+- Desktop compare screen (#445): switching pages or views while a large image is still loading no longer lets the late drawing overwrite the new one, the usage hint is also shown when the pointer is over an issue box in the diff view, and the matched-region card puts the region name on its own line in the normal text color.
+
 ### Added
 
 - Desktop compare screen follows the redesign more closely (#445): the diff view now draws the build image in dimmed grayscale, keeps only the differing pixels (red and yellow) on top, and overlays the issue boxes with unselected ones faded. The keyboard and mouse hint in the diff view is now a tooltip on the image instead of an always-visible label. The split view starts at 52%, negative issue values use a minus sign, the view toggle icons use the shapes and size of the design, and the inspector, issue cards, footer buttons, status bar, image labels, page tabs, and project tree spacing match the design.

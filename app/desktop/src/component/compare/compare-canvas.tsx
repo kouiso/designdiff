@@ -423,6 +423,9 @@ export function CompareCanvas({
         cache.screenshot = screenshot;
       }
 
+      // 画像の読み込みの間に表示が切り替わると、古い画像が新しい表示を上書きする。
+      if (stale) return;
+
       await drawByViewMode({
         canvas,
         ctx,
@@ -518,6 +521,8 @@ export function CompareCanvas({
         {/* 枠は画像に重ねた別の要素なので、引く操作は画像と枠をまとめた外側で受ける。 */}
         <div
           role="presentation"
+          // 重ねた枠が絵を覆うので、案内は絵と枠の共通の親に置く。
+          title={bare ? t("canvas.hint") : undefined}
           className="relative m-auto h-fit w-fit shrink-0"
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
@@ -527,7 +532,6 @@ export function CompareCanvas({
         >
           <canvas
             ref={canvasRef}
-            title={bare ? t("canvas.hint") : undefined}
             className={cn(
               "block",
               !bare && "border bg-background",
