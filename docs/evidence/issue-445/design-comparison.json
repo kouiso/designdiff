@@ -40,58 +40,58 @@
     "compare-side-dark": {
       "status": "FAIL",
       "matchRate": 96.54,
-      "diffPixelCount": 157044,
+      "diffPixelCount": 156990,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 34
+      "totalRegionCount": 35
     },
     "compare-side-light": {
       "status": "FAIL",
       "matchRate": 96.62,
-      "diffPixelCount": 153191,
+      "diffPixelCount": 153121,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 30
+      "totalRegionCount": 31
     },
     "compare-slider-dark": {
       "status": "FAIL",
       "matchRate": 97.11,
-      "diffPixelCount": 131044,
+      "diffPixelCount": 130989,
       "totalPixelCount": 4536540,
       "totalRegionCount": 30
     },
     "compare-slider-light": {
       "status": "FAIL",
       "matchRate": 97.07,
-      "diffPixelCount": 133136,
+      "diffPixelCount": 133064,
       "totalPixelCount": 4536540,
       "totalRegionCount": 26
     },
     "compare-diff-dark": {
       "status": "FAIL",
       "matchRate": 97.17,
-      "diffPixelCount": 128384,
+      "diffPixelCount": 128339,
       "totalPixelCount": 4536540,
       "totalRegionCount": 31
     },
     "compare-diff-light": {
       "status": "FAIL",
       "matchRate": 97.04,
-      "diffPixelCount": 134318,
+      "diffPixelCount": 134268,
       "totalPixelCount": 4536540,
       "totalRegionCount": 26
     },
     "compare-design-dark": {
       "status": "FAIL",
       "matchRate": 97.28,
-      "diffPixelCount": 123606,
+      "diffPixelCount": 123533,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 31
+      "totalRegionCount": 32
     },
     "compare-design-light": {
       "status": "FAIL",
       "matchRate": 97.14,
-      "diffPixelCount": 129851,
+      "diffPixelCount": 129774,
       "totalPixelCount": 4536540,
-      "totalRegionCount": 27
+      "totalRegionCount": 28
     }
   },
   "passLine": "matchRate 95 以上。比較画面の8枚はすべて 95 以上だが、本ツールの status は FAIL のまま。残る差は remainingDifferences",
@@ -102,7 +102,6 @@
       "製品の実データの形: 種類の名前は位置（デザインは余白）、移動量は符号が無い（デザインは +8px）、一致した領域は名前と OK だけの1行（デザインは値つきのカード）",
       "既定値の違い: しきい値は 10.0%（デザインの絵は 2.0%）。案件の点の色は最も悪いページの判定の色（デザインは緑）",
       "一致した領域の枠は、製品は一致カードを選んだ時だけ出す（デザインは常に出す）。画面全体を覆う領域があるためで、意図した違い",
-      "表示切替のアイコンは 16px（デザインは 15px）で、分割表示の絵柄が違う",
       "画像の中: 比較用の画面の絵はテストが canvas で描くので、デザインの HTML と文字や位置が数 px 違う"
     ],
     "diff": [
@@ -110,7 +109,7 @@
     ]
   },
   "compareSteps": {
-    "note": "2027-01-01 に同じ機械で測った3段。前の回の値（差分表示 87.49 など）は別の環境で撮った絵なので並べて比べない",
+    "note": "2027-01-01 に同じ機械で測った3段。前の回の値（差分表示 87.49 など）は別の環境で撮った絵なので並べて比べない。results は、表示切替のアイコンをデザインの線と 15px にそろえた後の最終の値",
     "before": {
       "compare-side-dark": {
         "status": "FAIL",
