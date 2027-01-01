@@ -110,7 +110,7 @@
     ]
   },
   "compareSteps": {
-    "note": "2027-01-01 から 01-02 に同じ機械で測った。before から withFixtureTarget までは最初の直し。reviewFixes はレビュー指摘の直し (製品の側) だけを足した値。fixtureAligned は見本の画面の字と部品の縦位置をデザインの絵に合わせた値で、results と同じ。見本の直しで上がった分は製品の改善ではない。デザインの絵は撮り直していない。前の回の値 (差分表示 87.49 など) は別の環境で撮った絵なので並べて比べない",
+    "note": "2027-01-01 から 01-02 に同じ機械で測った。before から withFixtureTarget までは最初の直し。reviewFixes はレビュー指摘の直し (製品の側) だけを足した値。withFixtureTarget と reviewFixes の値には、見本の画面に比較先 (designTarget) を足して上がった 0.04〜0.05 も入っていて、製品の直しだけの値ではない。fixtureAligned は見本の画面の字と部品の縦位置をデザインの絵に合わせた値で、results と同じ。見本の直しで上がった分は製品の改善ではない。デザインの絵は撮り直していない。前の回の値 (差分表示 87.49 など) は別の環境で撮った絵なので並べて比べない",
     "before": {
       "compare-side-dark": {
         "status": "FAIL",

@@ -282,6 +282,36 @@ describe("CompareCanvas", () => {
     expect(boxes[1]?.style.opacity).toBe("0.34");
   });
 
+  it("差分の絵を描き終えるまでは、課題の枠を出さない", async () => {
+    const pending: (() => void)[] = [];
+    vi.stubGlobal("Image", function StubImage() {
+      const element = document.createElement("img");
+      Object.defineProperty(element, "width", { get: () => 160 });
+      Object.defineProperty(element, "height", { get: () => 330 });
+      Object.defineProperty(element, "src", {
+        set: (value: string) => {
+          const load = () => element.onload?.(new Event("load"));
+          if (value.endsWith("diff")) pending.push(load);
+          else queueMicrotask(load);
+        },
+      });
+      return element;
+    });
+    useCompareStore.setState({
+      designImage: "d",
+      screenshotImage: "s",
+      viewMode: "pixel_diff",
+      compareResult: { ...buildInspectorFixture(), diffImageBase64: "diff" },
+    });
+    render(<CompareCanvas onSelect={vi.fn()} />);
+    await waitFor(() => expect(pending).toHaveLength(1));
+
+    expect(screen.queryAllByTestId("region-box")).toHaveLength(0);
+
+    await act(async () => pending[0]?.());
+    await waitFor(() => expect(screen.getAllByTestId("region-box")).toHaveLength(3));
+  });
+
   it("差分の絵の読み込み中に別の表示へ切り替えたら、後から届いた絵で描き直さない", async () => {
     const pending: (() => void)[] = [];
     vi.stubGlobal("Image", function StubImage() {

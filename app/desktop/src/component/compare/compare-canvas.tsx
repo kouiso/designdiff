@@ -363,6 +363,7 @@ export function CompareCanvas({
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const [isDraggingMode, setIsDraggingMode] = useState(false);
   const [splitFrame, setSplitFrame] = useState<SplitFrame | null>(null);
+  const [isDiffDrawn, setIsDiffDrawn] = useState(false);
   // 枠の上から線を引いた時の click は、選択にしない。
   const draggedRef = useRef(false);
   const pressedAtRef = useRef({ x: 0, y: 0 });
@@ -441,6 +442,7 @@ export function CompareCanvas({
       });
       if (stale) return;
 
+      setIsDiffDrawn(viewMode === "pixel_diff");
       setSplitFrame(
         viewMode === "split_screen" && screenshot
           ? {
@@ -459,6 +461,8 @@ export function CompareCanvas({
     });
     return () => {
       stale = true;
+      // 次の絵を描き終えるまで canvas は前の寸法のままなので、枠を重ねない。
+      setIsDiffDrawn(false);
     };
   }, [
     designImage,
@@ -556,7 +560,7 @@ export function CompareCanvas({
               onSelect={onSelect}
             />
           )}
-          {isDiff && compareResult && onSelect && (
+          {isDiff && isDiffDrawn && compareResult && onSelect && (
             <RegionBoxLayer
               result={compareResult}
               activeKey={activeKey}
