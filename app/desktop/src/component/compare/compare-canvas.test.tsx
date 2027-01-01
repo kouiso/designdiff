@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useCompareStore } from "@/store/compare-store";
@@ -278,6 +278,39 @@ describe("CompareCanvas", () => {
     const boxes = screen.getAllByTestId("region-box");
     expect(boxes[0]?.style.opacity).toBe("1");
     expect(boxes[1]?.style.opacity).toBe("0.34");
+  });
+
+  it("差分の絵の読み込み中に別の表示へ切り替えたら、後から届いた絵で描き直さない", async () => {
+    const pending: (() => void)[] = [];
+    vi.stubGlobal("Image", function StubImage() {
+      const element = document.createElement("img");
+      Object.defineProperty(element, "width", { get: () => 160 });
+      Object.defineProperty(element, "height", { get: () => 330 });
+      Object.defineProperty(element, "src", {
+        set: (value: string) => {
+          const load = () => element.onload?.(new Event("load"));
+          if (value.endsWith("diff")) pending.push(load);
+          else queueMicrotask(load);
+        },
+      });
+      return element;
+    });
+    useCompareStore.setState({
+      designImage: "d",
+      screenshotImage: "s",
+      viewMode: "pixel_diff",
+      compareResult: { ...buildInspectorFixture(), diffImageBase64: "diff" },
+    });
+    render(<CompareCanvas />);
+    const canvas = screen.getByRole<HTMLCanvasElement>("img");
+    await waitFor(() => expect(pending).toHaveLength(1));
+
+    act(() => useCompareStore.setState({ viewMode: "design_only" }));
+    await waitFor(() => expect(canvas.width).toBe(160));
+    canvas.width = 11;
+    await act(async () => pending[0]?.());
+
+    expect(canvas.width).toBe(11);
   });
 
   it("canvas 要素がレンダリングされる", () => {

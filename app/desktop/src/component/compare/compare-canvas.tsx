@@ -115,12 +115,15 @@ async function drawPixelDiff({
   screenshot,
   diffBase64,
   geometry,
-}: Pick<DrawParams, "canvas" | "ctx" | "screenshot" | "diffBase64" | "geometry">) {
+  isStale,
+}: Pick<DrawParams, "canvas" | "ctx" | "screenshot" | "diffBase64" | "geometry" | "isStale">) {
   if (!diffBase64 || !geometry) {
     if (screenshot) ctx.drawImage(screenshot, 0, 0);
     return;
   }
   const diffImg = await loadImage(`data:image/png;base64,${diffBase64}`);
+  // 読み込みの間に表示が切り替わると、寸法の入れ直しで新しい表示が消える。
+  if (isStale()) return;
   // 差分画像と課題の枠は比較キャンバスの座標なので、デザインの寸法ではなくそちらに合わせる。
   canvas.width = diffImg.width;
   canvas.height = diffImg.height;
@@ -146,6 +149,8 @@ interface DrawParams {
   dragOffset: { x: number; y: number };
   diffBase64: string | undefined;
   geometry: DesktopCompareResult["comparisonGeometry"] | undefined;
+  /** この描画より後に別の描画が始まったか。 */
+  isStale: () => boolean;
 }
 
 async function drawByViewMode(params: DrawParams) {
@@ -389,6 +394,7 @@ export function CompareCanvas({
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    let stale = false;
 
     const draw = async () => {
       if (!designImage && !screenshotImage) {
@@ -428,7 +434,9 @@ export function CompareCanvas({
         dragOffset,
         diffBase64: diffImageBase64,
         geometry,
+        isStale: () => stale,
       });
+      if (stale) return;
 
       setSplitFrame(
         viewMode === "split_screen" && screenshot
@@ -443,6 +451,9 @@ export function CompareCanvas({
     };
 
     draw().catch((e) => setError(String(e)));
+    return () => {
+      stale = true;
+    };
   }, [
     designImage,
     screenshotImage,
