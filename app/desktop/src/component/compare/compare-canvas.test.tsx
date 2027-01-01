@@ -242,6 +242,44 @@ describe("CompareCanvas", () => {
     });
   });
 
+  it("差分表示は寸法の違う実装の絵も比較キャンバスの座標に置き、枠を重ねる", async () => {
+    vi.stubGlobal("Image", function StubImage() {
+      const element = document.createElement("img");
+      Object.defineProperty(element, "width", { get: () => 160 });
+      Object.defineProperty(element, "height", { get: () => 330 });
+      Object.defineProperty(element, "src", {
+        set: () => queueMicrotask(() => element.onload?.(new Event("load"))),
+      });
+      return element;
+    });
+    const result = buildInspectorFixture();
+    useCompareStore.setState({
+      designImage: "d",
+      screenshotImage: "s",
+      viewMode: "pixel_diff",
+      compareResult: {
+        ...result,
+        diffImageBase64: "diff",
+        comparisonGeometry: {
+          ...result.comparisonGeometry,
+          screenshot_original_width: 160,
+          screenshot_original_height: 330,
+        },
+      },
+    });
+    render(<CompareCanvas activeKey="issue-0" onSelect={vi.fn()} />);
+    const context = screen.getByRole<HTMLCanvasElement>("img").getContext("2d");
+    const drawSpy = vi.spyOn(context ?? new CanvasRenderingContext2D(), "drawImage");
+    drawSpy.mockImplementation(() => undefined);
+
+    await waitFor(() =>
+      expect(drawSpy).toHaveBeenCalledWith(expect.any(HTMLImageElement), 0, 0, 320, 660),
+    );
+    const boxes = screen.getAllByTestId("region-box");
+    expect(boxes[0]?.style.opacity).toBe("1");
+    expect(boxes[1]?.style.opacity).toBe("0.34");
+  });
+
   it("canvas 要素がレンダリングされる", () => {
     render(<CompareCanvas />);
     expect(screen.getByRole("img")).toBeInTheDocument();
@@ -452,9 +490,9 @@ describe("CompareCanvas", () => {
     },
     {
       viewMode: "pixel_diff",
-      sources: ["data:image/png;base64,diff"],
-      alphas: [1],
-      operations: ["source-over"],
+      sources: ["screenshot", "diff-pixels"],
+      alphas: [1, 1],
+      operations: ["source-over", "source-over"],
     },
   ] as const)("$viewMode は指定された画像と合成方法で描画する", async ({
     viewMode,
@@ -462,21 +500,21 @@ describe("CompareCanvas", () => {
     alphas,
     operations,
   }) => {
-    class TestImage {
-      width = 100;
-      height = 60;
-      onload: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      private source = "";
-      get src() {
-        return this.source;
-      }
-      set src(value: string) {
-        this.source = value;
-        this.onload?.();
-      }
-    }
-    vi.stubGlobal("Image", TestImage);
+    // 差分の画素を抜き出す層は本物の img しか描けないので、本物の img に読み込みの完了だけを持たせる。
+    vi.stubGlobal("Image", function StubImage() {
+      const element = document.createElement("img");
+      let source = "";
+      Object.defineProperty(element, "width", { get: () => 100 });
+      Object.defineProperty(element, "height", { get: () => 60 });
+      Object.defineProperty(element, "src", {
+        get: () => source,
+        set: (value: string) => {
+          source = value;
+          queueMicrotask(() => element.onload?.(new Event("load")));
+        },
+      });
+      return element;
+    });
     useCompareStore.setState({
       designImage: "design",
       screenshotImage: "screenshot",
@@ -489,6 +527,14 @@ describe("CompareCanvas", () => {
         diffRegions: [],
         suggestion: "fixture",
         diffImageBase64: "diff",
+        comparisonGeometry: {
+          canvas_width: 100,
+          canvas_height: 60,
+          design_original_width: 100,
+          design_original_height: 60,
+          screenshot_original_width: 100,
+          screenshot_original_height: 60,
+        },
       },
     });
     render(<CompareCanvas />);
@@ -498,9 +544,13 @@ describe("CompareCanvas", () => {
     if (!context) throw new Error("Canvas context missing");
     const draws: { source: string; x: number; y: number; alpha: number; operation: string }[] = [];
     const drawSpy = vi.spyOn(context, "drawImage").mockImplementation((image, x, y) => {
-      if (!(image instanceof TestImage)) throw new Error("Unexpected image source");
+      // 差分の画素だけを抜き出した層は canvas で重ねる。
+      const isLayer = image instanceof HTMLCanvasElement;
+      if (!isLayer && !(image instanceof HTMLImageElement)) {
+        throw new Error("Unexpected image source");
+      }
       draws.push({
-        source: image.src,
+        source: isLayer ? "diff-pixels" : image.src,
         x,
         y,
         alpha: context.globalAlpha,

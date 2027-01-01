@@ -92,17 +92,47 @@ function drawDraggableOverlay(
   }
 }
 
-async function drawPixelDiff(
-  ctx: CanvasRenderingContext2D,
-  screenshot: HTMLImageElement | null,
-  diffBase64: string | undefined,
-) {
-  if (diffBase64) {
-    const diffImg = await loadImage(`data:image/png;base64,${diffBase64}`);
-    ctx.drawImage(diffImg, 0, 0);
-  } else if (screenshot) {
-    ctx.drawImage(screenshot, 0, 0);
+// pixelmatch は違いの無い画素を灰色で描く。赤と黄の画素だけを残して下地の上に重ねる。
+function extractDiffPixels(diffImg: HTMLImageElement): HTMLCanvasElement | null {
+  const layer = document.createElement("canvas");
+  layer.width = diffImg.width;
+  layer.height = diffImg.height;
+  const layerCtx = layer.getContext("2d");
+  if (!layerCtx) return null;
+  layerCtx.drawImage(diffImg, 0, 0);
+  const pixels = layerCtx.getImageData(0, 0, layer.width, layer.height);
+  const { data } = pixels;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i] === data[i + 1] && data[i + 1] === data[i + 2]) data[i + 3] = 0;
   }
+  layerCtx.putImageData(pixels, 0, 0);
+  return layer;
+}
+
+async function drawPixelDiff({
+  canvas,
+  ctx,
+  screenshot,
+  diffBase64,
+  geometry,
+}: Pick<DrawParams, "canvas" | "ctx" | "screenshot" | "diffBase64" | "geometry">) {
+  if (!diffBase64 || !geometry) {
+    if (screenshot) ctx.drawImage(screenshot, 0, 0);
+    return;
+  }
+  const diffImg = await loadImage(`data:image/png;base64,${diffBase64}`);
+  // 差分画像と課題の枠は比較キャンバスの座標なので、デザインの寸法ではなくそちらに合わせる。
+  canvas.width = diffImg.width;
+  canvas.height = diffImg.height;
+  if (screenshot) {
+    const { left, top, width, height } = placeSides(geometry).screenshot;
+    ctx.save();
+    ctx.filter = "grayscale(1) brightness(0.62)";
+    ctx.drawImage(screenshot, left, top, width, height);
+    ctx.restore();
+  }
+  const markers = extractDiffPixels(diffImg);
+  if (markers) ctx.drawImage(markers, 0, 0);
 }
 
 interface DrawParams {
@@ -115,6 +145,7 @@ interface DrawParams {
   splitPosition: number;
   dragOffset: { x: number; y: number };
   diffBase64: string | undefined;
+  geometry: DesktopCompareResult["comparisonGeometry"] | undefined;
 }
 
 async function drawByViewMode(params: DrawParams) {
@@ -146,7 +177,7 @@ async function drawByViewMode(params: DrawParams) {
       drawDraggableOverlay(ctx, design, screenshot, params.overlayOpacity, params.dragOffset);
       break;
     case "pixel_diff":
-      await drawPixelDiff(ctx, screenshot, params.diffBase64);
+      await drawPixelDiff(params);
       break;
   }
 }
@@ -223,7 +254,7 @@ function CanvasTag({
     <span
       data-testid="canvas-tag"
       className={cn(
-        "pointer-events-none absolute top-2.5 px-2.5 py-0.5 font-extrabold text-[11px]",
+        "pointer-events-none absolute top-2.5 px-[9px] py-[3px] font-extrabold text-[11px] leading-[normal] tracking-[0.02em]",
         side === "left" ? "left-2.5" : "right-2.5",
       )}
       style={{ borderRadius: 6, color: "#fff", background }}
@@ -344,6 +375,7 @@ export function CompareCanvas({
   const screenshotImage = useCompareStore((s) => s.screenshotImage);
   const compareResult = useCompareStore((s) => s.compareResult);
   const diffImageBase64 = compareResult?.diffImageBase64;
+  const geometry = compareResult?.comparisonGeometry;
   const viewMode = useCompareStore((s) => s.viewMode);
   const overlayOpacity = useCompareStore((s) => s.overlayOpacity);
   const setError = useCompareStore((s) => s.setError);
@@ -395,6 +427,7 @@ export function CompareCanvas({
         splitPosition,
         dragOffset,
         diffBase64: diffImageBase64,
+        geometry,
       });
 
       setSplitFrame(
@@ -414,6 +447,7 @@ export function CompareCanvas({
     designImage,
     screenshotImage,
     diffImageBase64,
+    geometry,
     viewMode,
     overlayOpacity,
     splitPosition,
@@ -458,8 +492,9 @@ export function CompareCanvas({
   };
 
   const isSplit = viewMode === "split_screen";
-  // 分割とデザインのみは、デザインに無い外枠と案内文を出さない。案内は title に残す。
-  const bare = isSplit || viewMode === "design_only";
+  const isDiff = viewMode === "pixel_diff" && !!diffImageBase64;
+  // 分割と差分とデザインのみは、デザインに無い外枠と案内文を出さない。案内は title に残す。
+  const bare = isSplit || isDiff || viewMode === "design_only";
 
   return (
     <div
@@ -501,6 +536,14 @@ export function CompareCanvas({
               splitPosition={splitPosition}
               activeKey={activeKey}
               onSelect={onSelect}
+            />
+          )}
+          {isDiff && compareResult && onSelect && (
+            <RegionBoxLayer
+              result={compareResult}
+              activeKey={activeKey}
+              onSelect={onSelect}
+              dimInactive
             />
           )}
           {(designImage || screenshotImage) && (

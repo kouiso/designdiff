@@ -108,6 +108,7 @@ function BoxButton({
   active,
   showTag,
   stackOrder,
+  dimmed,
   onPick,
 }: {
   box: RegionBox;
@@ -115,6 +116,7 @@ function BoxButton({
   active: boolean;
   showTag: boolean;
   stackOrder: number;
+  dimmed: boolean;
   onPick: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const tone = TONE_STYLE[box.tone];
@@ -136,7 +138,8 @@ function BoxButton({
         height: percent(box.bbox.h, canvas.height),
         border: `2px solid ${tone.color}`,
         borderRadius: 7,
-        background: tone.soft,
+        background: dimmed ? "transparent" : tone.soft,
+        opacity: dimmed ? 0.34 : 1,
         boxShadow: active ? `0 0 0 4px ${tone.soft}` : "none",
         zIndex: stackOrder,
       }}
@@ -157,6 +160,7 @@ export function RegionBoxLayer({
   style,
   visibleArea,
   showTag = true,
+  dimInactive = false,
 }: {
   result: DesktopCompareResult;
   activeKey: string | null;
@@ -166,6 +170,8 @@ export function RegionBoxLayer({
   visibleArea?: VisibleArea;
   /** 枠を切り取って出す側は false にして、札を ActiveRegionTag で外に出す。 */
   showTag?: boolean;
+  /** 差分表示は下地が暗いので、選んでいない枠を薄くして選んだ枠を目立たせる。 */
+  dimInactive?: boolean;
 }) {
   const canvas = {
     width: result.comparisonGeometry.canvas_width,
@@ -204,6 +210,7 @@ export function RegionBoxLayer({
           active={box.key === activeKey}
           showTag={showTag}
           stackOrder={byAreaDesc.indexOf(box) + 1}
+          dimmed={dimInactive && box.key !== activeKey}
           onPick={(event) => handlePick(box, event)}
         />
       ))}
