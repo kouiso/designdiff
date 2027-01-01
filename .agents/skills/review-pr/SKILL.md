@@ -221,7 +221,7 @@ cosmetic issues written in MUST-tone AND real mischarge bugs tagged medium.
   Pre-existing debt is NEVER MUST: propose separately as follow-up (§2.1).
 - f. 画面・API・CLI・CI の設定など動きが変わる PR で、今の版（head）で撮った実機か実行の証拠が PR 本文かコメントに無い。証拠の形は、前後の動きは動画、静止点は注釈つきの画像、CLI・CI はログ。
 - g. 使う人に見える物（画面・文言・リンク・通知・操作の手順・制限）か、後で手入れが要る物（設定項目・CI を止める検査・hook・決まり）を、出どころの無いまま足す・変える・外す。見方は Appendix A の「根拠の無い変更」。
-- h. TypeScript の検査を切るコメント（`oxlint-disable`・`eslint-disable`・`biome-ignore`・`@ts-ignore`・`@ts-expect-error` など）を、差分で新しく足す。外すのは2つだけ。生成の道具が出すファイルの中の物と、規則が止める書き方そのものが仕様で要る所（制御文字を弾く正規表現など）で理由を同じ所のコメントに書いた物。`any`・非 null の `!`・型の検査を切るコメントは、理由があっても外さない。
+- h. 検査を切るコメント（`eslint-disable`・`oxlint-disable`・`@ts-ignore`）を、差分で新しく足す。TypeScript も JavaScript も同じで、理由を書いても外さない（`AGENTS.md` の「Coding Rules」）。
 
 **SUGGEST gate (kouiso 2026-07-23) — emit ONLY when ALL THREE hold:**
 1. Introduced by THIS PR's diff (PR起因) — never pre-existing code
@@ -820,7 +820,7 @@ Launch one subagent per review dimension (or merged dimension pair, for Small sc
 
 **Before calling Agent**, parent must:
 
-1. Read the category-code table under Phase 3a Check 1 of this file (the single source of the catalog; the 「レビュー基準」 section has no category rows) and copy its `[MUST]` / `[SHOULD]` / `[SUGGEST]` rows as literal markdown strings (call them `MUST_CATALOG`, `SHOULD_CATALOG`, `SUGGEST_CATALOG`)
+1. Read the category-code table under Phase 3a Check 1 of this file (the single source of the catalog; the 「レビュー基準」 section has no category rows) and copy its `[MUST]` / `[SHOULD]` / `[SUGGEST]` rows as literal markdown strings (call them `MUST_CATALOG`, `SHOULD_CATALOG`, `SUGGEST_CATALOG`). Also copy the whole `**MUST = any ONE of:**` list (a–h, including every condition and exception written in each item) verbatim as `MUST_CRITERIA` — category codes alone do not carry what h covers
 2. Capture `gh pr diff <PR_NUMBER>` output as `PR_DIFF` (the literal unified diff)
 3. Capture author self-comments from Phase 1 as `AUTHOR_COMMENTS`
 4. Build `SPEC_BASELINE` from the **PBI**, not the SBI: copy the parent PBI's `AC` / `TO-BE` /
@@ -886,6 +886,8 @@ Agent({
     PBI, the PBI wins and the contradiction is itself a finding.
     
     === MANDATORY: Severity catalog (use these exact category codes) ===
+    [MUST] criteria (a–h, verbatim):
+    ${MUST_CRITERIA}
     [MUST] catalog:
     ${MUST_CATALOG}
     [SHOULD] catalog:
@@ -1714,7 +1716,7 @@ subagent へ渡す prompt にはこの節を貼る。
 以下のアンチパターンを発見したら**必ず指摘**：
 
 1. **TypeScript/JavaScript**
-   - TypeScript の検査を切るコメントの追加（MUST の h。例外は h に書いた2つだけ）
+   - `eslint-disable`・`oxlint-disable`・`@ts-ignore` のコメントの追加（MUST の h。例外なし）
    - `any`型の使用（型安全性の放棄）
    - `as`による型アサーション（型ユーティリティで解決すべき）
    - ネストが深すぎる条件分岐（早期リターンで解決）
