@@ -85,8 +85,8 @@ Task(subagent_type="general-purpose", prompt="
 ## Search Shortcuts by Category
 
 ### Development Tooling
-- Linting → `eslint`, `ruff`, `textlint`, `markdownlint`
-- Formatting → `prettier`, `black`, `gofmt`
+- Linting → `oxlint`, `biome`, `ruff`, `textlint`, `markdownlint`
+- Formatting → `biome`, `black`, `gofmt`
 - Testing → `jest`, `pytest`, `go test`
 - Pre-commit → `husky`, `lint-staged`, `pre-commit`
 

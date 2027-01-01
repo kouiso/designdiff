@@ -44,8 +44,8 @@ Examples:
 | Hook | Trigger | Enforces |
 |------|---------|----------|
 | `git-safety.sh` | PreToolUse Bash | --no-verify, git reset, --force, --legacy-peer-deps |
-| `file-safety.sh` | PreToolUse Write\|Edit | Backup files, ESLint config protection |
-| `post-edit-check.sh` | PostToolUse Edit\|Write | console.log, debugger, any type, @ts-ignore, eslint-disable |
+| `file-safety.sh` | PreToolUse Write\|Edit | Backup files, lint config protection |
+| `post-edit-check.sh` | PostToolUse Edit\|Write | console.log, debugger, any type, @ts-ignore, eslint-disable / oxlint-disable |
 | `validate-pr-body.sh` | PostToolUse Bash | PR template compliance |
 
 ## Output Format
