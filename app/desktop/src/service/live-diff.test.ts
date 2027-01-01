@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { compareImages } from "@/service/image-compare";
+import { useSettingStore } from "@/store/setting-store";
 
 import { computeLiveDiff } from "./live-diff";
 
@@ -45,6 +46,7 @@ describe("computeLiveDiff", () => {
     expect(compareImages).toHaveBeenCalledWith({
       designImage: "data:image/png;base64,design==",
       screenshotImage: "data:image/png;base64,shot==",
+      threshold: 0.1,
     });
   });
 
@@ -60,8 +62,23 @@ describe("computeLiveDiff", () => {
     expect(compareImages).toHaveBeenCalledWith({
       designImage: "data:image/png;base64,design==",
       screenshotImage: "data:image/png;base64,shot==",
+      threshold: 0.1,
       measureScale: false,
     });
+  });
+
+  it("changes the result when the threshold setting changes", async () => {
+    vi.mocked(compareImages).mockImplementation(async ({ threshold = 0.1 }) => ({
+      ...result,
+      matchRate: threshold >= 0.5 ? 100 : 50,
+    }));
+    const options = { designImageBase64: "design==", screenshotBase64: "shot==" };
+
+    useSettingStore.setState({ defaultThreshold: 0.02 });
+    await expect(computeLiveDiff(options)).resolves.toMatchObject({ matchRate: 50 });
+    useSettingStore.setState({ defaultThreshold: 0.5 });
+    await expect(computeLiveDiff(options)).resolves.toMatchObject({ matchRate: 100 });
+    useSettingStore.setState({ defaultThreshold: 0.1 });
   });
 
   it("preserves existing data URLs", async () => {
@@ -75,6 +92,7 @@ describe("computeLiveDiff", () => {
     expect(compareImages).toHaveBeenCalledWith({
       designImage: "data:image/png;base64,design==",
       screenshotImage: "data:image/png;base64,shot==",
+      threshold: 0.1,
     });
   });
 });

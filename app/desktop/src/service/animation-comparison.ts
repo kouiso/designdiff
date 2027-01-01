@@ -4,6 +4,8 @@ import {
   runAnimationCompare,
 } from "@figdiff/shared";
 
+import { useSettingStore } from "@/store/setting-store";
+
 import { compareImages } from "./image-compare";
 
 export interface DesktopAnimationFrame {
@@ -43,6 +45,9 @@ export async function compareAnimationImages(
   const designSource = designFrames[0]?.path;
   if (!designSource) throw new Error("設計側のフレームがありません。");
 
+  // 比較の途中で設定が変わっても、全フレームを同じしきい値で判定する。
+  const threshold = useSettingStore.getState().defaultThreshold;
+
   const result = await runAnimationCompare(
     {
       designSource,
@@ -57,7 +62,7 @@ export async function compareAnimationImages(
       if (!designImage || !screenshotImage) {
         throw new Error("比較対象のフレームを読み込めません。");
       }
-      const result = await compareImages({ designImage, screenshotImage });
+      const result = await compareImages({ designImage, screenshotImage, threshold });
       const verdict = result.diffReport?.aggregateVerdict;
       return {
         status: verdict === "pass" ? "PASS" : verdict === "fail" ? "FAIL" : "UNCERTAIN",
