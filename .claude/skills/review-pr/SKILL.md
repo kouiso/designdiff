@@ -27,7 +27,7 @@ argument-hint: "<PR番号またはURL>"
 - Codex へ渡す時は、「## 投稿」の節を prompt に**そのまま貼る**（レビューは Devin へ渡さん、kouiso 2026-11-10）。
   Codex は `.claude/skills/` を自動で読まんので、貼らんと投稿の決まりが効かん。
   貼る範囲は「## 投稿」から「### 配布」の直前まで。
-- **bot のレビューの扱い**: Devin Review は起こさず、待たず、マージの条件にしない。マージの前に、今の head への「判定: must 0件」が要る。検査など、ほかの条件は変えない。判定は、作った AI とは別のレビュー役が出し、もう1人の反証役が崩しにかかった後の物だけを数える。手順 2d の相互確認を通した review-pr の Approve と must 0件の COMMENT も、この判定に数える。2d の相互確認が反証役の確かめに当たる（`Cross-review unavailable:` の回は数えない）。2d の相互確認を通した回の 4a の COMMENT で MUST が 0 件の時は、本文に「判定: must 0件」の1行を書く。4b の COMMENT は、結論の行の「must 0 件」がこれに当たる。すでに付いている Devin Review と CodeRabbit の指摘は、重さを問わず全部に、直した commit か直さない理由を返信し、解決してからマージする。レビュー担当は bot の指摘を入力として読み、判断は自分で書く。
+- **bot のレビューの扱い**: Devin Review は起こさず、待たず、マージの条件にしない。マージの前に、今の head への「判定: must 0件」が要る。検査など、ほかの条件は変えない。判定は、作った AI とは別のレビュー役が出し、もう1人の反証役が崩しにかかった後の物だけを数える。手順 2d の相互確認を通した review-pr の Approve と must 0件の COMMENT も、この判定に数える。2d の相互確認が反証役の確かめに当たる（`Cross-review unavailable:` の回は数えない）。2d の相互確認を通した回の 4a の COMMENT で MUST が 0 件の時は、本文に「判定: must 0件」の1行を書く。4b の COMMENT は、結論の行の「must 0 件」がこれに当たる。SHOULD だけが残る回は、自分の PR では COMMENT になって数え、別名義の PR では `REQUEST_CHANGES` になる。すでに付いている Devin Review と CodeRabbit の指摘は、重さを問わず全部に、直した commit か直さない理由を返信し、解決してからマージする。レビュー担当は bot の指摘を入力として読み、判断は自分で書く。
 
 ## 文句が出たら、その場でこのファイルを直す（/bad を待たへん）
 
@@ -1206,6 +1206,8 @@ Mechanical branch on counts (no AI judgment):
 | `[MUST] = 0` AND `[SHOULD] >= 1` | Phase 4a (post SHOULD and below, **never Approve**) |
 | `[MUST] = 0` AND `[SHOULD] = 0` AND cross-review unresolved W = 0 | Phase 4b (Approve). SUGGEST 以下が残っていれば、同じ review の `comments[]` に載せる。UI が未確認なら下の規則で Approve しない |
 | `[MUST] = 0` AND `[SHOULD] = 0` AND cross-review unresolved W ≥ 1 | Approve しない。残った指摘は Phase 4a（`event: COMMENT`）で投稿し、未解決の異議はレビュー本文に書く（2d step 9） |
+
+`Cross-review unavailable:` の回は 4b に入らない。4b に当たる回は 4a の `event: COMMENT` にする。どの event でも、本文にその `Cross-review unavailable:` の行を書き、「判定: must 0件」も「must 0 件」も書かない。
 
 公開リポジトリでは、Approve の review 本文に、head を問わない Devin Review と CodeRabbit の未解決スレッドが残る時はその数を書く（書き方は Phase 4b の 2）。W = 0 は「2d の異議が無い」という意味だけで、「bot の指摘が解決済み」という意味ではない。件数は書く直前に、2d と同じ `reviewThreads` の query で取り直す。新しいスレッドがあれば 3a からトリアージし直す。未解決が1件以上なら「未解決 N 件。解決するまでマージしない」と添える。
 
