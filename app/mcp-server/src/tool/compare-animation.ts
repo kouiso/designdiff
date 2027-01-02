@@ -127,7 +127,12 @@ export function registerCompareAnimation(server: McpServer): void {
       .optional()
       .describe("ここを超えるズレを不合格にする（ms）。既定 120。"),
     frame_name: z.string().optional().describe("Figma URL に node-id が無い場合のフレーム名"),
-    threshold: z.number().min(0).max(1).optional().describe("色差の許容閾値（0-1）"),
+    threshold: z
+      .number()
+      .min(0)
+      .max(1)
+      .optional()
+      .describe("色差の許容閾値（0-1）。時刻の対応づけは 0.1 としきい値の小さい方"),
     profile: z
       .enum(["strict", "balanced", "layout"])
       .optional()
