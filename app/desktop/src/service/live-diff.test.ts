@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { compareImages } from "@/service/image-compare";
 import { useSettingStore } from "@/store/setting-store";
@@ -33,6 +33,7 @@ const result = {
 };
 
 describe("computeLiveDiff", () => {
+  afterEach(() => useSettingStore.setState({ defaultThreshold: 0.1 }));
   it("compares live screenshot against the loaded design image", async () => {
     vi.mocked(compareImages).mockResolvedValueOnce(result);
 
@@ -78,7 +79,6 @@ describe("computeLiveDiff", () => {
     await expect(computeLiveDiff(options)).resolves.toMatchObject({ matchRate: 50 });
     useSettingStore.setState({ defaultThreshold: 0.5 });
     await expect(computeLiveDiff(options)).resolves.toMatchObject({ matchRate: 100 });
-    useSettingStore.setState({ defaultThreshold: 0.1 });
   });
 
   it("preserves existing data URLs", async () => {

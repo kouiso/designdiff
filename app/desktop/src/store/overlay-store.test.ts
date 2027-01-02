@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as imageCompare from "@/service/image-compare";
 import * as liveDiff from "@/service/live-diff";
@@ -41,6 +41,7 @@ function resetStore() {
 }
 
 describe("useOverlayStore", () => {
+  afterEach(() => useSettingStore.setState({ defaultThreshold: 0.1 }));
   beforeEach(() => {
     vi.clearAllMocks();
     resetStore();
@@ -390,7 +391,6 @@ describe("useOverlayStore", () => {
       useSettingStore.setState({ defaultThreshold: 0.5 });
       await useOverlayStore.getState().runPixelDiff();
       expect(useOverlayStore.getState().pixelDiffMatchRate).toBe(100);
-      useSettingStore.setState({ defaultThreshold: 0.1 });
     });
 
     it("does nothing when overlayImageBase64 is null", async () => {

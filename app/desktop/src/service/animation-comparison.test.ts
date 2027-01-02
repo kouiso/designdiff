@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useSettingStore } from "@/store/setting-store";
 
@@ -34,6 +34,7 @@ function comparison(matchRate: number): DesktopCompareResult {
 
 describe("compareAnimationImages", () => {
   beforeEach(() => vi.resetAllMocks());
+  afterEach(() => useSettingStore.setState({ defaultThreshold: 0.1 }));
 
   it("keeps an unmeasured static design uncertain and converts percentage units", async () => {
     vi.mocked(compareImages).mockResolvedValue(comparison(73));
@@ -64,7 +65,6 @@ describe("compareAnimationImages", () => {
     expect((await compareAnimationImages(input)).frames[0]?.matchRate).toBe(0.5);
     useSettingStore.setState({ defaultThreshold: 0.5 });
     expect((await compareAnimationImages(input)).frames[0]?.matchRate).toBe(1);
-    useSettingStore.setState({ defaultThreshold: 0.1 });
   });
 
   it("uses separate frame identities even when design and implementation timestamps match", async () => {
