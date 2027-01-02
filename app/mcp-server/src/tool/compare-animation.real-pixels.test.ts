@@ -62,17 +62,31 @@ const delays = [
   },
 ];
 
+// 濃さの差が小さい動きは 0.1 では全部同じ絵に見える。
+const toFaint = (gray: number) => 200 + ((gray - 100) * 3) / 10;
+const cases = [
+  { threshold: 0.02, faint: true },
+  { threshold: 0.1, faint: false },
+  { threshold: 0.5, faint: false },
+];
+
 describe("compare_animation の時刻の対応づけ (実画素)", () => {
   it.each(
-    delays.flatMap((delay) => [0.1, 0.5].map((threshold) => ({ ...delay, threshold }))),
+    delays.flatMap((delay) => cases.map((value) => ({ ...delay, ...value }))),
   )("$delayMs ms の遅れはしきい値 $threshold でも $status", async ({
     delayMs,
     status,
     impl,
     threshold,
+    faint,
   }) => {
     const frames = (list: number[][]) =>
-      Promise.all(list.map(async ([gray, atMs]) => ({ path: await frame(gray), at_ms: atMs })));
+      Promise.all(
+        list.map(async ([gray, atMs]) => ({
+          path: await frame(faint ? toFaint(gray) : gray),
+          at_ms: atMs,
+        })),
+      );
     const designFrames = await frames([
       [100, 0],
       [140, 100],

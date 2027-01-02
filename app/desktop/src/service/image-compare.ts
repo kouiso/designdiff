@@ -47,7 +47,7 @@ interface CompareImagesOptions {
     rootBox: { x: number; y: number; width: number; height: number };
     targetBox: { x: number; y: number; width: number; height: number };
   };
-  /** 時系列の対応づけ用に、threshold に左右されない一致率 (0-100) を受け取る。 */
+  /** 時系列の対応づけ用の一致率 (0-100) を受け取る。色差の許容値は threshold と 0.1 の小さい方。 */
   onAlignmentMatchRate?: (matchRate: number) => void;
 }
 
@@ -220,7 +220,7 @@ export async function compareImages(options: CompareImagesOptions): Promise<Desk
       undefined,
       width,
       height,
-      { threshold: ALIGNMENT_PIXEL_THRESHOLD },
+      { threshold: Math.min(threshold, ALIGNMENT_PIXEL_THRESHOLD) },
     );
     const alignmentRate = ((totalPixelCount - alignmentDiffPixelCount) / totalPixelCount) * 100;
     options.onAlignmentMatchRate(Math.round(alignmentRate * 100) / 100);

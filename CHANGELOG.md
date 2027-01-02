@@ -8,7 +8,7 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ### Fixed
 
-- Desktop diff threshold (#445): the threshold setting now also applies to the live overlay's pixel diff and live diff and to the animation comparison. These paths used to ignore it and always compared with 0.1. Animation frames are still matched to design times at 0.1 (also in the MCP `compare_animation` tool), so a high threshold no longer hides a delayed animation.
+- Desktop diff threshold (#445): the threshold setting now also applies to the live overlay's pixel diff and live diff and to the animation comparison. These paths used to ignore it and always compared with 0.1. Animation frames are matched to design times at 0.1 or the chosen threshold, whichever is lower (also in the MCP `compare_animation` tool), so a high threshold no longer hides a delayed animation.
 
 ### Added
 

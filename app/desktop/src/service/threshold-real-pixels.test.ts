@@ -116,24 +116,38 @@ describe("しきい値の設定と実際の画素比較", () => {
     },
   ];
 
+  // 濃さの差が小さい動きは 0.1 では全部同じ絵に見える。
+  const toFaint = (frames: { image: string; atMs: number }[]) =>
+    frames.map(({ image, atMs }) => ({
+      image: `box${200 + ((Number(image.slice(3)) - 100) * 3) / 10}`,
+      atMs,
+    }));
+  const alignCases = [
+    { threshold: 0.02, faint: true },
+    { threshold: 0.1, faint: false },
+    { threshold: 0.5, faint: false },
+  ];
+
   // 360x270 の画素比較は、網羅率の計測つきだと既定の 5 秒を超える。
   it.each(
-    delays.flatMap((delay) => [0.1, 0.5].map((threshold) => ({ ...delay, threshold }))),
+    delays.flatMap((delay) => alignCases.map((value) => ({ ...delay, ...value }))),
   )("複数の設計: $delayMs ms の遅れはしきい値 $threshold でも $status", async ({
     delayMs,
     status,
     implFrames,
     threshold,
+    faint,
   }) => {
     useSettingStore.setState({ defaultThreshold: threshold });
 
+    const designFrames = boxFrames([
+      [100, 0],
+      [140, 100],
+      [180, 200],
+    ]);
     const result = await compareAnimationImages({
-      designFrames: boxFrames([
-        [100, 0],
-        [140, 100],
-        [180, 200],
-      ]),
-      implFrames,
+      designFrames: faint ? toFaint(designFrames) : designFrames,
+      implFrames: faint ? toFaint(implFrames) : implFrames,
     });
 
     expect(result.temporal.maxAbsDriftMs).toBe(delayMs);

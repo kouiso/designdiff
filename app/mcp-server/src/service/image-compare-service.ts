@@ -112,7 +112,7 @@ interface CompareImagesOptions {
   // same-token-rasterization 分類を合否に効かせるかの opt-in。
   // 既定では分類は証拠として残るだけで採点を変えない (designdiff#230)。
   rasterizationTolerance?: boolean;
-  /** 時系列の対応づけ用に、threshold に左右されない一致率 (0-100) を受け取る。 */
+  /** 時系列の対応づけ用の一致率 (0-100) を受け取る。色差の許容値は threshold と 0.1 の小さい方。 */
   onAlignmentMatchRate?: (matchRate: number) => void;
 }
 
@@ -1760,7 +1760,7 @@ export async function compareImages(
       undefined,
       width,
       overlapHeight,
-      { threshold: ALIGNMENT_PIXEL_THRESHOLD },
+      { threshold: Math.min(threshold, ALIGNMENT_PIXEL_THRESHOLD) },
     );
     for (let index = width * overlapHeight; index < width * height; index += 1) {
       if (missingRowsIgnoreMask?.[index] !== 1) alignmentDiffPixelCount += 1;

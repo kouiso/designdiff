@@ -33,7 +33,7 @@ export interface FrameComparison {
   diffImagePath?: string;
 }
 
-/** 時刻の対応づけに使う色差の許容値。画面の一致率と差分の絵に使う設定値とは分ける。 */
+/** 時刻の対応づけに使う色差の許容値の上限。設定値のほうが小さい時は薄い動きを区別できるよう設定値を使う。 */
 export const ALIGNMENT_PIXEL_THRESHOLD = 0.1;
 
 /** 1枚ぶんの比較。設計側と実装側のパスを受け取り、判定を返す。 */
@@ -43,7 +43,7 @@ export type CompareOneFrame = (
 ) => Promise<{
   status: "PASS" | "FAIL" | "UNCERTAIN";
   matchRate: number;
-  /** ALIGNMENT_PIXEL_THRESHOLD で測った一致率。渡さない時は matchRate で対応づける。 */
+  /** 設定値と ALIGNMENT_PIXEL_THRESHOLD の小さい方で測った一致率。渡さない時は matchRate で対応づける。 */
   alignmentMatchRate?: number;
   comparisonId: string;
   diffImagePath?: string;
@@ -197,7 +197,7 @@ export async function runAnimationCompare(
         comparisonId: outcome.comparisonId,
         diffImagePath: outcome.diffImagePath,
       };
-      // しきい値を上げると差が消えて遅れた絵も一致に見えるので、時刻の対応づけは設定に左右されない値で行う。
+      // しきい値を上げると差が消えて遅れた絵も一致に見えるので、時刻の対応づけの許容値には上限を置く。
       const alignmentRate = validateMatchRate(outcome.alignmentMatchRate ?? matchRate);
       measured.push({ atMs: implFrame.atMs, mismatchRate: 1 - alignmentRate });
       comparisonsForDesign.set(implFrame.atMs, comparison);
