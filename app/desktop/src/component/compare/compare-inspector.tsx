@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { DiffIssue } from "@figdiff/shared";
 
 import { ScoreBar } from "@/component/ui/score-bar";
+import { cn } from "@/lib/util";
 import type { DesktopCompareResult } from "@/service/image-compare";
 
 import { CompareReportExport, UnavailableFooterExport } from "./compare-report-export";
@@ -17,6 +18,7 @@ import {
   VERDICT_TONE,
 } from "./compare-score";
 import { CompareVerdictBadge } from "./compare-verdict-badge";
+import { FOOTER_BUTTON_CLASS } from "./footer-button";
 import { IssueCard, IssueDetail } from "./issue-card";
 import {
   countIssues,
@@ -424,8 +426,7 @@ function InspectorFooter({
       <div className="min-w-0 flex-1">
         <button
           type="button"
-          className="fd-btn primary w-full justify-center"
-          style={{ height: 38, borderRadius: "var(--radius-sm-token)" }}
+          className={cn("fd-btn primary w-full justify-center", FOOTER_BUTTON_CLASS)}
           onClick={onRecompare}
           disabled={!canCompare}
         >

@@ -110,6 +110,20 @@ function extractDiffPixels(diffImg: HTMLImageElement): HTMLCanvasElement | null 
   return layer;
 }
 
+// ctx.filter は Safari の標準の設定で効かないので、CSS の grayscale(1) brightness(0.62) と同じ計算を画素に当てる。
+function dimToGray(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  const pixels = ctx.getImageData(0, 0, width, height);
+  const { data } = pixels;
+  for (let i = 0; i < data.length; i += 4) {
+    const luma = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    const gray = Math.round(luma * 0.62);
+    data[i] = gray;
+    data[i + 1] = gray;
+    data[i + 2] = gray;
+  }
+  ctx.putImageData(pixels, 0, 0);
+}
+
 async function drawPixelDiff({
   canvas,
   ctx,
@@ -130,10 +144,8 @@ async function drawPixelDiff({
   canvas.height = diffImg.height;
   if (screenshot) {
     const { left, top, width, height } = placeSides(geometry).screenshot;
-    ctx.save();
-    ctx.filter = "grayscale(1) brightness(0.62)";
     ctx.drawImage(screenshot, left, top, width, height);
-    ctx.restore();
+    dimToGray(ctx, canvas.width, canvas.height);
   }
   const markers = extractDiffPixels(diffImg);
   if (markers) ctx.drawImage(markers, 0, 0);

@@ -291,6 +291,40 @@ describe("CompareCanvas", () => {
     expect(boxes[1]?.style.opacity).toBe("0.34");
   });
 
+  it("差分表示は ctx.filter に頼らず、下地の画素を灰色にして暗くする", async () => {
+    vi.stubGlobal("Image", function StubImage() {
+      const element = document.createElement("img");
+      Object.defineProperty(element, "width", { get: () => 100 });
+      Object.defineProperty(element, "height", { get: () => 60 });
+      Object.defineProperty(element, "src", {
+        set: () => queueMicrotask(() => element.onload?.(new Event("load"))),
+      });
+      return element;
+    });
+    const result = buildInspectorFixture();
+    useCompareStore.setState({
+      designImage: "d",
+      screenshotImage: "s",
+      viewMode: "pixel_diff",
+      compareResult: { ...result, diffImageBase64: "diff" },
+    });
+    render(<CompareCanvas />);
+    const context = screen.getByRole<HTMLCanvasElement>("img").getContext("2d");
+    if (!context) throw new Error("Canvas context missing");
+    vi.spyOn(context, "drawImage").mockImplementation(() => undefined);
+    const colored = new ImageData(new Uint8ClampedArray([200, 100, 50, 128]), 1, 1);
+    const readSpy = vi.spyOn(context, "getImageData").mockReturnValue(colored);
+    const writeSpy = vi.spyOn(context, "putImageData").mockImplementation(() => undefined);
+
+    try {
+      await waitFor(() => expect(writeSpy).toHaveBeenCalledWith(colored, 0, 0));
+      expect(Array.from(colored.data)).toEqual([73, 73, 73, 128]);
+    } finally {
+      readSpy.mockRestore();
+      writeSpy.mockRestore();
+    }
+  });
+
   it("差分の絵を描き終えるまでは、課題の枠を出さない", async () => {
     const pending: (() => void)[] = [];
     vi.stubGlobal("Image", function StubImage() {
