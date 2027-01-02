@@ -5,10 +5,8 @@ import {
   Check,
   ImageIcon,
   Layers,
-  LayoutGrid,
   MessageSquareWarning,
   ScanSearch,
-  Split,
   Target,
   Upload,
 } from "lucide-react";
@@ -29,6 +27,7 @@ import { CropRegionSelector } from "./crop-region-selector";
 import { IssueReportDialog } from "./issue-report-dialog";
 import { issueKey } from "./issue-summary";
 import { SideBySideView } from "./side-by-side-view";
+import { DesignOnlyIcon, SideBySideIcon, SplitScreenIcon } from "./view-mode-icon";
 
 import type { LucideIcon } from "lucide-react";
 
@@ -39,10 +38,10 @@ interface FlowMode {
 
 // 前の4つはデザインの並び。透過オーバーレイはデザインに無いが、既存の機能なので残す。
 const FLOW_VIEW_MODES: FlowMode[] = [
-  { id: "side_by_side", icon: LayoutGrid },
-  { id: "split_screen", icon: Split },
+  { id: "side_by_side", icon: SideBySideIcon },
+  { id: "split_screen", icon: SplitScreenIcon },
   { id: "pixel_diff", icon: Target },
-  { id: "design_only", icon: ImageIcon },
+  { id: "design_only", icon: DesignOnlyIcon },
   { id: "transparent_overlay", icon: Layers },
 ];
 
@@ -433,7 +432,7 @@ export function ComparePage({ renderPageTabs = renderTrailingOnly }: ComparePage
                 : { width: 30, height: 30 }
             }
           >
-            <Icon className="h-4 w-4" aria-hidden="true" />
+            <Icon className="h-[15px] w-[15px]" aria-hidden="true" />
             <span id={descriptionId} className="sr-only">
               {t(`viewMode.desc_${mode.id}`)}
             </span>

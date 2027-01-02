@@ -104,42 +104,42 @@ function drawScreen(build: boolean, ratio: number): string {
   text("•••", 263.5, 26, 12, 700, "#fff");
   text("▾", 281.4, 26, 12, 700, "#fff");
   text("▮", 291.4, 26, 12, 700, "#fff");
-  text("おはよう、Kenji", 22, 65, 13, 400, "#8A93A6");
-  text("残高ホーム", 22, 97, 25, build ? 600 : 700, "#fff", { spacing: -0.5 });
+  text("おはよう、Kenji", 22, 66.5, 13, 400, "#8A93A6");
+  text("残高ホーム", 22, 102, 25, build ? 600 : 700, "#fff", { spacing: -0.5 });
 
-  const gradient = context.createLinearGradient(53.5, 89.5, 266.5, 302.5);
+  const gradient = context.createLinearGradient(53.5, 95.5, 266.5, 308.5);
   gradient.addColorStop(0, "#3B5BDB");
   gradient.addColorStop(1, "#5C3BDB");
   context.fillStyle = gradient;
   context.beginPath();
-  context.roundRect(22, 121, 276, 150, 20);
+  context.roundRect(22, 126, 276, 152, 20);
   context.fill();
-  text("利用可能残高", 42, 151, 12, 400, "rgba(255,255,255,.8)");
-  text("¥482,300", 42, 193, 30, 700, "#fff", { mono: true, spacing: -0.3 });
+  text("利用可能残高", 42, 158, 12, 400, "rgba(255,255,255,.8)");
+  text("¥482,300", 42, 199.5, 30, 700, "#fff", { mono: true, spacing: -0.3 });
   if (!build) {
-    box(191.6, 179, 43.2, 18, 8, "rgba(255,255,255,.22)");
-    text("+2.4%", 213.2, 192, 11, 700, "#fff", { align: "center" });
+    box(191.6, 185, 43.2, 18, 8, "rgba(255,255,255,.22)");
+    text("+2.4%", 213.2, 198, 11, 700, "#fff", { align: "center" });
   }
   ["送金", "請求", "チャージ"].forEach((label, index) => {
     const x = 42 + index * 82;
-    box(x, 218, 72, 35, 11, "rgba(255,255,255,.16)");
-    text(label, x + 36, 239, 12, 700, "#fff", { align: "center" });
+    box(x, 225, 72, 35, 11, "rgba(255,255,255,.16)");
+    text(label, x + 36, 247.5, 12, 700, "#fff", { align: "center" });
   });
 
   // 実装側はカード下の余白が 8px 広い。
   const shift = build ? 8 : 0;
-  text("最近の取引", 22, 308 + shift, 13, 700, "#B7BECC");
+  text("最近の取引", 22, 317.5 + shift, 13, 700, "#B7BECC");
   const rows = [
     ["Starbucks Coffee", "−¥680", "#E8743B"],
     ["給与 振込", "+¥320,000", "#2FB67C"],
     ["Amazon.co.jp", "−¥4,280", "#E84B6B"],
   ] as const;
   rows.forEach(([name, amount, color], index) => {
-    const y = 323 + shift + index * 70;
+    const y = 332 + shift + index * 70;
     box(22, y, 276, 60, 16, "#161A22");
     box(36, y + 12, 36, 36, 12, color);
     text(name, 84, y + 27.5, 13.5, 600, "#fff");
-    text("今日", 84, y + 42.5, 11, 400, "#7C8696");
+    text("今日", 84, y + 43.5, 11, 400, "#7C8696");
     const amountColor = amount.startsWith("+") ? "#3FD08A" : "#fff";
     text(amount, 284, y + 34.5, 13, 700, amountColor, {
       align: "right",
@@ -326,6 +326,8 @@ export async function seedDesignParity(
   const screenshotImage = drawScreen(true, imageRatio);
   useCompareStore.setState({
     designImage,
+    // 実際のアプリはページのデザインを開くと比較先を持つので、ツリーとタブがそのページを指す。
+    designTarget: { projectId: PROJECT.id, pageId: "f1", sourceId: "s1", revision: "parity" },
     screenshotImage,
     // ピクセル差分の表示は、実際の比較の出力を使う。
     compareResult: {

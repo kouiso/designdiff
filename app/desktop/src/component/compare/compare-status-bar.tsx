@@ -18,7 +18,7 @@ export function CompareStatusBar({ compareResult }: { compareResult: DesktopComp
 
   return (
     <div
-      className="mono flex shrink-0 items-center justify-between gap-3 px-4 py-1.5 text-[11px]"
+      className="mono flex h-7 shrink-0 items-center justify-between gap-3 px-3.5 text-[11.5px] leading-[normal]"
       style={{
         borderTop: "1px solid var(--border)",
         background: "var(--surface)",
@@ -39,7 +39,7 @@ export function CompareStatusBar({ compareResult }: { compareResult: DesktopComp
         </span>
       </span>
       <span
-        className="inline-flex items-center gap-1.5 font-semibold"
+        className="inline-flex items-center gap-1.5 font-bold"
         style={{ color }}
         data-testid="status-match"
       >

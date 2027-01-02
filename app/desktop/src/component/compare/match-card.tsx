@@ -18,24 +18,24 @@ export function MatchCard({ name, active, onSelect }: MatchCardProps) {
       aria-pressed={active}
       {...spaceActivatedButtonProps}
       onClick={onSelect}
-      className="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm-token)] px-3 py-2 text-left"
+      className="block w-full rounded-[8px] px-[11px] py-2.5 text-left leading-[normal]"
       style={{
         background: active ? "var(--match-soft)" : "var(--bg-2)",
         border: `1px solid ${active ? "var(--match)" : "var(--border)"}`,
       }}
     >
-      <span
-        className="inline-flex min-w-0 items-center gap-1.5 text-xs"
-        style={{ color: "var(--match)" }}
-      >
-        <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span className="font-semibold">{t("inspector.countMatch")}</span>
-        <span className="break-words font-bold text-sm" style={{ color: "var(--match)" }}>
-          {name}
+      <span className="flex items-center justify-between gap-2" style={{ color: "var(--match)" }}>
+        <span className="inline-flex items-center gap-[7px] font-bold text-[11px]">
+          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+          {t("inspector.countMatch")}
         </span>
+        <span className="mono font-bold text-[11px]">OK</span>
       </span>
-      <span className="mono font-semibold text-xs" style={{ color: "var(--match)" }}>
-        OK
+      <span
+        className="mt-1.5 block break-words font-semibold text-[12.5px]"
+        style={{ color: "var(--fg)" }}
+      >
+        {name}
       </span>
     </button>
   );

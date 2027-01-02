@@ -7,6 +7,7 @@ import { useCanvasZoomPan } from "@/hook/use-canvas-zoom-pan";
 import { cn } from "@/lib/util";
 import { useCompareStore } from "@/store/compare-store";
 
+import { IMAGE_TAG_CLASS, IMAGE_TAG_STYLE } from "./image-tag";
 import { RegionBoxLayer } from "./region-boxes";
 import { type ImagePlacement, placeSides } from "./side-by-side-placement";
 
@@ -63,8 +64,8 @@ function Side({
         />
       </div>
       <figcaption
-        className="absolute top-2.5 left-2.5 px-2.5 py-0.5 font-extrabold text-[11px]"
-        style={{ borderRadius: 6, color: "#fff", ...labelStyle }}
+        className={cn(IMAGE_TAG_CLASS, "left-2.5")}
+        style={{ ...IMAGE_TAG_STYLE, ...labelStyle }}
       >
         {label}
       </figcaption>

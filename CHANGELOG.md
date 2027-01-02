@@ -6,7 +6,13 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+### Fixed
+
+- Desktop compare screen (#445): switching pages or views while a large image is still loading no longer lets the late drawing overwrite the new one or a late load failure show an error on it, the issue boxes in the diff view appear only after the diff image is drawn, the usage hint is also shown when the pointer is over an issue box in the diff view, and the matched-region card puts the region name on its own line in the normal text color.
+
 ### Added
+
+- Desktop compare screen follows the redesign more closely (#445): the diff view now draws the build image in dimmed grayscale, keeps only the differing pixels (red and yellow) on top, and overlays the issue boxes with unselected ones faded. The keyboard and mouse hint in the diff view is now a tooltip on the image instead of an always-visible label. The split view starts at 52%, negative issue values use a minus sign, the view toggle icons use the shapes and size of the design, and the inspector, issue cards, footer buttons, status bar, image labels, page tabs, and project tree spacing match the design.
 
 - Desktop side-by-side compare view (#445): design and build are shown next to each other with severity-colored boxes over the build image, and selecting a box or an inspector card highlights both. It is now the default view; a design-only view button was added and the transparent overlay is still available. The other views center small images and label them (DESIGN / BUILD / DIFF), and the split view shows a drag handle with a divider in the accent color and the same selectable boxes on the build side. The split and design-only views drop the image border and the always-visible hint (the hint is now a tooltip on the image), and issue values carry their unit (ΔE, px, or "missing") where the measurement defines one. The region selection panel is collapsed behind a button, once a result exists the actions are compacted and, in windows 1280px or wider, float over the canvas, the measurement details of the selected issue moved below the issue list, and the status bar shows the threshold as a percentage.
 - Desktop workspace layout (#445): a left navigator with a searchable project tree replaces the top header, pages of the open project get their own tab strip, and the tree, tabs and project view show the score, verdict and issue count from comparisons actually run. A page with several design sources shows its worst source result and how many sources were compared. The live overlay screen shows the navigation as a top bar so the implementation keeps the full window width. Scores are kept for the app session only.

@@ -54,7 +54,7 @@ export function Navigator({ currentPage, onNavigate, onCreateProject }: Navigato
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("navigator.search")}
             aria-label={t("navigator.search")}
-            className="w-full py-1.5 pr-2 pl-7"
+            className="w-full py-1.5 pr-2 pl-7 leading-[normal]"
             style={{
               background: "var(--bg-2)",
               border: "1px solid var(--border)",

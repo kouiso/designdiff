@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useCompareStore } from "@/store/compare-store";
@@ -74,7 +74,7 @@ describe("CompareCanvas", () => {
     const canvas = screen.getByRole("img");
 
     expect(canvas.className).not.toContain("border");
-    expect(canvas).toHaveAttribute("title", expect.stringContaining("Ctrl+ホイール"));
+    expect(canvas.parentElement).toHaveAttribute("title", expect.stringContaining("Ctrl+ホイール"));
     expect(screen.queryByText(/Ctrl\+ホイール/)).not.toBeInTheDocument();
   });
 
@@ -110,8 +110,8 @@ describe("CompareCanvas", () => {
       render(<CompareCanvas activeKey="issue-0" onSelect={vi.fn()} />);
 
       await waitFor(() => expect(screen.getAllByTestId("region-box")).toHaveLength(3));
-      expect(screen.getByTestId("split-regions").style.clipPath).toBe("inset(0% 0% 0% 50%)");
-      expect(screen.getByTestId("split-line").style.left).toBe("50%");
+      expect(screen.getByTestId("split-regions").style.clipPath).toBe("inset(0% 0% 0% 52%)");
+      expect(screen.getByTestId("split-line").style.left).toBe("52%");
       expect(screen.getByTestId("split-line").style.background).toBe("var(--cobalt)");
     });
 
@@ -187,7 +187,7 @@ describe("CompareCanvas", () => {
       render(<CompareCanvas activeKey="issue-0" onSelect={vi.fn()} />);
 
       await waitFor(() =>
-        expect(screen.getByTestId("split-regions").style.clipPath).toBe("inset(0% 25% 25% 50%)"),
+        expect(screen.getByTestId("split-regions").style.clipPath).toBe("inset(0% 25% 25% 52%)"),
       );
     });
 
@@ -197,8 +197,8 @@ describe("CompareCanvas", () => {
       const label = await screen.findByTestId("region-label");
       expect(label).toHaveTextContent("6.8");
       expect(screen.getByTestId("split-regions")).not.toContainElement(label);
-      // 枠は x=16 から始まるが、分割線 (中央) より左は見えない。
-      expect(label.parentElement?.style.left).toBe("50%");
+      // 枠は x=16 から始まるが、分割線より左は見えない。
+      expect(label.parentElement?.style.left).toBe("52%");
       expect(screen.getAllByTestId("region-box")[0]).toBeEmptyDOMElement();
     });
 
@@ -238,8 +238,215 @@ describe("CompareCanvas", () => {
       fireEvent.click(box, { detail: 1 });
 
       expect(onSelect).toHaveBeenCalledWith("issue-1");
-      expect(screen.getByTestId("split-line").style.left).toBe("50%");
+      expect(screen.getByTestId("split-line").style.left).toBe("52%");
     });
+  });
+
+  it("差分表示はデザインの寸法が違っても比較キャンバスの寸法で実装の絵を置き、枠を重ねる", async () => {
+    // crop が無い比較のキャンバスと差分画像は、実装の画像と同じ寸法になる。
+    vi.stubGlobal("Image", function StubImage() {
+      const element = document.createElement("img");
+      let isDesign = false;
+      Object.defineProperty(element, "width", { get: () => (isDesign ? 160 : 320) });
+      Object.defineProperty(element, "height", { get: () => (isDesign ? 330 : 660) });
+      Object.defineProperty(element, "src", {
+        set: (value: string) => {
+          isDesign = value === "d";
+          queueMicrotask(() => element.onload?.(new Event("load")));
+        },
+      });
+      return element;
+    });
+    const result = buildInspectorFixture();
+    useCompareStore.setState({
+      designImage: "d",
+      screenshotImage: "s",
+      viewMode: "pixel_diff",
+      compareResult: {
+        ...result,
+        diffImageBase64: "diff",
+        comparisonGeometry: {
+          ...result.comparisonGeometry,
+          design_original_width: 160,
+          design_original_height: 330,
+        },
+      },
+    });
+    render(<CompareCanvas activeKey="issue-0" onSelect={vi.fn()} />);
+    const canvas = screen.getByRole<HTMLCanvasElement>("img");
+    const context = canvas.getContext("2d");
+    const drawSpy = vi.spyOn(context ?? new CanvasRenderingContext2D(), "drawImage");
+    drawSpy.mockImplementation(() => undefined);
+
+    await waitFor(() =>
+      expect(drawSpy).toHaveBeenCalledWith(expect.any(HTMLImageElement), 0, 0, 320, 660),
+    );
+    // 描画先がデザインの寸法のままだと、上の引数が正しくても絵は切り取られる。
+    expect(canvas.width).toBe(320);
+    expect(canvas.height).toBe(660);
+    const boxes = screen.getAllByTestId("region-box");
+    // 枠の上でも案内が読めるよう、title は枠の祖先にある。
+    expect(boxes[0]?.closest("[title]")?.getAttribute("title")).toContain("Ctrl+ホイール");
+    expect(boxes[0]?.style.opacity).toBe("1");
+    expect(boxes[1]?.style.opacity).toBe("0.34");
+  });
+
+  it("差分表示は ctx.filter に頼らず、下地の画素を灰色にして暗くする", async () => {
+    vi.stubGlobal("Image", function StubImage() {
+      const element = document.createElement("img");
+      Object.defineProperty(element, "width", { get: () => 100 });
+      Object.defineProperty(element, "height", { get: () => 60 });
+      Object.defineProperty(element, "src", {
+        set: () => queueMicrotask(() => element.onload?.(new Event("load"))),
+      });
+      return element;
+    });
+    const result = buildInspectorFixture();
+    useCompareStore.setState({
+      designImage: "d",
+      screenshotImage: "s",
+      viewMode: "pixel_diff",
+      compareResult: { ...result, diffImageBase64: "diff" },
+    });
+    render(<CompareCanvas />);
+    const context = screen.getByRole<HTMLCanvasElement>("img").getContext("2d");
+    if (!context) throw new Error("Canvas context missing");
+    vi.spyOn(context, "drawImage").mockImplementation(() => undefined);
+    const colored = new ImageData(new Uint8ClampedArray([200, 100, 50, 128]), 1, 1);
+    const readSpy = vi.spyOn(context, "getImageData").mockReturnValue(colored);
+    const writeSpy = vi.spyOn(context, "putImageData").mockImplementation(() => undefined);
+
+    try {
+      await waitFor(() => expect(writeSpy).toHaveBeenCalledWith(colored, 0, 0));
+      expect(Array.from(colored.data)).toEqual([73, 73, 73, 128]);
+    } finally {
+      readSpy.mockRestore();
+      writeSpy.mockRestore();
+    }
+  });
+
+  it("差分の絵を描き終えるまでは、課題の枠を出さない", async () => {
+    const pending: (() => void)[] = [];
+    vi.stubGlobal("Image", function StubImage() {
+      const element = document.createElement("img");
+      Object.defineProperty(element, "width", { get: () => 160 });
+      Object.defineProperty(element, "height", { get: () => 330 });
+      Object.defineProperty(element, "src", {
+        set: (value: string) => {
+          const load = () => element.onload?.(new Event("load"));
+          if (value.endsWith("diff")) pending.push(load);
+          else queueMicrotask(load);
+        },
+      });
+      return element;
+    });
+    useCompareStore.setState({
+      designImage: "d",
+      screenshotImage: "s",
+      viewMode: "pixel_diff",
+      compareResult: { ...buildInspectorFixture(), diffImageBase64: "diff" },
+    });
+    render(<CompareCanvas onSelect={vi.fn()} />);
+    await waitFor(() => expect(pending).toHaveLength(1));
+
+    expect(screen.queryAllByTestId("region-box")).toHaveLength(0);
+
+    await act(async () => pending[0]?.());
+    await waitFor(() => expect(screen.getAllByTestId("region-box")).toHaveLength(3));
+  });
+
+  it("差分の絵の読み込み中に別の表示へ切り替えたら、後から届いた絵で描き直さない", async () => {
+    const pending: (() => void)[] = [];
+    vi.stubGlobal("Image", function StubImage() {
+      const element = document.createElement("img");
+      Object.defineProperty(element, "width", { get: () => 160 });
+      Object.defineProperty(element, "height", { get: () => 330 });
+      Object.defineProperty(element, "src", {
+        set: (value: string) => {
+          const load = () => element.onload?.(new Event("load"));
+          if (value.endsWith("diff")) pending.push(load);
+          else queueMicrotask(load);
+        },
+      });
+      return element;
+    });
+    useCompareStore.setState({
+      designImage: "d",
+      screenshotImage: "s",
+      viewMode: "pixel_diff",
+      compareResult: { ...buildInspectorFixture(), diffImageBase64: "diff" },
+    });
+    render(<CompareCanvas />);
+    const canvas = screen.getByRole<HTMLCanvasElement>("img");
+    await waitFor(() => expect(pending).toHaveLength(1));
+
+    act(() => useCompareStore.setState({ viewMode: "design_only" }));
+    await waitFor(() => expect(canvas.width).toBe(160));
+    canvas.width = 11;
+    await act(async () => pending[0]?.());
+
+    expect(canvas.width).toBe(11);
+  });
+
+  it("大きい絵の読み込み中に別のページへ切り替えたら、古い描画が新しい表示を消さない", async () => {
+    const pending: (() => void)[] = [];
+    vi.stubGlobal("Image", function StubImage() {
+      const element = document.createElement("img");
+      let size = 160;
+      Object.defineProperty(element, "width", { get: () => size });
+      Object.defineProperty(element, "height", { get: () => 330 });
+      Object.defineProperty(element, "src", {
+        set: (value: string) => {
+          if (value === "next") size = 200;
+          const load = () => element.onload?.(new Event("load"));
+          if (value === "large") pending.push(load);
+          else queueMicrotask(load);
+        },
+      });
+      return element;
+    });
+    useCompareStore.setState({ designImage: "large", viewMode: "design_only" });
+    render(<CompareCanvas />);
+    const canvas = screen.getByRole<HTMLCanvasElement>("img");
+    await waitFor(() => expect(pending).toHaveLength(1));
+
+    act(() => useCompareStore.setState({ designImage: "next" }));
+    await waitFor(() => expect(canvas.width).toBe(200));
+    await act(async () => {
+      pending[0]?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(canvas.width).toBe(200);
+  });
+
+  it("古い画像の読み込みが後から失敗しても、今の表示にエラーを出さない", async () => {
+    const pending: (() => void)[] = [];
+    vi.stubGlobal("Image", function StubImage() {
+      const element = document.createElement("img");
+      Object.defineProperty(element, "width", { get: () => 160 });
+      Object.defineProperty(element, "height", { get: () => 330 });
+      Object.defineProperty(element, "src", {
+        set: (value: string) => {
+          if (value === "broken") pending.push(() => element.onerror?.(new Event("error")));
+          else queueMicrotask(() => element.onload?.(new Event("load")));
+        },
+      });
+      return element;
+    });
+    useCompareStore.setState({ designImage: "broken", viewMode: "design_only" });
+    render(<CompareCanvas />);
+    const canvas = screen.getByRole<HTMLCanvasElement>("img");
+    await waitFor(() => expect(pending).toHaveLength(1));
+
+    act(() => useCompareStore.setState({ designImage: "next" }));
+    await waitFor(() => expect(canvas.width).toBe(160));
+    await act(async () => {
+      pending[0]?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(useCompareStore.getState().error).toBeNull();
   });
 
   it("canvas 要素がレンダリングされる", () => {
@@ -452,9 +659,9 @@ describe("CompareCanvas", () => {
     },
     {
       viewMode: "pixel_diff",
-      sources: ["data:image/png;base64,diff"],
-      alphas: [1],
-      operations: ["source-over"],
+      sources: ["screenshot", "diff-pixels"],
+      alphas: [1, 1],
+      operations: ["source-over", "source-over"],
     },
   ] as const)("$viewMode は指定された画像と合成方法で描画する", async ({
     viewMode,
@@ -462,21 +669,21 @@ describe("CompareCanvas", () => {
     alphas,
     operations,
   }) => {
-    class TestImage {
-      width = 100;
-      height = 60;
-      onload: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      private source = "";
-      get src() {
-        return this.source;
-      }
-      set src(value: string) {
-        this.source = value;
-        this.onload?.();
-      }
-    }
-    vi.stubGlobal("Image", TestImage);
+    // 差分の画素を抜き出す層は本物の img しか描けないので、本物の img に読み込みの完了だけを持たせる。
+    vi.stubGlobal("Image", function StubImage() {
+      const element = document.createElement("img");
+      let source = "";
+      Object.defineProperty(element, "width", { get: () => 100 });
+      Object.defineProperty(element, "height", { get: () => 60 });
+      Object.defineProperty(element, "src", {
+        get: () => source,
+        set: (value: string) => {
+          source = value;
+          queueMicrotask(() => element.onload?.(new Event("load")));
+        },
+      });
+      return element;
+    });
     useCompareStore.setState({
       designImage: "design",
       screenshotImage: "screenshot",
@@ -489,6 +696,14 @@ describe("CompareCanvas", () => {
         diffRegions: [],
         suggestion: "fixture",
         diffImageBase64: "diff",
+        comparisonGeometry: {
+          canvas_width: 100,
+          canvas_height: 60,
+          design_original_width: 100,
+          design_original_height: 60,
+          screenshot_original_width: 100,
+          screenshot_original_height: 60,
+        },
       },
     });
     render(<CompareCanvas />);
@@ -498,9 +713,13 @@ describe("CompareCanvas", () => {
     if (!context) throw new Error("Canvas context missing");
     const draws: { source: string; x: number; y: number; alpha: number; operation: string }[] = [];
     const drawSpy = vi.spyOn(context, "drawImage").mockImplementation((image, x, y) => {
-      if (!(image instanceof TestImage)) throw new Error("Unexpected image source");
+      // 差分の画素だけを抜き出した層は canvas で重ねる。
+      const isLayer = image instanceof HTMLCanvasElement;
+      if (!isLayer && !(image instanceof HTMLImageElement)) {
+        throw new Error("Unexpected image source");
+      }
       draws.push({
-        source: image.src,
+        source: isLayer ? "diff-pixels" : image.src,
         x,
         y,
         alpha: context.globalAlpha,
@@ -517,8 +736,8 @@ describe("CompareCanvas", () => {
       expect(canvas.width).toBe(100);
       expect(canvas.height).toBe(60);
       if (viewMode === "split_screen") {
-        expect(rectSpy).toHaveBeenNthCalledWith(1, 0, 0, 50, 60);
-        expect(rectSpy).toHaveBeenNthCalledWith(2, 50, 0, 50, 60);
+        expect(rectSpy).toHaveBeenNthCalledWith(1, 0, 0, 52, 60);
+        expect(rectSpy).toHaveBeenNthCalledWith(2, 52, 0, 48, 60);
       }
     } finally {
       drawSpy.mockRestore();

@@ -8,6 +8,9 @@ import type { CompareDesignResult } from "@figdiff/shared";
 import { Button } from "@/component/ui/button";
 import { getReportExport } from "@/lib/platform";
 import type { ReportExportAdapter } from "@/lib/platform/platform-adapter";
+import { cn } from "@/lib/util";
+
+import { FOOTER_BUTTON_CLASS } from "./footer-button";
 
 interface CompareReportExportProps {
   result: CompareDesignResult;
@@ -17,7 +20,7 @@ interface CompareReportExportProps {
 export function UnavailableFooterExport() {
   const { t } = useTranslation();
   return (
-    <Button variant="outline" size="sm" className="w-full" disabled>
+    <Button variant="outline" size="sm" className={cn("w-full", FOOTER_BUTTON_CLASS)} disabled>
       <Download className="h-4 w-4" aria-hidden="true" />
       {t("inspector.export")}
     </Button>
@@ -87,7 +90,7 @@ export function CompareReportExport({ result }: CompareReportExportProps) {
           <Button
             variant="outline"
             size="sm"
-            className="min-w-0 flex-1"
+            className={cn("min-w-0 flex-1", FOOTER_BUTTON_CLASS)}
             disabled={saving}
             onClick={save}
           >

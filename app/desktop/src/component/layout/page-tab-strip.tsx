@@ -57,7 +57,7 @@ export function PageTabStrip({ currentPage, onNavigate, trailing }: PageTabStrip
               key={page.id}
               data-testid="page-tab"
               data-page-id={page.id}
-              className="relative flex shrink-0 items-center gap-1 pr-2"
+              className="relative flex shrink-0 items-center gap-1 pr-[11px]"
               style={{
                 borderRight: "1px solid var(--border)",
                 background: active ? "var(--bg-2)" : "transparent",

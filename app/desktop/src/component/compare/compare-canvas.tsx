@@ -9,6 +9,7 @@ import { cn } from "@/lib/util";
 import type { DesktopCompareResult } from "@/service/image-compare";
 import { useCompareStore, type ViewMode } from "@/store/compare-store";
 
+import { IMAGE_TAG_CLASS, IMAGE_TAG_STYLE } from "./image-tag";
 import { ActiveRegionTag, RegionBoxLayer } from "./region-boxes";
 import { placeSides } from "./side-by-side-placement";
 
@@ -92,17 +93,62 @@ function drawDraggableOverlay(
   }
 }
 
-async function drawPixelDiff(
-  ctx: CanvasRenderingContext2D,
-  screenshot: HTMLImageElement | null,
-  diffBase64: string | undefined,
-) {
-  if (diffBase64) {
-    const diffImg = await loadImage(`data:image/png;base64,${diffBase64}`);
-    ctx.drawImage(diffImg, 0, 0);
-  } else if (screenshot) {
-    ctx.drawImage(screenshot, 0, 0);
+// pixelmatch は違いの無い画素を灰色で描く。赤と黄の画素だけを残して下地の上に重ねる。
+function extractDiffPixels(diffImg: HTMLImageElement): HTMLCanvasElement | null {
+  const layer = document.createElement("canvas");
+  layer.width = diffImg.width;
+  layer.height = diffImg.height;
+  const layerCtx = layer.getContext("2d");
+  if (!layerCtx) return null;
+  layerCtx.drawImage(diffImg, 0, 0);
+  const pixels = layerCtx.getImageData(0, 0, layer.width, layer.height);
+  const { data } = pixels;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i] === data[i + 1] && data[i + 1] === data[i + 2]) data[i + 3] = 0;
   }
+  layerCtx.putImageData(pixels, 0, 0);
+  return layer;
+}
+
+// ctx.filter は Safari の標準の設定で効かないので、CSS の grayscale(1) brightness(0.62) と同じ計算を画素に当てる。
+function dimToGray(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  const pixels = ctx.getImageData(0, 0, width, height);
+  const { data } = pixels;
+  for (let i = 0; i < data.length; i += 4) {
+    const luma = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    const gray = Math.round(luma * 0.62);
+    data[i] = gray;
+    data[i + 1] = gray;
+    data[i + 2] = gray;
+  }
+  ctx.putImageData(pixels, 0, 0);
+}
+
+async function drawPixelDiff({
+  canvas,
+  ctx,
+  screenshot,
+  diffBase64,
+  geometry,
+  isStale,
+}: Pick<DrawParams, "canvas" | "ctx" | "screenshot" | "diffBase64" | "geometry" | "isStale">) {
+  if (!diffBase64 || !geometry) {
+    if (screenshot) ctx.drawImage(screenshot, 0, 0);
+    return;
+  }
+  const diffImg = await loadImage(`data:image/png;base64,${diffBase64}`);
+  // 読み込みの間に表示が切り替わると、寸法の入れ直しで新しい表示が消える。
+  if (isStale()) return;
+  // 差分画像と課題の枠は比較キャンバスの座標なので、デザインの寸法ではなくそちらに合わせる。
+  canvas.width = diffImg.width;
+  canvas.height = diffImg.height;
+  if (screenshot) {
+    const { left, top, width, height } = placeSides(geometry).screenshot;
+    ctx.drawImage(screenshot, left, top, width, height);
+    dimToGray(ctx, canvas.width, canvas.height);
+  }
+  const markers = extractDiffPixels(diffImg);
+  if (markers) ctx.drawImage(markers, 0, 0);
 }
 
 interface DrawParams {
@@ -115,6 +161,9 @@ interface DrawParams {
   splitPosition: number;
   dragOffset: { x: number; y: number };
   diffBase64: string | undefined;
+  geometry: DesktopCompareResult["comparisonGeometry"] | undefined;
+  /** この描画より後に別の描画が始まったか。 */
+  isStale: () => boolean;
 }
 
 async function drawByViewMode(params: DrawParams) {
@@ -146,7 +195,7 @@ async function drawByViewMode(params: DrawParams) {
       drawDraggableOverlay(ctx, design, screenshot, params.overlayOpacity, params.dragOffset);
       break;
     case "pixel_diff":
-      await drawPixelDiff(ctx, screenshot, params.diffBase64);
+      await drawPixelDiff(params);
       break;
   }
 }
@@ -223,10 +272,11 @@ function CanvasTag({
     <span
       data-testid="canvas-tag"
       className={cn(
-        "pointer-events-none absolute top-2.5 px-2.5 py-0.5 font-extrabold text-[11px]",
+        "pointer-events-none",
+        IMAGE_TAG_CLASS,
         side === "left" ? "left-2.5" : "right-2.5",
       )}
-      style={{ borderRadius: 6, color: "#fff", background }}
+      style={{ ...IMAGE_TAG_STYLE, background }}
     >
       {label}
     </span>
@@ -323,10 +373,11 @@ export function CompareCanvas({
   onSelect?: (key: string) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [splitPosition, setSplitPosition] = useState(0.5);
+  const [splitPosition, setSplitPosition] = useState(0.52);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const [isDraggingMode, setIsDraggingMode] = useState(false);
   const [splitFrame, setSplitFrame] = useState<SplitFrame | null>(null);
+  const [isDiffDrawn, setIsDiffDrawn] = useState(false);
   // 枠の上から線を引いた時の click は、選択にしない。
   const draggedRef = useRef(false);
   const pressedAtRef = useRef({ x: 0, y: 0 });
@@ -344,6 +395,7 @@ export function CompareCanvas({
   const screenshotImage = useCompareStore((s) => s.screenshotImage);
   const compareResult = useCompareStore((s) => s.compareResult);
   const diffImageBase64 = compareResult?.diffImageBase64;
+  const geometry = compareResult?.comparisonGeometry;
   const viewMode = useCompareStore((s) => s.viewMode);
   const overlayOpacity = useCompareStore((s) => s.overlayOpacity);
   const setError = useCompareStore((s) => s.setError);
@@ -357,6 +409,7 @@ export function CompareCanvas({
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    let stale = false;
 
     const draw = async () => {
       if (!designImage && !screenshotImage) {
@@ -385,6 +438,9 @@ export function CompareCanvas({
         cache.screenshot = screenshot;
       }
 
+      // 画像の読み込みの間に表示が切り替わると、古い画像が新しい表示を上書きする。
+      if (stale) return;
+
       await drawByViewMode({
         canvas,
         ctx,
@@ -395,8 +451,12 @@ export function CompareCanvas({
         splitPosition,
         dragOffset,
         diffBase64: diffImageBase64,
+        geometry,
+        isStale: () => stale,
       });
+      if (stale) return;
 
+      setIsDiffDrawn(viewMode === "pixel_diff");
       setSplitFrame(
         viewMode === "split_screen" && screenshot
           ? {
@@ -409,11 +469,20 @@ export function CompareCanvas({
       );
     };
 
-    draw().catch((e) => setError(String(e)));
+    draw().catch((e) => {
+      // 切り替える前の画像の失敗は、今の表示のエラーではない。
+      if (!stale) setError(String(e));
+    });
+    return () => {
+      stale = true;
+      // 次の絵を描き終えるまで canvas は前の寸法のままなので、枠を重ねない。
+      setIsDiffDrawn(false);
+    };
   }, [
     designImage,
     screenshotImage,
     diffImageBase64,
+    geometry,
     viewMode,
     overlayOpacity,
     splitPosition,
@@ -458,8 +527,9 @@ export function CompareCanvas({
   };
 
   const isSplit = viewMode === "split_screen";
-  // 分割とデザインのみは、デザインに無い外枠と案内文を出さない。案内は title に残す。
-  const bare = isSplit || viewMode === "design_only";
+  const isDiff = viewMode === "pixel_diff" && !!diffImageBase64;
+  // 分割と差分とデザインのみは、デザインに無い外枠と案内文を出さない。案内は title に残す。
+  const bare = isSplit || isDiff || viewMode === "design_only";
 
   return (
     <div
@@ -472,6 +542,8 @@ export function CompareCanvas({
         {/* 枠は画像に重ねた別の要素なので、引く操作は画像と枠をまとめた外側で受ける。 */}
         <div
           role="presentation"
+          // 重ねた枠が絵を覆うので、案内は絵と枠の共通の親に置く。
+          title={bare ? t("canvas.hint") : undefined}
           className="relative m-auto h-fit w-fit shrink-0"
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
@@ -481,7 +553,6 @@ export function CompareCanvas({
         >
           <canvas
             ref={canvasRef}
-            title={bare ? t("canvas.hint") : undefined}
             className={cn(
               "block",
               !bare && "border bg-background",
@@ -501,6 +572,14 @@ export function CompareCanvas({
               splitPosition={splitPosition}
               activeKey={activeKey}
               onSelect={onSelect}
+            />
+          )}
+          {isDiff && isDiffDrawn && compareResult && onSelect && (
+            <RegionBoxLayer
+              result={compareResult}
+              activeKey={activeKey}
+              onSelect={onSelect}
+              dimInactive
             />
           )}
           {(designImage || screenshotImage) && (
