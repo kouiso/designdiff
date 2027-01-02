@@ -64,9 +64,13 @@ function getContentItems(result: Record<string, unknown>): ContentItem[] {
   return content as ContentItem[];
 }
 
-function findTextContent(result: Record<string, unknown>): TextContent | undefined {
-  return getContentItems(result).find((c): c is TextContent => c.type === "text");
-}
+const findTextContent = (result: Record<string, unknown>): TextContent => {
+  const textContent = getContentItems(result).find((c): c is TextContent => c.type === "text");
+  if (!textContent) {
+    throw new Error("text content not found");
+  }
+  return textContent;
+};
 
 async function fetchDiffReportJson(
   client: Client,
@@ -83,7 +87,7 @@ async function fetchDiffReportJson(
   expect(result.isError).toBeFalsy();
   const textContent = findTextContent(result);
   expect(textContent).toBeDefined();
-  return JSON.parse(textContent!.text) as Record<string, unknown>;
+  return JSON.parse(textContent.text) as Record<string, unknown>;
 }
 
 async function createTestImage(
@@ -211,7 +215,7 @@ describe("MCP Server E2E: compare_design", () => {
     const textContent = findTextContent(result);
     expect(textContent).toBeDefined();
 
-    const data = JSON.parse(textContent!.text);
+    const data = JSON.parse(textContent.text);
     expect(data.status).toBe("PASS");
     expect(data.matchRate).toBe(100);
     expect(data.diffPixelCount).toBe(0);
@@ -261,7 +265,7 @@ describe("MCP Server E2E: compare_design", () => {
     const textContent = findTextContent(result);
     expect(textContent).toBeDefined();
 
-    const data = JSON.parse(textContent!.text);
+    const data = JSON.parse(textContent.text);
     expect(data.status).toBe("FAIL");
     expect(data.matchRate).toBeLessThan(100);
     expect(data.diffPixelCount).toBeGreaterThan(0);
@@ -339,7 +343,7 @@ describe("MCP Server E2E: compare_design", () => {
         threshold: 0.1,
       },
     });
-    const dataFull = JSON.parse(findTextContent(resultFull)!.text);
+    const dataFull = JSON.parse(findTextContent(resultFull).text);
 
     const resultPartial = await client.callTool({
       name: "compare_design",
@@ -349,7 +353,7 @@ describe("MCP Server E2E: compare_design", () => {
         threshold: 0.1,
       },
     });
-    const dataPartial = JSON.parse(findTextContent(resultPartial)!.text);
+    const dataPartial = JSON.parse(findTextContent(resultPartial).text);
 
     const resultPerfect = await client.callTool({
       name: "compare_design",
@@ -359,7 +363,7 @@ describe("MCP Server E2E: compare_design", () => {
         threshold: 0.1,
       },
     });
-    const dataPerfect = JSON.parse(findTextContent(resultPerfect)!.text);
+    const dataPerfect = JSON.parse(findTextContent(resultPerfect).text);
 
     expect(dataFull.matchRate).toBeLessThan(dataPartial.matchRate);
     expect(dataPartial.matchRate).toBeLessThan(dataPerfect.matchRate);
@@ -431,7 +435,7 @@ describe("MCP Server E2E: compare_design", () => {
     expect(getResult.isError).toBeFalsy();
 
     const cropTextContent = findTextContent(getResult);
-    const data = JSON.parse(cropTextContent!.text);
+    const data = JSON.parse(cropTextContent.text);
     expect(data.regions.length).toBeGreaterThan(0);
   });
 
@@ -473,7 +477,7 @@ describe("MCP Server E2E: compare_design", () => {
       },
     });
     expect(compareResult.isError).toBeFalsy();
-    const data = JSON.parse(findTextContent(compareResult)!.text);
+    const data = JSON.parse(findTextContent(compareResult).text);
     expect(data.status).toBe("PASS");
     expect(data.normalization?.cropApplied).toBe(true);
     expect(data.normalization?.cropSource).toBe("explicit-project");
@@ -491,7 +495,7 @@ describe("MCP Server E2E: compare_design", () => {
       },
     });
     expect(otherFrameResult.isError).toBeFalsy();
-    const otherData = JSON.parse(findTextContent(otherFrameResult)!.text);
+    const otherData = JSON.parse(findTextContent(otherFrameResult).text);
     expect(otherData.normalization?.cropApplied ?? false).toBe(false);
 
     const getResult = await client.callTool({
@@ -502,7 +506,7 @@ describe("MCP Server E2E: compare_design", () => {
       },
     });
     expect(getResult.isError).toBeFalsy();
-    const persisted = JSON.parse(findTextContent(getResult)!.text);
+    const persisted = JSON.parse(findTextContent(getResult).text);
     expect(persisted.regions).toHaveLength(1);
     expect(persisted.regions[0].region).toMatchObject(region);
 
@@ -515,7 +519,7 @@ describe("MCP Server E2E: compare_design", () => {
       name: "get_crop_region",
       arguments: { project_id: "crop-roundtrip" },
     });
-    const afterDelete = JSON.parse(findTextContent(getAfterDelete)!.text);
+    const afterDelete = JSON.parse(findTextContent(getAfterDelete).text);
     expect(afterDelete.projectExists).toBe(false);
   });
 
@@ -562,7 +566,7 @@ describe("MCP Server E2E: compare_design", () => {
       },
     });
     expect(getResult.isError).toBeFalsy();
-    const persistedRegions = JSON.parse(findTextContent(getResult)!.text);
+    const persistedRegions = JSON.parse(findTextContent(getResult).text);
     expect(persistedRegions.regionCount).toBe(1);
 
     const deleteResult = await client.callTool({
@@ -574,7 +578,7 @@ describe("MCP Server E2E: compare_design", () => {
       },
     });
     expect(deleteResult.isError).toBeFalsy();
-    const deletePayload = JSON.parse(findTextContent(deleteResult)!.text);
+    const deletePayload = JSON.parse(findTextContent(deleteResult).text);
     expect(deletePayload).toMatchObject({
       success: true,
       deletedRegionId: "full-frame",
@@ -590,7 +594,7 @@ describe("MCP Server E2E: compare_design", () => {
       },
     });
     expect(getAfterDeleteResult.isError).toBeFalsy();
-    const afterDeleteRegions = JSON.parse(findTextContent(getAfterDeleteResult)!.text);
+    const afterDeleteRegions = JSON.parse(findTextContent(getAfterDeleteResult).text);
     expect(afterDeleteRegions.regionCount).toBe(0);
 
     await client.callTool({
@@ -623,7 +627,7 @@ describe("MCP Server E2E: compare_design", () => {
     });
     expect(compareResult.isError).toBeFalsy();
 
-    const data = JSON.parse(findTextContent(compareResult)!.text);
+    const data = JSON.parse(findTextContent(compareResult).text);
     expect(data.matchRate).toBe(0);
     expect(data.status).toBe("UNCERTAIN");
     expect(data.diffPixelCount).toBe(0);
@@ -703,7 +707,7 @@ describe("MCP Server E2E: compare_design", () => {
     });
     expect(compareResult.isError).toBeFalsy();
 
-    const data = JSON.parse(findTextContent(compareResult)!.text);
+    const data = JSON.parse(findTextContent(compareResult).text);
     expect(data.matchRate).toBe(0);
     expect(data.status).toBe("UNCERTAIN");
     expect(data.diffPixelCount).toBe(0);

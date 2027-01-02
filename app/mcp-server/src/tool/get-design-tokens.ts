@@ -49,8 +49,9 @@ export function registerGetDesignTokens(server: McpServer): void {
 
         // If no node-id, try frame_name
         if (!nodeId && args.frame_name) {
+          const frameName = args.frame_name.toLowerCase();
           const frames = await figmaService.getFrames(fileKey);
-          const frame = frames.find((f) => f.name.toLowerCase() === args.frame_name!.toLowerCase());
+          const frame = frames.find((f) => f.name.toLowerCase() === frameName);
           if (!frame) {
             return {
               content: [

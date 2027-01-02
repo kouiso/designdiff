@@ -7,6 +7,14 @@ const PLACEHOLDER = "Figma URL またはローカル画像パス...";
 
 afterEach(cleanup);
 
+const getDropTarget = (input: HTMLElement): HTMLElement => {
+  const dropTarget = input.closest("div")?.parentElement;
+  if (!dropTarget) {
+    throw new Error("drop target not found");
+  }
+  return dropTarget;
+};
+
 const createFileDataTransfer = (file: File) => ({
   files: [file],
   items: [{ kind: "file" }],
@@ -72,10 +80,10 @@ describe("DesignInput", () => {
 
     render(<DesignInput value="" onChange={onChange} onSubmit={onSubmit} />);
     const input = screen.getByPlaceholderText(PLACEHOLDER);
-    const dropTarget = input.closest("div")?.parentElement;
+    const dropTarget = getDropTarget(input);
 
     expect(dropTarget).not.toBeNull();
-    fireEvent.drop(dropTarget!, {
+    fireEvent.drop(dropTarget, {
       dataTransfer: createFileDataTransfer(file),
     });
 
@@ -89,16 +97,16 @@ describe("DesignInput", () => {
 
     render(<DesignInput value="" onChange={vi.fn()} onSubmit={vi.fn()} />);
     const input = screen.getByPlaceholderText(PLACEHOLDER);
-    const dropTarget = input.closest("div")?.parentElement;
+    const dropTarget = getDropTarget(input);
 
     expect(dropTarget).not.toBeNull();
     const dataTransfer = createFileDataTransfer(file);
 
-    fireEvent.dragEnter(dropTarget!, { dataTransfer });
+    fireEvent.dragEnter(dropTarget, { dataTransfer });
     expect(dropTarget).toHaveClass("border-primary");
 
     fireEvent.dragEnter(input, { dataTransfer });
-    fireEvent.dragLeave(dropTarget!, { dataTransfer });
+    fireEvent.dragLeave(dropTarget, { dataTransfer });
     expect(dropTarget).toHaveClass("border-primary");
 
     fireEvent.dragLeave(input, { dataTransfer });
@@ -110,10 +118,10 @@ describe("DesignInput", () => {
 
     render(<DesignInput value="" onChange={vi.fn()} onSubmit={vi.fn()} />);
     const input = screen.getByPlaceholderText(PLACEHOLDER);
-    const dropTarget = input.closest("div")?.parentElement;
+    const dropTarget = getDropTarget(input);
 
     expect(dropTarget).not.toBeNull();
-    const isDefaultAllowed = fireEvent.dragOver(dropTarget!, {
+    const isDefaultAllowed = fireEvent.dragOver(dropTarget, {
       dataTransfer: createFileDataTransfer(file),
     });
 
@@ -127,10 +135,10 @@ describe("DesignInput", () => {
 
     render(<DesignInput value="" onChange={onChange} onSubmit={onSubmit} />);
     const input = screen.getByPlaceholderText(PLACEHOLDER);
-    const dropTarget = input.closest("div")?.parentElement;
+    const dropTarget = getDropTarget(input);
 
     expect(dropTarget).not.toBeNull();
-    fireEvent.drop(dropTarget!, {
+    fireEvent.drop(dropTarget, {
       dataTransfer: createFileDataTransfer(file),
     });
 
@@ -148,15 +156,15 @@ describe("DesignInput", () => {
     const file = new File(["dummy"], "design.png", { type: "image/png" });
     const { rerender } = render(<DesignInput value="" onChange={vi.fn()} onSubmit={vi.fn()} />);
     const input = screen.getByPlaceholderText(PLACEHOLDER);
-    const dropTarget = input.closest("div")?.parentElement;
+    const dropTarget = getDropTarget(input);
 
     expect(dropTarget).not.toBeNull();
     const dataTransfer = createFileDataTransfer(file);
-    fireEvent.dragEnter(dropTarget!, { dataTransfer });
+    fireEvent.dragEnter(dropTarget, { dataTransfer });
     expect(dropTarget).toHaveClass("border-primary");
 
     rerender(<DesignInput value="" onChange={vi.fn()} onSubmit={vi.fn()} disabled />);
-    fireEvent.dragLeave(dropTarget!, { dataTransfer });
+    fireEvent.dragLeave(dropTarget, { dataTransfer });
     expect(dropTarget).not.toHaveClass("border-primary");
   });
 
@@ -166,15 +174,15 @@ describe("DesignInput", () => {
     const file = new File(["dummy"], "design.png", { type: "image/png" });
     const { rerender } = render(<DesignInput value="" onChange={onChange} onSubmit={onSubmit} />);
     const input = screen.getByPlaceholderText(PLACEHOLDER);
-    const dropTarget = input.closest("div")?.parentElement;
+    const dropTarget = getDropTarget(input);
 
     expect(dropTarget).not.toBeNull();
     const dataTransfer = createFileDataTransfer(file);
-    fireEvent.dragEnter(dropTarget!, { dataTransfer });
+    fireEvent.dragEnter(dropTarget, { dataTransfer });
     expect(dropTarget).toHaveClass("border-primary");
 
     rerender(<DesignInput value="" onChange={onChange} onSubmit={onSubmit} disabled />);
-    const isDefaultAllowed = fireEvent.drop(dropTarget!, { dataTransfer });
+    const isDefaultAllowed = fireEvent.drop(dropTarget, { dataTransfer });
 
     expect(isDefaultAllowed).toBe(false);
     expect(dropTarget).not.toHaveClass("border-primary");
