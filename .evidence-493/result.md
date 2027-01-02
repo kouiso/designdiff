@@ -26,7 +26,7 @@
 | 14 | node script/ci.mjs extension | 1 | 環境: 同じくブラウザが無い。1段目で停止し、後続3段は未実行 |
 
 補足（指定外の追加実行）: e2e を、同梱の Chromium (/opt/pw-browsers/chromium) を指す一時 config で流すと **65 passed / 2 skipped、終了コード 0**。指定のコマンドの結果は上の 1 のまま。
-pre-push hook の中の pnpm check:ai-rules は終了コード 0。
+hook: `--no-verify` は不使用。ただしこの環境には git hook が未導入で（.git/hooks は sample のみ、task と lefthook が無い）、commit-msg と pre-push は自動では動いていない。commit-msg の guard は手動で実行して通過。pre-push の ci:fast に当たる分は、install / naming / build / lint / test は上の表のとおり個別に実行し、pnpm check:ai-rules は別に実行して終了コード 0。
 
 テストが書き換えた追跡ファイル（すべて git checkout で戻した）: docs/evidence/mcp-*.json 3件（test 以降）、docs/evidence/e2e-desktop-*.png・oauth-ui-setting-screen.png・performance-report.txt（追加の e2e）。
 
@@ -78,10 +78,13 @@ develop の実装: 別の作業ツリーで app/desktop/src の animation-compar
 絵: 640x400 の白地に灰色の四角（設計 128 / 実装 150）。2% と 50% で同じ2枚。しきい値は設定画面のスライダーで変更し、保存値も確認。
 偽物の境界に由来する点: ライブオーバーレイのネイティブ表示は web に無いので、アプリが overlay.setMode に渡した差分画像を右下に出している。デザイン画像は overlay store の setOverlayImage で入れた。アニメーション比較の画面は tab store で開いた。
 
-| 画像 | しきい値 | 一致率 | 判定 |
+| 画像 | しきい値 | ライブ差分の一致率 | 画面の差分表示の一致率 | 判定 |
+|---|---|---|---|---|
+| live-2.png | 2% | 47.5% | 47.5% | Typed Diff Report: FAIL |
+| live-50.png | 50% | 100% | 100% | Typed Diff Report: FAIL |
+
+| 画像 | しきい値 | フレームの一致率 | 判定 |
 |---|---|---|---|
-| live-2.png | 2% | 47.5% | Typed Diff Report: FAIL |
-| live-50.png | 50% | 100% | Typed Diff Report: FAIL |
 | anim-2.png | 2% | 47.50% | 全体 FAIL / 0ms FAIL |
 | anim-50.png | 50% | 100.00% | 全体 FAIL / 0ms FAIL |
 
@@ -236,6 +239,12 @@ app/mcp-server test:coverage: All files          |   89.39 |    82.49 |   92.58 
 ```
 
 ### browser
+原因の行:
+```
+Error: Download failed: server returned code 403 body 'request blocked: no rule or allowlist entry allows host "cdn.playwright.dev"'. URL: https://cdn.playwright.dev/builds/cft/148.0.7778.96/linux64/chrome-linux64.zip
+Error: Download failure, code=1
+```
+
 ```
     at IncomingMessage.emit (node:events:526:24)
     at endReadableNT (node:internal/streams/readable:2147:12)
@@ -252,6 +261,12 @@ undefined
 ```
 
 ### e2e
+原因の行:
+```
+    Error: browserType.launch: Executable doesn't exist at /opt/pw-browsers/chromium_headless_shell-1223/chrome-headless-shell-linux64/chrome-headless-shell
+  67 failed
+```
+
 ```
     [chromium] › e2e/project-tree.spec.ts:287:1 › 一覧のカードはキーボードの Space で選べて、マウスで押した後はパンになる ──────────
     [chromium] › e2e/project-tree.spec.ts:311:1 › 長いタブが並んでも、＋のメニューは 800px の窓に収まる ───────────────────
@@ -268,6 +283,11 @@ Exit status 1
 ```
 
 ### plugin
+原因の行:
+```
+browserType.launch: Executable doesn't exist at /opt/pw-browsers/chromium_headless_shell-1223/chrome-headless-shell-linux64/chrome-headless-shell
+```
+
 ```
 ╔════════════════════════════════════════════════════════════╗
 ║ Looks like Playwright was just installed or updated.       ║
@@ -290,6 +310,11 @@ Downloading Electron binary...
 ```
 
 ### extension
+原因の行:
+```
+browserType.launchPersistentContext: Executable doesn't exist at /opt/pw-browsers/chromium-1223/chrome-linux64/chrome
+```
+
 ```
 ╔════════════════════════════════════════════════════════════╗
 ║ Looks like Playwright was just installed or updated.       ║
