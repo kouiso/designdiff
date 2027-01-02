@@ -14,17 +14,31 @@ vi.mock("@/util/canvas-image", () => {
     for (let i = 3; i < data.length; i += 4) data[i] = 255;
     return new ImageData(data, side, side);
   };
+  // 白地の小さな箱は、濃さが違っても合否が PASS になる。合否に頼らず時刻の対応づけを見るために使う。
+  const boxed = (gray: number) => {
+    const data = new Uint8ClampedArray(360 * 270 * 4).fill(255);
+    for (let y = 100; y < 112; y += 1) {
+      for (let x = 130; x < 142; x += 1) {
+        const offset = (y * 360 + x) * 4;
+        data.fill(gray, offset, offset + 3);
+      }
+    }
+    return new ImageData(data, 360, 270);
+  };
   return {
-    loadImageElement: vi.fn(async (base64: string) => ({
-      naturalWidth: side,
-      naturalHeight: side,
-      gray: base64.includes("gray")
-        ? Number(base64.split("gray")[1])
-        : base64.endsWith("design")
-          ? 128
-          : 150,
-    })),
-    imageElementToData: vi.fn((image: { gray: number }) => solid(image.gray)),
+    loadImageElement: vi.fn(async (base64: string) =>
+      base64.includes("box")
+        ? { naturalWidth: 360, naturalHeight: 270, box: true, gray: Number(base64.split("box")[1]) }
+        : {
+            naturalWidth: side,
+            naturalHeight: side,
+            box: false,
+            gray: base64.endsWith("design") ? 128 : 150,
+          },
+    ),
+    imageElementToData: vi.fn((image: { box: boolean; gray: number }) =>
+      image.box ? boxed(image.gray) : solid(image.gray),
+    ),
     cropImageSource: vi.fn(),
     resizeImageData: vi.fn(),
     resizeImageDataContainTop: vi.fn(),
@@ -76,14 +90,14 @@ describe("しきい値の設定と実際の画素比較", () => {
     expect(result.frames[0]?.matchRate).toBe(matchRate / 100);
   });
 
-  // 設計は 100ms ごとに 100 → 140 → 180 の灰色になる。実装はそれが遅れて現れる。
-  const grayFrames = (frames: [number, number][]) =>
-    frames.map(([gray, atMs]) => ({ image: `gray${gray}`, atMs }));
+  // 設計は 100ms ごとに 100 → 140 → 180 の灰色の箱を出す。実装はそれが遅れて現れる。
+  const boxFrames = (frames: [number, number][]) =>
+    frames.map(([gray, atMs]) => ({ image: `box${gray}`, atMs }));
   const delays = [
     {
       delayMs: 100,
       status: "PASS",
-      implFrames: grayFrames([
+      implFrames: boxFrames([
         [100, 0],
         [100, 100],
         [140, 200],
@@ -93,7 +107,7 @@ describe("しきい値の設定と実際の画素比較", () => {
     {
       delayMs: 200,
       status: "FAIL",
-      implFrames: grayFrames([
+      implFrames: boxFrames([
         [100, 0],
         [100, 200],
         [140, 300],
@@ -113,7 +127,7 @@ describe("しきい値の設定と実際の画素比較", () => {
     useSettingStore.setState({ defaultThreshold: threshold });
 
     const result = await compareAnimationImages({
-      designFrames: grayFrames([
+      designFrames: boxFrames([
         [100, 0],
         [140, 100],
         [180, 200],

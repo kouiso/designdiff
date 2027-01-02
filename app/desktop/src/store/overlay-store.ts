@@ -336,13 +336,12 @@ export const useOverlayStore = create<OverlayState>((set, get) => ({
     if (!overlayImageBase64 || isPixelDiffRunning) return;
 
     set({ isPixelDiffRunning: true, pixelDiffError: null });
-    const threshold = useSettingStore.getState().defaultThreshold;
     try {
       const capturedBase64 = await captureForComparison();
       const result = await compareImages({
         designImage: `data:image/png;base64,${overlayImageBase64}`,
         screenshotImage: `data:image/png;base64,${capturedBase64}`,
-        threshold,
+        threshold: useSettingStore.getState().defaultThreshold,
       });
 
       const overlay = await getOverlay();
@@ -359,15 +358,6 @@ export const useOverlayStore = create<OverlayState>((set, get) => ({
         pixelDiffMatchRate: result.matchRate,
         pixelDiffError: null,
       });
-      // 計算中に変わったしきい値は isPixelDiffRunning で弾かれているので、最後の値で計り直す。
-      const { isOpen, overlayViewMode } = get();
-      if (
-        isOpen &&
-        overlayViewMode === "pixel_diff" &&
-        useSettingStore.getState().defaultThreshold !== threshold
-      ) {
-        await get().runPixelDiff();
-      }
     } catch (e) {
       const message = String(e);
       set({
@@ -453,10 +443,3 @@ export const useOverlayStore = create<OverlayState>((set, get) => ({
     get().setLiveDiffEnabled(true);
   },
 }));
-
-// 差分表示を開いたまま設定を変えても、前の一致率と差分の絵が残らないようにする。
-useSettingStore.subscribe((state, previous) => {
-  if (state.defaultThreshold === previous.defaultThreshold) return;
-  const { isOpen, overlayViewMode, runPixelDiff } = useOverlayStore.getState();
-  if (isOpen && overlayViewMode === "pixel_diff") runPixelDiff().catch(() => undefined);
-});

@@ -9,15 +9,16 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createMcpServer } from "../server.js";
 
-// 灰色の地に、時刻ごとに濃さが変わる箱を置く。設計は 100ms ごとに 100 → 140 → 180 になる。
-const width = 120;
-const height = 90;
+// 白地の小さな箱は、濃さが違っても合否が PASS になる。合否に頼らず時刻の対応づけを見るために使う。
+// 設計は 100ms ごとに 100 → 140 → 180 の箱を出す。
+const width = 360;
+const height = 270;
 let directory = "";
 
 const frame = async (gray: number) => {
   const data = Buffer.alloc(width * height * 4, 255);
-  for (let y = 20; y < 70; y += 1) {
-    for (let x = 30; x < 90; x += 1) {
+  for (let y = 100; y < 112; y += 1) {
+    for (let x = 130; x < 142; x += 1) {
       data.fill(gray, (y * width + x) * 4, (y * width + x) * 4 + 3);
     }
   }
