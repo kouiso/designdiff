@@ -64,13 +64,13 @@ function getContentItems(result: Record<string, unknown>): ContentItem[] {
   return content as ContentItem[];
 }
 
-function findTextContent(result: Record<string, unknown>): TextContent {
+const findTextContent = (result: Record<string, unknown>): TextContent => {
   const textContent = getContentItems(result).find((c): c is TextContent => c.type === "text");
   if (!textContent) {
     throw new Error("text content not found");
   }
   return textContent;
-}
+};
 
 async function fetchDiffReportJson(
   client: Client,
