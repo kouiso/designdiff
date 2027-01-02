@@ -46,6 +46,7 @@ describe("compareAnimationImages", () => {
       designImage: "design-image",
       screenshotImage: "implementation-image",
       threshold: 0.1,
+      onAlignmentMatchRate: expect.any(Function),
     });
     expect(result.frames[0]?.matchRate).toBe(0.73);
     expect(result.temporal.status).toBe("UNCERTAIN");
@@ -78,11 +79,13 @@ describe("compareAnimationImages", () => {
       designImage: "design-a",
       screenshotImage: "impl-a",
       threshold: 0.1,
+      onAlignmentMatchRate: expect.any(Function),
     });
     expect(compareImages).toHaveBeenNthCalledWith(2, {
       designImage: "design-b",
       screenshotImage: "impl-b",
       threshold: 0.1,
+      onAlignmentMatchRate: expect.any(Function),
     });
     expect(result.alignments.map((value) => value.mismatchRate)).toEqual([0, 0]);
     expect(result.driftMeasured).toBe(true);

@@ -14,7 +14,7 @@ const width = 120;
 const height = 90;
 let directory = "";
 
-async function frame(gray: number) {
+const frame = async (gray: number) => {
   const data = Buffer.alloc(width * height * 4, 255);
   for (let y = 20; y < 70; y += 1) {
     for (let x = 30; x < 90; x += 1) {
@@ -26,7 +26,7 @@ async function frame(gray: number) {
     .png()
     .toFile(file);
   return file;
-}
+};
 
 beforeAll(async () => {
   directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "figdiff-animation-")));
@@ -62,37 +62,41 @@ const delays = [
 ];
 
 describe("compare_animation の時刻の対応づけ (実画素)", () => {
-  it.each(delays.flatMap((delay) => [0.1, 0.5].map((threshold) => ({ ...delay, threshold }))))(
-    "$delayMs ms の遅れはしきい値 $threshold でも $status",
-    async ({ delayMs, status, impl, threshold }) => {
-      const frames = (list: number[][]) =>
-        Promise.all(list.map(async ([gray, atMs]) => ({ path: await frame(gray), at_ms: atMs })));
-      const designFrames = await frames([
-        [100, 0],
-        [140, 100],
-        [180, 200],
-      ]);
-      const server = createMcpServer();
-      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-      const client = new Client({ name: "compare-animation-real-pixels", version: "1.0.0" });
-      await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
-      try {
-        const response = await client.callTool({
-          name: "compare_animation",
-          arguments: {
-            design_source: designFrames[0]?.path,
-            design_frames: designFrames,
-            screenshot_frames: await frames(impl),
-            threshold,
-          },
-        });
+  it.each(
+    delays.flatMap((delay) => [0.1, 0.5].map((threshold) => ({ ...delay, threshold }))),
+  )("$delayMs ms の遅れはしきい値 $threshold でも $status", async ({
+    delayMs,
+    status,
+    impl,
+    threshold,
+  }) => {
+    const frames = (list: number[][]) =>
+      Promise.all(list.map(async ([gray, atMs]) => ({ path: await frame(gray), at_ms: atMs })));
+    const designFrames = await frames([
+      [100, 0],
+      [140, 100],
+      [180, 200],
+    ]);
+    const server = createMcpServer();
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "compare-animation-real-pixels", version: "1.0.0" });
+    await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+    try {
+      const response = await client.callTool({
+        name: "compare_animation",
+        arguments: {
+          design_source: designFrames[0]?.path,
+          design_frames: designFrames,
+          screenshot_frames: await frames(impl),
+          threshold,
+        },
+      });
 
-        expect(response.structuredContent).toMatchObject({
-          temporal: { status, maxAbsDriftMs: delayMs },
-        });
-      } finally {
-        await client.close();
-      }
-    },
-  );
+      expect(response.structuredContent).toMatchObject({
+        temporal: { status, maxAbsDriftMs: delayMs },
+      });
+    } finally {
+      await client.close();
+    }
+  });
 });

@@ -223,16 +223,19 @@ describe("compare_animation MCP handler", () => {
       design_background: "#fff",
     });
 
-    expect(runCompareDesign).toHaveBeenCalledWith({
-      design_source: "/tmp/design.png",
-      screenshot: "/tmp/frame.png",
-      frame_name: "Frame",
-      threshold: 0.12,
-      profile: "layout",
-      project_id: "project_1",
-      ignore_regions: [{ x: 1, y: 2, width: 3, height: 4 }],
-      design_background: "#fff",
-    }, expect.anything());
+    expect(runCompareDesign).toHaveBeenCalledWith(
+      {
+        design_source: "/tmp/design.png",
+        screenshot: "/tmp/frame.png",
+        frame_name: "Frame",
+        threshold: 0.12,
+        profile: "layout",
+        project_id: "project_1",
+        ignore_regions: [{ x: 1, y: 2, width: 3, height: 4 }],
+        design_background: "#fff",
+      },
+      expect.anything(),
+    );
     expect(outcome).toMatchObject({ alignmentMatchRate: 0.88 });
     expect(response.structuredContent).toMatchObject({
       frames: [{ status: "UNCERTAIN", comparisonId: "cmp-option", matchRate: 0.73 }],

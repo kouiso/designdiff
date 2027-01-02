@@ -288,10 +288,26 @@ describe("useOverlayStore", () => {
   });
 
   describe("差分表示中のしきい値変更", () => {
-    const diffResult = (matchRate: number) =>
-      ({ matchRate, diffImageBase64: "diff" }) as unknown as Awaited<
-        ReturnType<typeof imageCompare.compareImages>
-      >;
+    const diffResult = (matchRate: number): imageCompare.DesktopCompareResult => ({
+      comparisonId: "test-comparison",
+      matchRate,
+      diffPixelCount: 1,
+      totalPixelCount: 100,
+      diffRegions: [],
+      suggestion: "",
+      diffImageBase64: "diff",
+      comparisonGeometry: {
+        canvas_width: 10,
+        canvas_height: 10,
+        design_original_width: 10,
+        design_original_height: 10,
+        screenshot_original_width: 10,
+        screenshot_original_height: 10,
+      },
+      ignoredRegionIds: [],
+      incompatibleIgnoreRegionIds: [],
+      legacyIgnoreRegionIds: [],
+    });
     const openPixelDiff = () => {
       vi.mocked(window.electronAPI.overlay.captureScreenshot).mockResolvedValue("shot");
       useOverlayStore.setState({
@@ -316,7 +332,7 @@ describe("useOverlayStore", () => {
 
     it("計算中に変わった分は最後の値で計り直す", async () => {
       openPixelDiff();
-      let finishFirst = () => {};
+      let finishFirst: () => void = () => undefined;
       vi.mocked(imageCompare.compareImages)
         .mockImplementationOnce(
           () =>

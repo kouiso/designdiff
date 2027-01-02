@@ -458,5 +458,5 @@ export const useOverlayStore = create<OverlayState>((set, get) => ({
 useSettingStore.subscribe((state, previous) => {
   if (state.defaultThreshold === previous.defaultThreshold) return;
   const { isOpen, overlayViewMode, runPixelDiff } = useOverlayStore.getState();
-  if (isOpen && overlayViewMode === "pixel_diff") void runPixelDiff();
+  if (isOpen && overlayViewMode === "pixel_diff") runPixelDiff().catch(() => undefined);
 });

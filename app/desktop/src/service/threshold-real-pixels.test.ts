@@ -102,22 +102,26 @@ describe("しきい値の設定と実際の画素比較", () => {
     },
   ];
 
-  it.each(delays.flatMap((delay) => [0.1, 0.5].map((threshold) => ({ ...delay, threshold }))))(
-    "複数の設計: $delayMs ms の遅れはしきい値 $threshold でも $status",
-    async ({ delayMs, status, implFrames, threshold }) => {
-      useSettingStore.setState({ defaultThreshold: threshold });
+  it.each(
+    delays.flatMap((delay) => [0.1, 0.5].map((threshold) => ({ ...delay, threshold }))),
+  )("複数の設計: $delayMs ms の遅れはしきい値 $threshold でも $status", async ({
+    delayMs,
+    status,
+    implFrames,
+    threshold,
+  }) => {
+    useSettingStore.setState({ defaultThreshold: threshold });
 
-      const result = await compareAnimationImages({
-        designFrames: grayFrames([
-          [100, 0],
-          [140, 100],
-          [180, 200],
-        ]),
-        implFrames,
-      });
+    const result = await compareAnimationImages({
+      designFrames: grayFrames([
+        [100, 0],
+        [140, 100],
+        [180, 200],
+      ]),
+      implFrames,
+    });
 
-      expect(result.temporal.maxAbsDriftMs).toBe(delayMs);
-      expect(result.temporal.status).toBe(status);
-    },
-  );
+    expect(result.temporal.maxAbsDriftMs).toBe(delayMs);
+    expect(result.temporal.status).toBe(status);
+  });
 });
