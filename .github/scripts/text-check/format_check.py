@@ -45,11 +45,13 @@ HEADING = re.compile(r"^[ \t]*(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$")
 LIST_ITEM = re.compile(r"^(?P<indent>[ \t]*)(?P<marker>[-+*]|\d{1,9}[.)])(?P<space>[ \t]+|$)")
 FENCE_START = re.compile(r"^[^\S\n]*(`{3,}|~{3,})")
 THEMATIC_BREAK = re.compile(r"^[ \t]*(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})$")
+SETEXT_UNDERLINE = re.compile(r"^[ \t]*(?:=+|-+)[ \t]*$")
 DETAILS_OPEN_TAG = re.compile(r"<details(?=[\s>/])(?:[^<>]*)?>", re.I)
 DETAILS_CLOSE_TAG = re.compile(r"</details\s*>", re.I)
 PRE_CLOSE_TAG = re.compile(r"</pre\s*>", re.I)
 HREF_VALUE_MARK = "\ue000"
 IMAGE_VALUE_MARK = "\ue001"
+RAW_HTML_TEXT_MARK = "\ue002"
 HTML_ATTR = re.compile(
     r"\s+([A-Za-z_:][A-Za-z0-9_.:-]*)"
     r"(?:\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?",
@@ -85,6 +87,9 @@ HTML_TAG = re.compile(
     "(?:\\s*=\\s*(?:[^\\s\"'=<>`]+|'[^']*'|\"[^\"]*\"))?)*"
     r"\s*/?>"
 )
+# type 1 の HTML ブロックを終える文字列。開いたタグと同じ名前でなくてもよい（CommonMark の決まり）。
+RAW_HTML_BLOCK_END = re.compile(r"</(?:script|pre|style|textarea)>", re.I)
+RAW_HTML_OPEN_START = re.compile(r"<(script|pre|style|textarea)(?=[\s/>]|$)", re.I)
 HTML_BLOCK_START = re.compile(
     r"</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[\s/>])",
     re.I,
@@ -110,10 +115,15 @@ def indent_width(line):
     return visual_width(line)
 
 
-def list_content_indent(item):
+def list_content_indent(item, line=None):
     """リスト項目の本文が始まる表示桁を返す。"""
     indent_col = visual_width(item.group("indent"))
     marker_end = indent_col + len(item.group("marker"))
+    if line is not None:
+        after_marker = len(item.group("indent")) + len(item.group("marker"))
+        # 開いた行に本文が無い項目は、記号の後の空白がいくつあっても W+1 へ揃う。
+        if not line[after_marker:].strip():
+            return marker_end + 1
     space = item.group("space")
     if not space:
         return marker_end + 1
@@ -125,7 +135,7 @@ def list_content_indent(item):
 
 def list_item_content_parts(line, item):
     """リスト項目の本文と、元の行での開始位置を返す。"""
-    content_indent = list_content_indent(item)
+    content_indent = list_content_indent(item, line)
     indent_text = item.group("indent")
     idx = len(indent_text) + len(item.group("marker"))
     col = visual_width(indent_text) + len(item.group("marker"))
@@ -140,6 +150,24 @@ def list_item_content_parts(line, item):
 def list_item_content(line, item):
     """リスト項目の本文を返す。字下げが4桁を超える時は、超えた空白を本文へ残す。"""
     return list_item_content_parts(line, item)[1]
+
+
+def list_item_interrupts_paragraph(line, item):
+    """段落の途中で箇条書きを始められる項目なら True。空項目と 1 以外の番号は始められない。"""
+    if not list_item_content(line, item).strip():
+        return False
+    marker = item.group("marker")
+    if marker[:-1].isdigit() and marker[-1:] in ".)":
+        return int(marker[:-1]) == 1
+    return True
+
+
+def list_marker_kind(item):
+    """同じリストへ続くかを見るため、箇条書き記号か番号付きの区切りを返す。"""
+    marker = item.group("marker")
+    if marker[:-1].isdigit() and marker[-1:] in ".)":
+        return "ordered" + marker[-1:]
+    return "bullet" + marker
 
 
 def valid_fence_opening(parsed):
@@ -169,6 +197,69 @@ def markdown_lines(text, keepends=False):
     return [part + ("\n" if trailing or index < last else "") for index, part in enumerate(parts)]
 
 
+def pre_close_block_line(line):
+    """行全体が完全な </pre> 閉じタグだけなら True。"""
+    stripped = line.lstrip(" \t")
+    return re.fullmatch(r"</pre\s*>[ \t]*", stripped, re.I) is not None
+
+
+def raw_html_tag_after_line(line, initial_tag=None, initial_structural=False):
+    """行の終わりで開いたままの raw HTML タグと、それが HTML ブロックの構造かを返す。"""
+    tag = initial_tag
+    structural = initial_structural if tag else False
+    pos = 0
+    while pos < len(line):
+        if tag and structural and tag != "pre":
+            # 終わりの文字列は、コメントの中にあってもブロックを終える。
+            # 先にコメントを読み飛ばすと、後ろの見出しまでコードの中と取り違える。
+            # pre は中のコメントを表示側で別に追っているので（strip_html_comments）、ここでは変えない。
+            end = RAW_HTML_BLOCK_END.search(line, pos)
+            if not end:
+                return tag, structural
+            tag = None
+            structural = False
+            pos = end.end()
+            continue
+        lt = line.find("<", pos)
+        if lt == -1:
+            return tag, structural
+        if line.startswith("<!--", lt):
+            # コメントの中の <pre> は HTML のタグではない。閉じていないコメントの
+            # 残りにもタグは無い。
+            end = line.find("-->", lt + 4)
+            if end == -1:
+                return tag, structural
+            pos = end + 3
+            continue
+        html_tag = HTML_TAG.match(line, lt)
+        if not html_tag:
+            opening = RAW_HTML_OPEN_START.match(line, lt)
+            if opening and not tag:
+                tag = opening.group(1).lower()
+                # 開始タグの属性は行へ分けられる。`>` が無い行の残りはタグの中なので、
+                # その中の `<` は開閉へ数えずタグを開いた状態のまま次行へ進む。
+                structural = lt == 0
+                return tag, structural
+            pos = lt + 1
+            continue
+        token = html_tag.group(0)
+        if tag:
+            # type 1 の HTML ブロックを終えるのは厳密な `</pre>` 形だけ。
+            # `</pre >` はブラウザでは閉じタグでも、Markdown のブロック終端ではない。
+            if re.fullmatch(r"</" + tag + r">", token, re.I):
+                tag = None
+                structural = False
+        else:
+            opening = re.match(r"<(script|pre|style|textarea)(?=[\s/>])", token, re.I)
+            if opening:
+                tag = opening.group(1).lower()
+                # HTML ブロックを始められるのは行頭のタグだけ。同じ行で一度閉じた後や
+                # 本文の後ろへ再び開いたタグは、表示には効いても Markdown の構造は変えない。
+                structural = html_tag.start() == 0
+        pos = html_tag.end()
+    return tag, structural
+
+
 def scan_list_fences(text):
     """リスト内フェンスの位置、行ごとの字下げ、コード行を返す。
 
@@ -194,31 +285,62 @@ def scan_list_fences(text):
     line_containers = {}
     line_section_containers = {}
     code_lines = set()
+    raw_html_lines = set()
+    structural_raw_html_lines = set()
+    paragraph_open_lines = {}
     containers = []
+    # 中身を持たない項目は、最初の空行で閉じる。通常の項目と違って
+    # 遅延連結や空行をまたぐ字下げを中身へ数えないため。
+    empty_items = {}
     fence = None
     comment_owner = None
     raw_html_tag = None
+    raw_html_structural = False
     raw_html_container = 0
     html_block_container = None
     html_block_comment = False
     in_indented_code = False
     can_lazy_continue = False
+    type7_paragraph_open = False
+    type7_paragraph_container = 0
+
+    def stop_lazy():
+        nonlocal can_lazy_continue, type7_paragraph_open, type7_paragraph_container
+        can_lazy_continue = False
+        type7_paragraph_open = False
+        type7_paragraph_container = 0
 
     def current_container(indent=None):
         if indent is None:
-            return max((content_indent for content_indent, _ in containers), default=0)
-        parent_indents = [content_indent for content_indent, _ in containers if content_indent <= indent]
+            return max((content_indent for content_indent, _section_indent, _kind in containers), default=0)
+        parent_indents = [content_indent for content_indent, _section_indent, _kind in containers if content_indent <= indent]
         return max(parent_indents) if parent_indents else 0
 
     def current_section_container(indent=None):
         candidates = [
             (content_indent, section_indent)
-            for content_indent, section_indent in containers
+            for content_indent, section_indent, _kind in containers
             if indent is None or content_indent <= indent
         ]
         if not candidates:
             return 0
         return max(candidates)[1]
+
+    def mark_empty_item_content(indent):
+        # 空項目の本文幅へ入った最初の行は、その項目の中身になる。
+        for content_indent, _section_indent, _kind in containers:
+            if content_indent <= indent and empty_items.get(content_indent):
+                empty_items[content_indent] = False
+
+    def close_empty_items_on_blank():
+        # 中身が一度も入らない項目は、CommonMark の空項目として空行で閉じる。
+        active = [content_indent for content_indent, _section_indent, _kind in containers if empty_items.get(content_indent)]
+        if not active:
+            return
+        close_from = min(active)
+        containers[:] = [entry for entry in containers if entry[0] < close_from]
+        for content_indent in active:
+            empty_items[content_indent] = False
 
     def inside_html_tag(pos):
         index = bisect.bisect_right(html_tag_starts, pos) - 1
@@ -241,6 +363,7 @@ def scan_list_fences(text):
         parsed = parse_fence_line(line)
         stripped = line.lstrip(" \t")
         blank = not line.strip()
+        paragraph_open_lines[line_no] = type7_paragraph_open and indent >= type7_paragraph_container
 
         # script/pre/style/textarea の中身は HTML ブロックの生文字列で、Markdown の
         # フェンスではない。開始行だけは後段で構造を確かめ、閉じタグまでは構造を変えない。
@@ -248,13 +371,18 @@ def scan_list_fences(text):
             if not blank and indent < raw_html_container:
                 # リストの項目を出た所では HTML ブロックを続けない。
                 raw_html_tag = None
+                raw_html_structural = False
                 raw_html_container = 0
             else:
                 line_containers[line_no] = current_container()
-                if re.search(r"</" + raw_html_tag + r"\s*>", stripped, re.I):
-                    raw_html_tag = None
+                raw_html_lines.add(line_no)
+                if raw_html_structural:
+                    structural_raw_html_lines.add(line_no)
+                raw_html_tag, raw_html_structural = raw_html_tag_after_line(stripped, raw_html_tag, raw_html_structural)
+                if raw_html_tag is None:
+                    raw_html_structural = False
                     raw_html_container = 0
-                can_lazy_continue = False
+                stop_lazy()
                 continue
 
         if html_block_container is not None:
@@ -262,12 +390,12 @@ def scan_list_fences(text):
                 line_containers[line_no] = current_container()
                 if "-->" in stripped:
                     html_block_comment = False
-                can_lazy_continue = False
+                stop_lazy()
                 continue
             if blank:
                 line_containers[line_no] = current_container()
                 html_block_container = None
-                can_lazy_continue = False
+                stop_lazy()
                 continue
             if indent < html_block_container:
                 html_block_container = None
@@ -277,7 +405,7 @@ def scan_list_fences(text):
                 comment_start = comment_start_outside_html_tag(line_no, line, stripped)
                 if comment_start != -1 and stripped.find("-->", comment_start + 4) == -1:
                     html_block_comment = True
-                can_lazy_continue = False
+                stop_lazy()
                 continue
 
         if fence is not None:
@@ -293,7 +421,7 @@ def scan_list_fences(text):
                 line_containers[line_no] = low
                 code_lines.add(line_no)
                 fence = None
-                can_lazy_continue = False
+                stop_lazy()
                 continue
             if not blank and indent < low:
                 fence = None
@@ -307,7 +435,7 @@ def scan_list_fences(text):
             line_containers[line_no] = current_container()
             if "-->" in line:
                 comment_owner = None
-                can_lazy_continue = False
+                stop_lazy()
                 continue
             if not blank and indent < comment_owner:
                 comment_owner = None
@@ -318,15 +446,44 @@ def scan_list_fences(text):
         parent_candidate = current_container(indent)
         relative_indent = indent - parent_candidate
         item = LIST_ITEM.match(line)
+        item_kind = list_marker_kind(item) if item else None
+        item_continues_list = item_kind is not None and any(
+            kind == item_kind and visual_width(item.group("indent")) < content_indent
+            for content_indent, _section, kind in containers
+        )
+        # 項目の本文より浅い所へ出る箇条書きは、その項目内の段落を lazy continuation
+        # で続ける行ではなく、外側か兄弟のリスト項目として構造を切り替える。
+        # 番号が 1 以外でも、GitHub はこの位置では新しい番号付きリストを開く。
+        item_exits_open_list = item_kind is not None and any(
+            visual_width(item.group("indent")) < content_indent
+            for content_indent, _section, _kind in containers
+        )
+        item_interrupts_paragraph = item and (
+            not can_lazy_continue
+            or item_continues_list
+            or item_exits_open_list
+            or list_item_interrupts_paragraph(line, item)
+        )
         heading = HEADING.match(line)
         opening = valid_fence_opening(parsed)
-        raw_open = re.match(r"<(script|pre|style|textarea)(?=[\s/>])", stripped, re.I)
-        html_open = HTML_BLOCK_START.match(stripped)
+        raw_open = RAW_HTML_OPEN_START.match(stripped)
+        if re.match(r"</pre(?=[\s/>])", stripped, re.I):
+            # 閉じ pre は type 6 ではなく type 7。段落の途中では inline HTML なので、
+            # 段落を抜けた後の完全な単独行だけを HTML ブロックとして読む。
+            html_open = pre_close_block_line(line) and not (type7_paragraph_open and indent >= type7_paragraph_container)
+        else:
+            html_open = HTML_BLOCK_START.match(stripped)
         block_comment = relative_indent <= 3 and stripped.startswith("<!--")
         blockquote = relative_indent <= 3 and stripped.startswith(">")
+        setext_underline = (
+            can_lazy_continue
+            and relative_indent <= 3
+            and indent >= type7_paragraph_container
+            and SETEXT_UNDERLINE.match(line) is not None
+        )
         structural = bool(
             relative_indent <= 3
-            and (item or opening or heading or raw_open or html_open or blockquote or THEMATIC_BREAK.match(line) or block_comment)
+            and (item_interrupts_paragraph or opening or heading or raw_open or html_open or blockquote or THEMATIC_BREAK.match(line) or block_comment or setext_underline)
         )
 
         if in_indented_code:
@@ -342,7 +499,8 @@ def scan_list_fences(text):
 
         if blank:
             line_containers[line_no] = parent_candidate
-            can_lazy_continue = False
+            close_empty_items_on_blank()
+            stop_lazy()
             continue
 
         if can_lazy_continue and not structural and (relative_indent < 4 or not heading):
@@ -356,38 +514,45 @@ def scan_list_fences(text):
         relative_indent = indent - parent
         line_containers[line_no] = parent
         line_section_containers[line_no] = current_section_container(indent)
+        mark_empty_item_content(indent)
 
         if raw_open and relative_indent <= 3:
-            tag = raw_open.group(1).lower()
-            if not re.search(r"</" + tag + r"\s*>", stripped, re.I):
-                raw_html_tag = tag
+            raw_html_lines.add(line_no)
+            structural_raw_html_lines.add(line_no)
+            raw_html_tag, raw_html_structural = raw_html_tag_after_line(stripped)
+            if raw_html_tag is not None:
                 raw_html_container = parent
-            can_lazy_continue = False
+            stop_lazy()
             continue
 
         if html_open and relative_indent <= 3:
             html_block_container = parent
-            can_lazy_continue = False
+            stop_lazy()
             continue
 
         if block_comment:
             if stripped.find("-->", 4) == -1:
                 comment_owner = parent
-            can_lazy_continue = False
+            stop_lazy()
             continue
 
         if THEMATIC_BREAK.match(line) and relative_indent <= 3:
-            can_lazy_continue = False
+            stop_lazy()
+            continue
+
+        if setext_underline:
+            stop_lazy()
             continue
 
         if item and relative_indent <= 3:
-            content_indent = list_content_indent(item)
+            content_indent = list_content_indent(item, line)
             marker = item.group("marker")
             ordered = marker[:-1].isdigit() and marker[-1:] in ".)"
             section_indent = visual_width(item.group("indent")) + 3 if ordered else content_indent
-            if all(content_indent != existing for existing, _ in containers):
-                containers.append((content_indent, section_indent))
+            if all(content_indent != existing for existing, _section, _kind in containers):
+                containers.append((content_indent, section_indent, item_kind))
             item_content = list_item_content(line, item)
+            empty_items[content_indent] = not item_content.strip()
             item_fence = valid_fence_opening(parse_fence_line(item_content))
             if item_fence and item_fence[0] <= 3:
                 low = content_indent
@@ -395,23 +560,41 @@ def scan_list_fences(text):
                 out[line_no] = (low, high)
                 fence = (item_fence[1], low, high)
                 code_lines.add(line_no)
-                can_lazy_continue = False
+                stop_lazy()
             else:
                 item_leading = item_content[: len(item_content) - len(item_content.lstrip())]
                 item_stripped = item_content.lstrip()
                 item_heading = HEADING.match(item_content) if visual_width(item_leading) <= 3 else None
                 if item_heading:
-                    can_lazy_continue = False
+                    stop_lazy()
                 elif visual_width(item_leading) <= 3 and item_stripped.startswith("<!--"):
                     if item_stripped.find("-->", 4) == -1:
                         comment_owner = content_indent
-                    can_lazy_continue = False
+                    stop_lazy()
+                elif visual_width(item_leading) <= 3 and RAW_HTML_OPEN_START.match(item_stripped):
+                    # script/pre/style/textarea は空行では終わらず、閉じタグを含む行で終わる。
+                    # 同じ行で閉じた後へ次のタグが開く時は、行の終わりの状態を見る。
+                    raw_html_lines.add(line_no)
+                    structural_raw_html_lines.add(line_no)
+                    raw_html_tag, raw_html_structural = raw_html_tag_after_line(item_stripped)
+                    if raw_html_tag is not None:
+                        raw_html_container = content_indent
+                    stop_lazy()
+                elif visual_width(item_leading) <= 3 and HTML_TAG.fullmatch(item_stripped):
+                    # タグだけの項目は段落ではなく HTML ブロック。項目の外へ出た行は
+                    # 段落の遅延連結へ戻らず、HTML ブロックも容器ごと閉じる。
+                    html_block_container = content_indent
+                    stop_lazy()
                 elif visual_width(item_leading) >= 4:
                     in_indented_code = True
                     code_lines.add(line_no)
-                    can_lazy_continue = False
+                    stop_lazy()
+                elif not item_content.strip():
+                    stop_lazy()
                 else:
                     can_lazy_continue = True
+                    type7_paragraph_open = bool(item_content.strip())
+                    type7_paragraph_container = content_indent
             continue
 
         if opening and relative_indent <= 3:
@@ -421,23 +604,27 @@ def scan_list_fences(text):
                 out[line_no] = (low, high)
             fence = (opening[1], low, high)
             code_lines.add(line_no)
-            can_lazy_continue = False
+            stop_lazy()
             continue
 
         if relative_indent >= 4:
             in_indented_code = True
             code_lines.add(line_no)
-            can_lazy_continue = False
+            stop_lazy()
             continue
 
         if blockquote and relative_indent <= 3:
             # 空の引用は段落を始めない。中身のある引用だけ、続き行を段落へ繋げる。
+            # 引用内の段落は、引用の外に出た単独行の </pre> を inline HTML にしない。
             can_lazy_continue = bool(stripped[1:].strip())
+            type7_paragraph_open = False
             continue
 
         can_lazy_continue = not (heading or THEMATIC_BREAK.match(line))
+        type7_paragraph_open = can_lazy_continue
+        type7_paragraph_container = parent
 
-    return out, line_containers, code_lines, line_section_containers
+    return out, line_containers, code_lines, line_section_containers, paragraph_open_lines, raw_html_lines, structural_raw_html_lines
 
 def list_indented_fence_lines(text):
     """リストの中で開くフェンスの行ごとに、親リストの字下げ範囲を返す。"""
@@ -458,7 +645,7 @@ def heading_container(line, container_indent=0):
             marker = item.group("marker")
             if marker[:-1].isdigit() and marker[-1:] in ".)":
                 return visual_width(item.group("indent")) + 3
-            return list_content_indent(item)
+            return list_content_indent(item, line)
     return container_indent
 
 
@@ -514,6 +701,17 @@ def html_block_line_start(text, start):
     return HTML_BLOCK_START.match(text, start) is not None
 
 
+def pre_close_block_line_start(text, start, container=0):
+    """単独行の完全な </pre> 閉じタグなら True。CommonMark type 7 の開始条件。"""
+    line_start = text.rfind("\n", 0, start) + 1
+    leading = text[line_start:start]
+    if leading.strip() or visual_width(leading) - container > 3:
+        return False
+    line_end = text.find("\n", start)
+    line_end = len(text) if line_end == -1 else line_end
+    return pre_close_block_line(text[line_start:line_end])
+
+
 def angle_link_destination(text, start):
     """[x](<...>) のリンク先の <...> の中なら True。"""
     line_start = text.rfind("\n", 0, start) + 1
@@ -550,7 +748,7 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
     バッククートのコードスパン・フェンスだけを状態機械で読む。
     """
     text = markdown_newlines(text)
-    list_indented, line_containers, code_lines, _ = scan_list_fences(text)
+    list_indented, line_containers, code_lines, _, paragraph_open_lines, raw_html_lines, structural_raw_html_lines = scan_list_fences(text)
     list_indented_starts = {}
     line_container_starts = {}
     code_line_starts = set()
@@ -569,7 +767,7 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
             stripped = content.lstrip()
             if visual_width(leading) <= 3 and stripped.startswith("<!--"):
                 comment_index = content_index + len(content) - len(stripped)
-                list_comment_starts[position + comment_index] = list_content_indent(item)
+                list_comment_starts[position + comment_index] = list_content_indent(item, line)
         position += len(line)
     def heading_starts_block(pos):
         if pos >= end_of_text:
@@ -597,6 +795,7 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
     pre_close_line = False
     pre_segments = []
     pre_start = None
+    pre_had_markdown_content = False
     code_ticks = 0
     fence = None
     at_line_start = True
@@ -604,6 +803,44 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
     end_of_text = len(text)
     line_starts = [0] + [pos + 1 for pos, ch in enumerate(text) if ch == "\n"]
     html_block_lines = set()
+
+    raw_html_text_starts = set()
+    raw_tag = None
+    raw_position = 0
+    for raw_line_no, raw_line in enumerate(markdown_lines(text, keepends=True)):
+        cursor = 0
+        while cursor < len(raw_line):
+            if raw_tag:
+                if raw_line_no not in raw_html_lines:
+                    # リストの項目を出た行では生 HTML ブロックも閉じる。閉じタグが無くても
+                    # 項目の外の箇条書きを pre の中身として保護しない。
+                    raw_tag = None
+                else:
+                    close = re.search(r"</" + raw_tag + r"\s*>", raw_line[cursor:], re.I)
+                    end = cursor + close.start() if close else len(raw_line)
+                    segment = raw_line[cursor:end]
+                    for checkbox in re.finditer(r"\[\s*[xX]?\]", segment):
+                        raw_html_text_starts.add(raw_position + cursor + checkbox.start())
+                    marker = re.match(r"(?P<indent>[ \t]*)(?P<marker>[-+*]|\d{1,9}[.)])(?=[ \t]+|$)", segment)
+                    if marker:
+                        raw_html_text_starts.add(raw_position + cursor + marker.end("indent"))
+                    if close:
+                        cursor += close.end()
+                        raw_tag = None
+                        continue
+                    break
+            if raw_line_no not in raw_html_lines:
+                break
+            opening = re.search(r"<(script|pre|style|textarea)(?=[\s/>])", raw_line[cursor:], re.I)
+            if not opening:
+                break
+            opening_pos = raw_position + cursor + opening.start()
+            opening_end = html_tag_end(text, opening_pos)
+            if opening_end is None:
+                break
+            raw_tag = opening.group(1).lower()
+            cursor = opening_end - raw_position
+        raw_position += len(raw_line)
 
     def line_number(pos):
         return bisect.bisect_right(line_starts, pos) - 1
@@ -637,14 +874,17 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
             pre_started_html_block = False
             pre_close_line = False
             pre_start = None
-        if at_line_start and not in_comment and code_ticks == 0 and not html_block_active and not pre_html_block and i in code_line_starts:
+            pre_had_markdown_content = False
+        markdown_fence_after_html_block = not pre_html_block or not pre_started_html_block
+        # 内側の pre は外側の HTML ブロックが空行で終わると、以降のフェンスは Markdown のコードになる。
+        if at_line_start and not in_comment and code_ticks == 0 and not html_block_active and markdown_fence_after_html_block and i in code_line_starts:
             line_end = text.find("\n", i)
             end = end_of_text if line_end == -1 else line_end + 1
             emit_chunk(text[i:end])
             i = end
             at_line_start = True
             continue
-        if at_line_start and not in_comment and code_ticks == 0 and not html_block_active and not pre_html_block:
+        if at_line_start and not in_comment and code_ticks == 0 and not html_block_active:
             line_end = text.find("\n", i)
             line_end = end_of_text if line_end == -1 else line_end
             line = text[i:line_end]
@@ -713,6 +953,10 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
                 at_line_start = True
             else:
                 at_line_start = False
+                if not ch.isspace():
+                    # HTML ブロックを終える空行は表示後ではなくソース行で決める。
+                    # コメントだけの行は画面では空でも、Markdown 上は空行ではない。
+                    line_blank = False
             i += 1
             continue
 
@@ -749,15 +993,31 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
         line_start = text.rfind("\n", 0, i) + 1
         comment_prefix = text[line_start:i]
         container = line_container_starts.get(line_start, 0)
+        # GitHub は script/style/textarea のタグを表示側で逃がし、pre の中でも HTML コメントは
+        # コメントとして解釈される。ここでコメントを読み飛ばすと、非表示の例が本文として残る。
         block_comment_start = (
             not comment_prefix.strip()
             and visual_width(comment_prefix) - container <= 3
         )
+        if backslashes % 2 == 0 and text.startswith("<!--->", i):
+            # HTML では <!---> はその場で閉じる空コメント。開きへ進むと重なった
+            # 閉じ記号を読めず、後続の表示本文まで隠したままになる。
+            i += 6
+            at_line_start = False
+            line_blank = False
+            continue
+        if backslashes % 2 == 0 and text.startswith("<!-->", i):
+            # HTML では <!--> もその場で閉じる空コメント。
+            i += 5
+            at_line_start = False
+            line_blank = False
+            continue
         if text.startswith("<!--", i) and backslashes % 2 == 0 and i in list_comment_starts:
             in_comment = True
             in_comment_owner = list_comment_starts[i]
             i += 4
             at_line_start = False
+            line_blank = False
             continue
         if text.startswith("<!--", i) and backslashes % 2 == 0 and (
             text.find("-->", i + 4) != -1 or block_comment_start
@@ -766,6 +1026,7 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
             in_comment_owner = container if block_comment_start else None
             i += 4
             at_line_start = False
+            line_blank = False
             continue
         if html_block_active and at_line_start:
             block_line_start = text.rfind("\n", 0, i) + 1
@@ -782,17 +1043,35 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
                 pre_started_html_block = False
                 pre_close_line = False
                 pre_start = None
+                pre_had_markdown_content = False
         if html_block_active and html_block_container > 0 and not details_depth and top_level_heading_start(i):
             html_block_active = False
-        if not html_block_active and not pre_html_block and html_block_line_start(text, i):
+        closing_pre_at_line_start = re.match(r"</pre(?=[\s/>])", text[i:], re.I) is not None
+        if closing_pre_at_line_start:
+            # 閉じ pre は type 6 ではなく、単独行の完全なタグだけが type 7 を始める。
+            # type 7 は段落を中断できないので、本文へ続く閉じタグは inline HTML として読む。
+            html_block_start = (
+                pre_close_block_line_start(text, i, container)
+                and not paragraph_open_lines.get(line_number(i), False)
+                and line_number(i) not in structural_raw_html_lines
+            )
+        else:
+            html_block_start = html_block_line_start(text, i)
+        if not html_block_active and html_block_start:
             html_block_lines.add(line_number(i))
             html_block_active = True
             html_block_container = line_container_starts.get(text.rfind("\n", 0, i) + 1, 0)
-            pre_html_block = re.match(r"<pre(?=[\s/>])", text[i:], re.I) is not None
-            pre_started_html_block = pre_html_block
-            if pre_html_block:
+            opening_pre = re.match(r"<pre(?=[\s/>])", text[i:], re.I) is not None
+            if opening_pre and not pre_html_block:
+                pre_html_block = True
+                pre_started_html_block = True
                 pre_start = i
-            pre_close_line = False
+                pre_close_line = False
+                pre_had_markdown_content = False
+            elif not pre_html_block:
+                pre_started_html_block = False
+                pre_close_line = False
+                pre_had_markdown_content = False
             code_ticks = 0
         elif html_block_active and not pre_html_block and at_line_start:
             line_start = text.rfind("\n", 0, i) + 1
@@ -808,11 +1087,32 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
                 pre_started_html_block = False
                 pre_start = i
                 pre_close_line = False
+                pre_had_markdown_content = False
+        if pre_html_block and not pre_started_html_block and not html_block_active and at_line_start:
+            line_end = text.find("\n", i)
+            line_end = end_of_text if line_end == -1 else line_end
+            current_line = text[i:line_end]
+            if current_line.strip() and not re.fullmatch(r"\s*</pre\s*>\s*", current_line, re.I):
+                pre_had_markdown_content = True
         pre_close_match = PRE_CLOSE_TAG.match(text, i) if pre_html_block else None
         if pre_close_match:
             # pre は空行では終わらず、閉じタグを含む行の終わりで HTML ブロックが終わる。
             # 内側で開いた details は HTML パーサが pre の閉じタグで implicit に閉じるので、
             # 後ろの本文まで details の中身として隠さない。
+            close_line_start = text.rfind("\n", 0, i) + 1
+            close_container = line_container_starts.get(close_line_start, 0)
+            if (
+                not html_block_active
+                and not pre_had_markdown_content
+                and pre_close_block_line_start(text, i, close_container)
+            ):
+                # 外側の HTML ブロックを空行で出た直後の単独行 </pre> では、空行なしで続く
+                # ## が GitHub 上でも見出しにならない。間に Markdown の内容がある時は見出しになる。
+                # 全角空白が残る行は CommonMark type 7 の完全な閉じタグではないので、
+                # 次の見出しまで HTML ブロックを引き延ばさない。
+                html_block_lines.add(line_number(i))
+                html_block_active = True
+                html_block_container = line_container_starts.get(text.rfind("\n", 0, i) + 1, 0)
             while details_stack and details_stack[-1][1] == pre_start:
                 hidden, _owner = details_stack.pop()
                 if hidden:
@@ -881,7 +1181,7 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
             at_line_start = False
             line_blank = False
             continue
-        if ch == "`" and backslashes % 2 == 0 and not html_block_active and not pre_html_block:
+        if ch == "`" and backslashes % 2 == 0 and not html_block_active:
             line_start = text.rfind("\n", 0, i) + 1
             leading = text[line_start:i]
             container = line_container_starts.get(line_start, 0)
@@ -901,6 +1201,10 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
             at_line_start = False
             continue
 
+        if i in raw_html_text_starts and visible_html_content():
+            # pre などの生 HTML の中の checkbox や箇条書き風の文字列は Markdown の印ではなく
+            # 表示される本文。タグを外した後の空欄判定で構造上の印と取り違えないよう印を付ける。
+            out.append(RAW_HTML_TEXT_MARK)
         if ch == "\n" or visible_html_content():
             out.append(ch)
         at_line_start = ch == "\n"
@@ -920,6 +1224,7 @@ def strip_html_comments(text, pre_lines_out=None, html_block_lines_out=None):
                 if pre_start is not None:
                     pre_segments.append((pre_start, i))
                     pre_start = None
+                pre_had_markdown_content = False
             line_blank = True
         elif not ch.isspace():
             line_blank = False
@@ -1039,13 +1344,15 @@ def section_maps(text):
     # コメントを空白へ置き換えた後に読み直すと、空行でリストや字下げコードが
     # 本来より早く終わって見えるため。
     text = markdown_newlines(text)
-    list_indented, line_containers, markdown_code_lines, line_section_containers = scan_list_fences(text)
+    list_indented, line_containers, markdown_code_lines, line_section_containers, _, raw_html_lines, structural_raw_html_lines = scan_list_fences(text)
     original_lines = markdown_lines(text)
     pre_content_lines = set()
     html_block_lines = set()
     text = strip_html_comments(text, pre_content_lines, html_block_lines)
     stripped_lines = markdown_lines(text)
-    code_lines = set(markdown_code_lines) | pre_content_lines
+    # script/pre/style/textarea の中身は画面へは出るが Markdown ではない。
+    # 見出しや箇条書きとして数えず、実際の出力と同じく生文字列として残す。
+    code_lines = set(markdown_code_lines) | pre_content_lines | structural_raw_html_lines
     out = {}
     direct_out = {}
     direct_lines_out = {}
@@ -1098,7 +1405,7 @@ def section_maps(text):
             entries.pop()
         out[title] = "\n".join(line for _, line in entries)
         aggregate_lines_out[title] = [line_no for line_no, _ in entries]
-    return out, direct_out, direct_lines_out, code_lines, aggregate_lines_out
+    return out, direct_out, direct_lines_out, code_lines, aggregate_lines_out, raw_html_lines
 
 
 def sections(text):
@@ -1198,13 +1505,13 @@ def heading_matches(title, names):
     return False
 
 
-def is_empty(body, original_code_lines=None, body_line_numbers=None):
+def is_empty(body, original_code_lines=None, body_line_numbers=None, original_raw_html_lines=None):
     # 表示されない HTML コメントは、欄へ分ける前の本文全体ですでに外してある。
     # ここで抜き出した本文へもう一度 strip_html_comments を掛けると、リストの
     # 入れ子や字下げの文脈が失われ、字下げコードとして表示される例まで消える。
     # チェックボックスの印（[ ]・[x]）は中身の有無に関係ないので外す。
     rest = []
-    _, _, local_code_lines, _ = scan_list_fences(body)
+    _, _, local_code_lines, _, _, local_raw_html_lines, _structural_raw_html_lines = scan_list_fences(body)
     lines = markdown_lines(body)
     for line_no, ln in enumerate(lines):
         stripped = ln.strip()
@@ -1213,6 +1520,25 @@ def is_empty(body, original_code_lines=None, body_line_numbers=None):
         else:
             original_line_no = body_line_numbers[line_no] if line_no < len(body_line_numbers) else None
             in_code = original_line_no in (original_code_lines or ()) if original_line_no is not None else False
+        if body_line_numbers is None:
+            raw_html = line_no in local_raw_html_lines
+        else:
+            original_line_no = body_line_numbers[line_no] if line_no < len(body_line_numbers) else None
+            raw_html = original_line_no in (original_raw_html_lines or ()) if original_line_no is not None else False
+        if raw_html and stripped:
+            # script/pre/style/textarea のタグ自体は画面へ出ない。タグだけの例を、
+            # 表示される本文へ取り違えないよう、中身の文字だけを見る。
+            # 箇条書きや checkbox の印は Markdown の構造なので先に外すが、
+            # pre の中へ書かれた '-' や '[x]' は表示される文字として残す。
+            visible_source = ln
+            item = LIST_ITEM.match(ln)
+            if item:
+                visible_source = list_item_content(ln, item)
+            visible_source = re.sub(r"^\s*\[\s*[xX]?\]\s*", "", visible_source)
+            visible = HTML_TAG.sub("", visible_source).replace(RAW_HTML_TEXT_MARK, "").strip()
+            if visible:
+                return False
+            continue
         if in_code and stripped:
             # 字下げコードの出力例は表示される本文なので、中身が N/A や [x] だけでも空欄にしない。
             return False
@@ -1378,7 +1704,7 @@ def check(text, kind, config=None):
     if kind not in ("issue", "pr"):
         raise ConfigError("--kind は issue か pr です")
     cfg = load_config(config) if not isinstance(config, dict) else validate_config(config)
-    found, direct_found, direct_line_numbers, code_lines, aggregate_line_numbers = section_maps(text)
+    found, direct_found, direct_line_numbers, code_lines, aggregate_line_numbers, raw_html_lines = section_maps(text)
     problems = []
     for label, names, optional in section_plan(kind, cfg):
         matching_titles = [t for t in found if heading_matches(t, names)]
@@ -1397,7 +1723,7 @@ def check(text, kind, config=None):
         # ある時だけ、その欄を優先して部分一致の欄を見ない。
         def pair_is_empty(pair):
             title, pair_body = pair
-            return is_empty(pair_body, code_lines, aggregate_line_numbers.get(title))
+            return is_empty(pair_body, code_lines, aggregate_line_numbers.get(title), raw_html_lines)
 
         if any(not pair_is_empty(pair) for pair in exact_pairs):
             candidate_pairs = exact_pairs

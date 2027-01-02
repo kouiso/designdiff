@@ -22,9 +22,34 @@ import sys
 
 TOKEN_PREFIXES = ["figd_", "ghp_", "gho_", "ghs_", "ghu_", "ghr_", "github_pat_", "sk-ant-", "sk-", "AKIA", "xoxb-", "xoxp-",
                   "cog_", "glpat-", "AIza", "npm_"]
-# npm の標準の環境変数名（npm_config_cache など）は鍵ではないので止めない。
-NPM_ENV_NAME_EXCLUDE = r"(?!npm_(?:config_|package_|lifecycle_|node_|execpath|command(?:[^A-Za-z0-9_-]|$)))"
-TOKEN_PREFIX_PATTERN = (r"(?<![A-Za-z0-9_])" + NPM_ENV_NAME_EXCLUDE + r"(?:"
+# npm の標準の環境変数名（npm_config_cache など）と Dependabot の package-manager の値は鍵ではないので止めない。
+NPM_ENV_NAME_EXCLUDE = r"(?!npm_(?:config_|package_|lifecycle_|node_|execpath|command(?:[^A-Za-z0-9_-]|$)|and_yarn(?:[^A-Za-z0-9_-]|$)))"
+# 頭の条件は site/script/build-publish.py の _HEAD と同じ考え方（brain #310）。前が英数字でない所に加えて、
+# JSON や URL に写った鍵が続く、文字どおりの \n・\t・\r、%xx（%20・%3D・%0A など）、\uXXXX、\xXX の直後も頭と見る。
+# それらの最後の字は英数字なので、前が英字（n・t・A・0 など）でも見落とさない。英字の途中（prefixghp_…）は頭と見ない。
+# 後ろ読みは幅が固定でないと書けないので、幅ごとに分けて並べる。
+_ESCAPED_HEAD = r"(?<=\\[ntr])|(?<=%[0-9A-Fa-f]{2})|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})"
+HEAD = r"(?:(?<![A-Za-z0-9])|" + _ESCAPED_HEAD + r")"
+HEAD_NO_UNDERSCORE = r"(?:(?<![A-Za-z0-9_])|" + _ESCAPED_HEAD + r")"
+# 頭の無い古い GitHub の token（40 桁の 16 進数）。素の 40 桁は commit の番号と見分けられないので、
+# token と分かる文脈が前にある時だけ止める。site/script/build-publish.py の型と同じ形。
+_HEX40 = r"[0-9a-f]{40}(?![0-9a-z])"
+LEGACY_TOKEN_PATTERN = (
+    r"(?i:" + HEAD + r"(?:"
+    # 名前に token・pat・secret・password を含む代入（GITHUB_TOKEN=・GITHUB_PAT=・"access_token":"…"・access_token%3D…）
+    r"(?:token|(?<![A-Za-z])pat|secret|passw(?:or)?d)(?:\\{0,3}['\"])?[ \t]*(?:[:=]|%3[AD])[ \t]*(?:\\{0,3}['\"])?" + _HEX40
+    # Authorization の見出しに token と 40 桁を続けた形
+    + r"|Authorization(?:\\{0,3}['\"])?[ \t]*:[ \t]*(?:\\{0,3}['\"][ \t]*)?token[ \t]+" + _HEX40
+    # URL の userinfo（方式の長さには上限を付ける。無いと長い並びで試し直しが2乗に増える）
+    + r"|[a-z][a-z0-9+.-]{0,31}://(?:[^\s/@:]{0,128}:)?" + _HEX40 + r"(?::[^\s/@]{0,128})?@"
+    # curl の -u・--user
+    + r"|(?:-u|--user)[ \t]+(?:\\{0,3}['\"])?(?:[^\s:'\"]{1,64}:" + _HEX40 + r"|" + _HEX40 + r":)"
+    # gh の hosts.yml・JSON の oauth_token。数字の無い値と、_ で3語以上をつないだ名前は止めない
+    + r"|oauth_token(?:\\{0,3}['\"])?\s*[:=]\s*(?:\\{0,3}['\"])?(?=[A-Za-z_-]*[0-9])"
+    r"(?-i:(?![a-z]{2,}(?:_[a-z0-9]+){2,}(?![A-Za-z0-9_-])|[A-Z]{2,}(?:_[A-Z0-9]+){2,}(?![A-Za-z0-9_-])))"
+    r"[A-Za-z0-9_-]{20,}"
+    r"))")
+TOKEN_PREFIX_PATTERN = (HEAD_NO_UNDERSCORE + NPM_ENV_NAME_EXCLUDE + r"(?:"
                         + "|".join(re.escape(x) for x in TOKEN_PREFIXES)
                         + r")(?!(?<=sk-)ant-(?![A-Za-z0-9_\-]))(?:[A-Za-z0-9_\-]{4,}|\.\.\.|…)")
 
@@ -33,9 +58,10 @@ RULES = [
     ("秘密の名前(サービスアカウント)", r"(?i)op_service_account"),
     ("秘密の値(key=/token=)", r"(?i)\b(key|token|secret|password)\s*="),
     ("秘密の値(ops_)", r"ops_"),
-    # 頭は \b ではなく「前が英数字でない」で見る。\b だと TOKEN_ghp_… のように _ の直後の鍵が素通りする。
+    # 頭は \b ではなく「前が英数字でない」で見る（HEAD）。\b だと TOKEN_ghp_… のように _ の直後の鍵が素通りする。
     # 頭だけの語や短い断片は下の規則が見るので、ここは 6 字以上続く値だけを止める。
-    ("秘密の値(よくある鍵の形)", r"(?<![A-Za-z0-9])(gh[pousr]_|github_pat_|sk-|xox[abp]-|AKIA)[A-Za-z0-9_\-]{6,}"),
+    ("秘密の値(よくある鍵の形)", HEAD + r"(gh[pousr]_|github_pat_|sk-|xox[abp]-|AKIA)[A-Za-z0-9_\-]{6,}"),
+    ("秘密の値(頭の無い古い40桁のtoken)", LEGACY_TOKEN_PATTERN),
     # 鍵の種類の頭。頭の後ろに 4 字以上、または「...」「…」が続けば、途中で切った形でも止める（brain #281）。
     # 頭だけの語（「figd_ の PAT」など）は止めない。前に英数字・_ が付く語（task-list の sk- など）も止めない。
     ("秘密の値(鍵の頭＋短い断片/省略)", TOKEN_PREFIX_PATTERN),
@@ -53,7 +79,10 @@ RULES = [
 # この1規則だけは本文全体へ当てる。当たった文字そのものは出さない。
 MULTILINE_SECRET_VALUE = (
     "秘密の値(秘密の言葉のすぐ後ろの長い並び)",
-    r"(?i)\b(token|key|secret|password|passwd|api[_\-]?key)[\"']?\s*[:=：][ \t]*(?:\r?\n[ \t]*)+[\"']?(?=[A-Za-z0-9_\-+/=.]*\d)(?:[A-Za-z0-9_\-+/=.]|:(?=[A-Za-z0-9_\-+/=.])){16,}(?![A-Za-z0-9_\-+/=.])(?![\"']?\s*[:=：])",
+    r"(?i)(?:\b(?:token|key|secret|password|passwd|api[_\-]?key)|(?P<prefixed>_)(?:token|secret|password))[\"']?\s*[:=：][ \t]*(?:\r?\n[ \t]*)+[\"']?"
+    # GITHUB_TOKEN のように頭の付いた名前では、小文字だけの語を _ で3語以上つないだ関数名などを値と見ない。
+    # 大文字が混じる物（sk_live_… の形の鍵など）は値と見る。
+    r"(?(prefixed)(?-i:(?![a-z]{2,}(?:_[a-z0-9]+){2,}(?![A-Za-z0-9_\-]))))(?=[A-Za-z0-9_\-+/=.]*\d)(?:[A-Za-z0-9_\-+/=.]|:(?=[A-Za-z0-9_\-+/=.])){16,}(?![A-Za-z0-9_\-+/=.])(?![\"']?\s*[:=：])",
 )
 
 def count_money(line):
@@ -111,7 +140,10 @@ URL_SENSITIVE = {"注意: 26字の並び", "注意: 16進の並び(コミット�
 # スキャナーの深刻度の分類名だけの行は攻め方の手順ではない。手順が書かれた行は残す。
 SCANNER_CATEGORY_ONLY = re.compile(r"^\((?:[A-Z][A-Za-z]+ )+\([A-Z]{2,}\d+\)\)$")
 # この検査の結果を引用したレビューでは、規則名が判定の対象ではなく引用にすぎない。
-CHECKER_ATTACK_RULE_REFERENCE = re.compile(r"公開内容チェック:\s*弱点・攻撃の手順")
+# 規則名は「, 」でつないで出るので、知っている規則名だけが前に並ぶ形も引用と見る。
+_CHECKER_RULE_NAMES = "|".join([re.escape(name) for name, _ in RULES] + [r"追加の禁止語 \d+ 番目"])
+CHECKER_ATTACK_RULE_REFERENCE = re.compile(
+    r"公開内容チェック:\s*(?:(?:" + _CHECKER_RULE_NAMES + r"), )*弱点・攻撃の手順")
 
 
 def load_extra(path):
@@ -126,14 +158,17 @@ def check(text, extra=()):
     hits, notes = [], []
     for n, line in enumerate(text.splitlines(), 1):
         stripped = ALLOWED_URL.sub(" ", line)
-        rule_line = "" if SCANNER_CATEGORY_ONLY.fullmatch(line.strip()) else CHECKER_ATTACK_RULE_REFERENCE.sub("公開内容チェック", line)
+        # 分類名と引用の読み替えは攻め方の規則だけに使う。鍵や連絡先の規則には元の行を渡す。
+        attack_line = "" if SCANNER_CATEGORY_ONLY.fullmatch(line.strip()) else CHECKER_ATTACK_RULE_REFERENCE.sub("公開内容チェック", line)
         for name, pat in RULES:
             if name == "金額":
-                c = count_money(rule_line)
+                c = count_money(line)
             elif name == "メールアドレス":
-                c = count_email(rule_line)
+                c = count_email(line)
+            elif name == "弱点・攻撃の手順":
+                c = len(re.findall(pat, attack_line))
             else:
-                c = len(re.findall(pat, stripped if name in URL_SENSITIVE else rule_line))
+                c = len(re.findall(pat, stripped if name in URL_SENSITIVE else line))
             if c:
                 hits.append((name, n, c))
         for name, pat in NOTICES:
