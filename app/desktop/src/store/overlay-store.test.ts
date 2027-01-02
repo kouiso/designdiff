@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as imageCompare from "@/service/image-compare";
 import * as liveDiff from "@/service/live-diff";
+import { useSettingStore } from "@/store/setting-store";
 
 import { useOverlayStore } from "./overlay-store";
 
@@ -40,6 +41,7 @@ function resetStore() {
 }
 
 describe("useOverlayStore", () => {
+  afterEach(() => useSettingStore.setState({ defaultThreshold: 0.1 }));
   beforeEach(() => {
     vi.clearAllMocks();
     resetStore();
@@ -359,6 +361,38 @@ describe("useOverlayStore", () => {
   });
 
   describe("runPixelDiff", () => {
+    it("changes the match rate when the threshold setting changes", async () => {
+      vi.mocked(imageCompare.compareImages).mockImplementation(async ({ threshold = 0.1 }) => ({
+        comparisonId: "cmp",
+        matchRate: threshold >= 0.5 ? 100 : 50,
+        diffPixelCount: 0,
+        totalPixelCount: 100,
+        diffRegions: [],
+        suggestion: "",
+        diffImageBase64: "data:image/png;base64,diff==",
+        comparisonGeometry: {
+          canvas_width: 10,
+          canvas_height: 10,
+          design_original_width: 10,
+          design_original_height: 10,
+          screenshot_original_width: 10,
+          screenshot_original_height: 10,
+        },
+        ignoredRegionIds: [],
+        incompatibleIgnoreRegionIds: [],
+        legacyIgnoreRegionIds: [],
+      }));
+      vi.mocked(window.electronAPI.overlay.captureScreenshot).mockResolvedValue("captured==");
+      useOverlayStore.setState({ overlayImageBase64: "design==", isOpen: true });
+
+      useSettingStore.setState({ defaultThreshold: 0.02 });
+      await useOverlayStore.getState().runPixelDiff();
+      expect(useOverlayStore.getState().pixelDiffMatchRate).toBe(50);
+      useSettingStore.setState({ defaultThreshold: 0.5 });
+      await useOverlayStore.getState().runPixelDiff();
+      expect(useOverlayStore.getState().pixelDiffMatchRate).toBe(100);
+    });
+
     it("does nothing when overlayImageBase64 is null", async () => {
       useOverlayStore.setState({ overlayImageBase64: null });
       await useOverlayStore.getState().runPixelDiff();
