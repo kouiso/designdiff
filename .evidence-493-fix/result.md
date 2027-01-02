@@ -65,12 +65,14 @@
 | threshold-real-pixels: 複数の設計 200ms 遅れ・しきい値 0.5 | ズレ 200ms / FAIL | ズレ 100ms / FAIL |
 | overlay-store: 新しいしきい値で一致率を計り直す | 90 | 10 |
 | overlay-store: 計算中に変わった分は最後の値で計り直す | 呼び出し 1回 | 0回 |
-| overlay-store: changes the match rate when the threshold setting changes（既存） | — | 5000ms で時間切れ |
+| overlay-store: changes the match rate when the threshold setting changes（既存） | — | 5000ms で時間切れ。**直前の失敗の巻き添え**（未消費の mockImplementationOnce が漏れた見込み）で、単独で流すと通る。直しの証拠には数えない |
 | compare-animation.real-pixels: 100ms 遅れ・0.5 | ズレ 100ms / PASS | ズレ 0ms / FAIL |
 | compare-animation.real-pixels: 200ms 遅れ・0.5 | ズレ 200ms / FAIL | ズレ 100ms / FAIL |
 | compare-animation: passes compare options … | 引数 2つ | 引数 1つ |
 
-**「200ms の遅れがしきい値 0.5 で PASS」は、desktop でも MCP でも再現しなかった。** 直しが無いと、200ms の遅れは 100ms と測られ（許容 120ms 以内）、全体は FAIL のまま。この FAIL はフレームの見た目の判定による。時刻の判定だけなら通ってしまう値。100ms の遅れは 0ms と測られる。desktop の全体判定は、一時の試験（commit していない）で値を出して確認した。
+直しが無いと落ちると言えるのは、表の時間切れを除いた **7件**。
+
+**「200ms の遅れがしきい値 0.5 で PASS」は、この試験の絵では desktop でも MCP でも再現しなかった**（別の絵で起きないことまでは確かめていない）。200ms の遅れは 100ms と測られ（許容 120ms 以内）、全体は FAIL。FAIL の理由は MCP の rationale で「見た目が設計と違うフレームがある。」、フレームは desktop・MCP とも PASS,PASS,FAIL,FAIL。時刻の判定だけなら通ってしまう値。100ms の遅れは 0ms と測られる。両方の値は一時の試験（commit していない）で出した。
 
 ## 画面
 
@@ -247,4 +249,12 @@ PROBE 200 0.5 FAIL 100 PASS,PASS,FAIL,FAIL
      96|         temporal: { status, maxAbsDriftMs: delayMs },
  Test Files  2 failed (2)
       Tests  3 failed | 12 passed (15)
+```
+
+### 直しを外した時の全体判定（MCP、一時の試験。遅れms / しきい値 / 結果）
+```
+PROBE 100 0.1 {"status":"PASS","drift":100,"rationale":"全フレームの見た目が一致し、時刻のズレも最大 100ms に収まっとる。","frames":["PASS","PASS","PASS","PASS"]}
+PROBE 100 0.5 {"status":"FAIL","drift":0,"rationale":"見た目が設計と違うフレームがある。","frames":["PASS","PASS","FAIL","FAIL"]}
+PROBE 200 0.1 {"status":"FAIL","drift":200,"rationale":"時刻のズレが最大 200ms で、許容 120ms を超えとる。","frames":["PASS","PASS","PASS","PASS"]}
+PROBE 200 0.5 {"status":"FAIL","drift":100,"rationale":"見た目が設計と違うフレームがある。","frames":["PASS","PASS","FAIL","FAIL"]}
 ```
