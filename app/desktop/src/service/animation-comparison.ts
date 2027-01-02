@@ -45,7 +45,7 @@ export async function compareAnimationImages(
   const designSource = designFrames[0]?.path;
   if (!designSource) throw new Error("設計側のフレームがありません。");
 
-  // 比較の途中で設定が変わっても、全フレームを同じしきい値で判定する。
+  // 比較の途中で設定が変わっても、全フレームを同じしきい値で比べる。
   const threshold = useSettingStore.getState().defaultThreshold;
 
   const result = await runAnimationCompare(
@@ -62,12 +62,21 @@ export async function compareAnimationImages(
       if (!designImage || !screenshotImage) {
         throw new Error("比較対象のフレームを読み込めません。");
       }
-      const result = await compareImages({ designImage, screenshotImage, threshold });
+      let alignmentMatchRate: number | undefined;
+      const result = await compareImages({
+        designImage,
+        screenshotImage,
+        threshold,
+        onAlignmentMatchRate: (matchRate) => {
+          alignmentMatchRate = matchRate / 100;
+        },
+      });
       const verdict = result.diffReport?.aggregateVerdict;
       return {
         status: verdict === "pass" ? "PASS" : verdict === "fail" ? "FAIL" : "UNCERTAIN",
         // 静止画の百分率を時系列比較の0〜1契約へ合わせる。
         matchRate: result.matchRate / 100,
+        alignmentMatchRate,
         comparisonId: result.comparisonId,
         diffImagePath: result.diffImageBase64,
       };

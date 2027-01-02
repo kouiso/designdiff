@@ -287,6 +287,59 @@ describe("useOverlayStore", () => {
     });
   });
 
+  describe("差分表示中のしきい値変更", () => {
+    const diffResult = (matchRate: number) =>
+      ({ matchRate, diffImageBase64: "diff" }) as unknown as Awaited<
+        ReturnType<typeof imageCompare.compareImages>
+      >;
+    const openPixelDiff = () => {
+      vi.mocked(window.electronAPI.overlay.captureScreenshot).mockResolvedValue("shot");
+      useOverlayStore.setState({
+        overlayImageBase64: "design",
+        isOpen: true,
+        overlayViewMode: "pixel_diff",
+        pixelDiffMatchRate: 10,
+      });
+    };
+
+    it("新しいしきい値で一致率を計り直す", async () => {
+      openPixelDiff();
+      vi.mocked(imageCompare.compareImages).mockResolvedValue(diffResult(90));
+
+      useSettingStore.setState({ defaultThreshold: 0.5 });
+
+      await vi.waitFor(() => expect(useOverlayStore.getState().pixelDiffMatchRate).toBe(90));
+      expect(imageCompare.compareImages).toHaveBeenCalledWith(
+        expect.objectContaining({ threshold: 0.5 }),
+      );
+    });
+
+    it("計算中に変わった分は最後の値で計り直す", async () => {
+      openPixelDiff();
+      let finishFirst = () => {};
+      vi.mocked(imageCompare.compareImages)
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishFirst = () => resolve(diffResult(20));
+            }),
+        )
+        .mockResolvedValue(diffResult(90));
+
+      useSettingStore.setState({ defaultThreshold: 0.3 });
+      await vi.waitFor(() => expect(imageCompare.compareImages).toHaveBeenCalledTimes(1));
+      useSettingStore.setState({ defaultThreshold: 0.4 });
+      useSettingStore.setState({ defaultThreshold: 0.5 });
+      finishFirst();
+
+      await vi.waitFor(() => expect(useOverlayStore.getState().pixelDiffMatchRate).toBe(90));
+      expect(imageCompare.compareImages).toHaveBeenCalledTimes(2);
+      expect(imageCompare.compareImages).toHaveBeenLastCalledWith(
+        expect.objectContaining({ threshold: 0.5 }),
+      );
+    });
+  });
+
   describe("setSplitPosition", () => {
     it("updates splitPosition and calls updateSplitPosition when in split_screen mode", async () => {
       vi.mocked(window.electronAPI.overlay.updateSplitPosition).mockResolvedValueOnce(undefined);

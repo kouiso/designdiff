@@ -187,11 +187,16 @@ describe("compare_animation MCP handler", () => {
   });
 
   it("passes compare options and falls back to UNCERTAIN when status is absent", async () => {
-    runCompareDesign.mockResolvedValue({
-      result: { matchRate: 73, comparisonId: "cmp-option", diffImagePath: "/tmp/diff.png" },
+    runCompareDesign.mockImplementation(async (_args, options) => {
+      options.onAlignmentMatchRate(88);
+      return {
+        result: { matchRate: 73, comparisonId: "cmp-option", diffImagePath: "/tmp/diff.png" },
+      };
     });
+    let outcome: unknown;
     runAnimationCompare.mockImplementationOnce(async (input, compareOne) => {
       const frame = await compareOne(input.designSource, "/tmp/frame.png");
+      outcome = frame;
       return {
         frames: [{ atMs: 0, screenshotPath: "/tmp/frame.png", ...frame }],
         alignments: [],
@@ -227,7 +232,8 @@ describe("compare_animation MCP handler", () => {
       project_id: "project_1",
       ignore_regions: [{ x: 1, y: 2, width: 3, height: 4 }],
       design_background: "#fff",
-    });
+    }, expect.anything());
+    expect(outcome).toMatchObject({ alignmentMatchRate: 0.88 });
     expect(response.structuredContent).toMatchObject({
       frames: [{ status: "UNCERTAIN", comparisonId: "cmp-option", matchRate: 0.73 }],
     });

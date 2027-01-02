@@ -18,7 +18,11 @@ vi.mock("@/util/canvas-image", () => {
     loadImageElement: vi.fn(async (base64: string) => ({
       naturalWidth: side,
       naturalHeight: side,
-      gray: base64.endsWith("design") ? 128 : 150,
+      gray: base64.includes("gray")
+        ? Number(base64.split("gray")[1])
+        : base64.endsWith("design")
+          ? 128
+          : 150,
     })),
     imageElementToData: vi.fn((image: { gray: number }) => solid(image.gray)),
     cropImageSource: vi.fn(),
@@ -71,4 +75,49 @@ describe("しきい値の設定と実際の画素比較", () => {
 
     expect(result.frames[0]?.matchRate).toBe(matchRate / 100);
   });
+
+  // 設計は 100ms ごとに 100 → 140 → 180 の灰色になる。実装はそれが遅れて現れる。
+  const grayFrames = (frames: [number, number][]) =>
+    frames.map(([gray, atMs]) => ({ image: `gray${gray}`, atMs }));
+  const delays = [
+    {
+      delayMs: 100,
+      status: "PASS",
+      implFrames: grayFrames([
+        [100, 0],
+        [100, 100],
+        [140, 200],
+        [180, 300],
+      ]),
+    },
+    {
+      delayMs: 200,
+      status: "FAIL",
+      implFrames: grayFrames([
+        [100, 0],
+        [100, 200],
+        [140, 300],
+        [180, 400],
+      ]),
+    },
+  ];
+
+  it.each(delays.flatMap((delay) => [0.1, 0.5].map((threshold) => ({ ...delay, threshold }))))(
+    "複数の設計: $delayMs ms の遅れはしきい値 $threshold でも $status",
+    async ({ delayMs, status, implFrames, threshold }) => {
+      useSettingStore.setState({ defaultThreshold: threshold });
+
+      const result = await compareAnimationImages({
+        designFrames: grayFrames([
+          [100, 0],
+          [140, 100],
+          [180, 200],
+        ]),
+        implFrames,
+      });
+
+      expect(result.temporal.maxAbsDriftMs).toBe(delayMs);
+      expect(result.temporal.status).toBe(status);
+    },
+  );
 });

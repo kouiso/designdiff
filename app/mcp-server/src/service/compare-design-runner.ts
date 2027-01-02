@@ -1603,6 +1603,7 @@ function buildCaptureAwareCritique(
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 既存コードの複雑度であり本PRの変更対象外。別途リファクタで対応予定。
 export async function runCompareDesign(
   args: CompareDesignRunArgs,
+  options: { onAlignmentMatchRate?: (matchRate: number) => void } = {},
 ): Promise<CompareDesignRunOutput> {
   const parsedDesignSource = parseDesignInput(args.design_source);
   const effectiveThreshold = resolveThreshold(args.threshold, args.profile);
@@ -1702,6 +1703,7 @@ export async function runCompareDesign(
       designBase64,
       screenshotBase64,
       threshold: effectiveThreshold,
+      onAlignmentMatchRate: options.onAlignmentMatchRate,
       cropRegion,
       figmaNodeId: resolvedNodeId,
       ignoreRegions,

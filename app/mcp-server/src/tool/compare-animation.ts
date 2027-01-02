@@ -202,20 +202,29 @@ export function registerCompareAnimation(server: McpServer): void {
             : await resolveTimedImages(args.design_frames, "design_frames");
 
         const compareOne: CompareOneFrame = async (designSource, screenshotPath) => {
-          const comparison = await runCompareDesign({
-            design_source: designSource,
-            screenshot: screenshotPath,
-            frame_name: args.frame_name,
-            threshold: args.threshold,
-            profile: args.profile,
-            project_id: args.project_id,
-            ignore_regions: args.ignore_regions,
-            design_background: args.design_background,
-          });
+          let alignmentMatchRate: number | undefined;
+          const comparison = await runCompareDesign(
+            {
+              design_source: designSource,
+              screenshot: screenshotPath,
+              frame_name: args.frame_name,
+              threshold: args.threshold,
+              profile: args.profile,
+              project_id: args.project_id,
+              ignore_regions: args.ignore_regions,
+              design_background: args.design_background,
+            },
+            {
+              onAlignmentMatchRate: (matchRate) => {
+                alignmentMatchRate = matchRate / 100;
+              },
+            },
+          );
           return {
             status: comparison.result.status ?? "UNCERTAIN",
             // 静止画の百分率を、時系列比較の0〜1契約へ変換する。
             matchRate: comparison.result.matchRate / 100,
+            alignmentMatchRate,
             comparisonId: comparison.result.comparisonId,
             diffImagePath: comparison.result.diffImagePath,
           };

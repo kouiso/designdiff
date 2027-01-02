@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import sharp, { type Sharp } from "sharp";
 
 import {
+  ALIGNMENT_PIXEL_THRESHOLD,
   FULL_PAGE_VIEWPORT_HEIGHT_RATIO,
   PERCEPTIBLE_DIFF_CONTRADICTION_RATIO,
   applyIgnoreRegions as zeroIgnoreRegions,
@@ -111,6 +112,8 @@ interface CompareImagesOptions {
   // same-token-rasterization 分類を合否に効かせるかの opt-in。
   // 既定では分類は証拠として残るだけで採点を変えない (designdiff#230)。
   rasterizationTolerance?: boolean;
+  /** 時系列の対応づけ用に、threshold に左右されない一致率 (0-100) を受け取る。 */
+  onAlignmentMatchRate?: (matchRate: number) => void;
 }
 
 interface ComparisonGeometry {
@@ -1741,10 +1744,29 @@ export async function compareImages(
   });
 
   const totalPixelCount = width * height - maskedPixelCount;
-  const matchRate =
+  const toMatchRate = (count: number) =>
     totalPixelCount === 0
       ? 0
-      : Math.round(((totalPixelCount - diffPixelCount) / totalPixelCount) * 100 * 100) / 100;
+      : Math.round(((totalPixelCount - count) / totalPixelCount) * 100 * 100) / 100;
+  const matchRate = toMatchRate(diffPixelCount);
+
+  // 下の平坦化で画素が書き換わる前に測る。差分画像は要らないので出力の配列は確保しない。
+  if (options.onAlignmentMatchRate) {
+    const overlapHeight = Math.min(finalScreenshotHeight, height);
+    const overlapLength = width * overlapHeight * 4;
+    let alignmentDiffPixelCount = comparePixels(
+      pixelmatchDesignPixels.subarray(0, overlapLength),
+      screenshotPixels.subarray(0, overlapLength),
+      undefined,
+      width,
+      overlapHeight,
+      { threshold: ALIGNMENT_PIXEL_THRESHOLD },
+    );
+    for (let index = width * overlapHeight; index < width * height; index += 1) {
+      if (missingRowsIgnoreMask?.[index] !== 1) alignmentDiffPixelCount += 1;
+    }
+    options.onAlignmentMatchRate(toMatchRate(alignmentDiffPixelCount));
+  }
 
   // pixelmatch の threshold を越えず差分に数えられなかったが、threshold を 0 に
   // 下げた再比較では差分として数えられる画素数。ぼかし半径差のような低振幅の
