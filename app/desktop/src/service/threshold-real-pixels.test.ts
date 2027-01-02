@@ -116,6 +116,7 @@ describe("しきい値の設定と実際の画素比較", () => {
     },
   ];
 
+  // 360x270 の画素比較は、網羅率の計測つきだと既定の 5 秒を超える。
   it.each(
     delays.flatMap((delay) => [0.1, 0.5].map((threshold) => ({ ...delay, threshold }))),
   )("複数の設計: $delayMs ms の遅れはしきい値 $threshold でも $status", async ({
@@ -137,5 +138,5 @@ describe("しきい値の設定と実際の画素比較", () => {
 
     expect(result.temporal.maxAbsDriftMs).toBe(delayMs);
     expect(result.temporal.status).toBe(status);
-  });
+  }, 30_000);
 });
