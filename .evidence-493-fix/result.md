@@ -91,6 +91,8 @@ web 版 + 偽の electronAPI。画素比較と store は本物、同梱 Chromium
 
 delay-50 の絵は白地 360x270 に 12x12 の箱、濃さ 100/140/180。
 
+live と anim の4枚は ff802c9 で撮り直した。前回とバイト単位で同じため、commit の差分には出ない。
+
 ![live-2](live-2.png)
 ![live-50](live-50.png)
 ![anim-2](anim-2.png)
