@@ -6,6 +6,10 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+### Fixed
+
+- Desktop diff threshold (#445): the threshold setting now also applies to the live overlay's pixel diff and live diff and to the animation comparison. These paths used to ignore it and always compared with 0.1. Animation frames are matched to design times at 0.1 or the chosen threshold, whichever is lower (also in the MCP `compare_animation` tool), so a high threshold no longer hides a delayed animation.
+
 ### Added
 
 - Desktop side-by-side compare view (#445): design and build are shown next to each other with severity-colored boxes over the build image, and selecting a box or an inspector card highlights both. It is now the default view; a design-only view button was added and the transparent overlay is still available. The other views center small images and label them (DESIGN / BUILD / DIFF), and the split view shows a drag handle with a divider in the accent color and the same selectable boxes on the build side. The split and design-only views drop the image border and the always-visible hint (the hint is now a tooltip on the image), and issue values carry their unit (ΔE, px, or "missing") where the measurement defines one. The region selection panel is collapsed behind a button, once a result exists the actions are compacted and, in windows 1280px or wider, float over the canvas, the measurement details of the selected issue moved below the issue list, and the status bar shows the threshold as a percentage.

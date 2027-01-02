@@ -33,6 +33,9 @@ export interface FrameComparison {
   diffImagePath?: string;
 }
 
+/** 時刻の対応づけに使う色差の許容値の上限。設定値のほうが小さい時は薄い動きを区別できるよう設定値を使う。 */
+export const ALIGNMENT_PIXEL_THRESHOLD = 0.1;
+
 /** 1枚ぶんの比較。設計側と実装側のパスを受け取り、判定を返す。 */
 export type CompareOneFrame = (
   designSource: string,
@@ -40,6 +43,8 @@ export type CompareOneFrame = (
 ) => Promise<{
   status: "PASS" | "FAIL" | "UNCERTAIN";
   matchRate: number;
+  /** 設定値と ALIGNMENT_PIXEL_THRESHOLD の小さい方で測った一致率。渡さない時は matchRate で対応づける。 */
+  alignmentMatchRate?: number;
   comparisonId: string;
   diffImagePath?: string;
 }>;
@@ -168,6 +173,7 @@ export async function runAnimationCompare(
   const frames: FrameComparison[] = [];
   const alignments: FrameAlignment[] = [];
   const comparedByTime = new Map<number, FrameComparison>();
+  const bestAlignmentRates = new Map<number, number>();
   const matchedStatuses: FrameComparison["status"][] = [];
 
   for (const designFrame of designFrames) {
@@ -191,12 +197,15 @@ export async function runAnimationCompare(
         comparisonId: outcome.comparisonId,
         diffImagePath: outcome.diffImagePath,
       };
-      measured.push({ atMs: implFrame.atMs, mismatchRate: 1 - matchRate });
+      // しきい値を上げると差が消えて遅れた絵も一致に見えるので、時刻の対応づけの許容値には上限を置く。
+      const alignmentRate = validateMatchRate(outcome.alignmentMatchRate ?? matchRate);
+      measured.push({ atMs: implFrame.atMs, mismatchRate: 1 - alignmentRate });
       comparisonsForDesign.set(implFrame.atMs, comparison);
       // 同じ実装時刻が複数の設計時刻の候補になることがある。合否は、
       // いちばんよく合った設計時刻のものを残す。パスは時刻ごとに再利用できるため識別子にしない。
-      const previous = comparedByTime.get(implFrame.atMs);
-      if (previous === undefined || comparison.matchRate > previous.matchRate) {
+      const previousRate = bestAlignmentRates.get(implFrame.atMs);
+      if (previousRate === undefined || alignmentRate > previousRate) {
+        bestAlignmentRates.set(implFrame.atMs, alignmentRate);
         comparedByTime.set(implFrame.atMs, comparison);
       }
     }

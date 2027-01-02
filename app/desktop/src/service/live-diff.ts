@@ -1,6 +1,7 @@
 import type { CompareDesignResult } from "@figdiff/shared";
 
 import { compareImages } from "@/service/image-compare";
+import { useSettingStore } from "@/store/setting-store";
 
 export interface ComputeLiveDiffOptions {
   designImageBase64: string;
@@ -19,6 +20,7 @@ export async function computeLiveDiff(
   return compareImages({
     designImage: withPngDataUrl(options.designImageBase64),
     screenshotImage: withPngDataUrl(options.screenshotBase64),
+    threshold: useSettingStore.getState().defaultThreshold,
     ...(options.measureScale === undefined ? {} : { measureScale: options.measureScale }),
   });
 }

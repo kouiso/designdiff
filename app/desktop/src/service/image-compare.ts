@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  ALIGNMENT_PIXEL_THRESHOLD,
   applyIgnoreRegions,
   classifyIgnoreRegionEntries,
   comparePixels,
@@ -46,6 +47,8 @@ interface CompareImagesOptions {
     rootBox: { x: number; y: number; width: number; height: number };
     targetBox: { x: number; y: number; width: number; height: number };
   };
+  /** 時系列の対応づけ用の一致率 (0-100) を受け取る。色差の許容値は threshold と 0.1 の小さい方。 */
+  onAlignmentMatchRate?: (matchRate: number) => void;
 }
 
 const CompareImagesOptionsSchema = z.object({
@@ -210,6 +213,18 @@ export async function compareImages(options: CompareImagesOptions): Promise<Desk
     );
   }
   const matchRate = ((totalPixelCount - diffPixelCount) / totalPixelCount) * 100;
+  if (options.onAlignmentMatchRate) {
+    const alignmentDiffPixelCount = comparePixels(
+      designData.data,
+      screenshotData.data,
+      undefined,
+      width,
+      height,
+      { threshold: Math.min(threshold, ALIGNMENT_PIXEL_THRESHOLD) },
+    );
+    const alignmentRate = ((totalPixelCount - alignmentDiffPixelCount) / totalPixelCount) * 100;
+    options.onAlignmentMatchRate(Math.round(alignmentRate * 100) / 100);
+  }
 
   const diffImageData = new ImageData(diff, width, height);
   const diffImageBase64 = imageDataToBase64(diffImageData);

@@ -5,6 +5,7 @@ import type { CompareDesignResult, ViewMode } from "@figdiff/shared";
 import { getOverlay } from "@/lib/platform";
 import { compareImages } from "@/service/image-compare";
 import { computeLiveDiff } from "@/service/live-diff";
+import { useSettingStore } from "@/store/setting-store";
 
 export type OverlayViewMode = ViewMode;
 export type OverlayScaleMode = "fit_width" | "actual_size";
@@ -340,6 +341,7 @@ export const useOverlayStore = create<OverlayState>((set, get) => ({
       const result = await compareImages({
         designImage: `data:image/png;base64,${overlayImageBase64}`,
         screenshotImage: `data:image/png;base64,${capturedBase64}`,
+        threshold: useSettingStore.getState().defaultThreshold,
       });
 
       const overlay = await getOverlay();

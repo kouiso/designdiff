@@ -452,6 +452,7 @@ export { axisContribution, buildVerdict } from "./verify-fix-verdict.js";
 export { sanitizeForPublicIssue, type SanitizeResult } from "./public-issue-sanitizer.js";
 
 export {
+  ALIGNMENT_PIXEL_THRESHOLD,
   runAnimationCompare,
   type TimedImage,
   type FrameComparison,

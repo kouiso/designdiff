@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { useSettingStore } from "@/store/setting-store";
 
 import { compareAnimationImages } from "./animation-comparison";
 import { compareImages, type DesktopCompareResult } from "./image-compare";
@@ -32,6 +34,7 @@ function comparison(matchRate: number): DesktopCompareResult {
 
 describe("compareAnimationImages", () => {
   beforeEach(() => vi.resetAllMocks());
+  afterEach(() => useSettingStore.setState({ defaultThreshold: 0.1 }));
 
   it("keeps an unmeasured static design uncertain and converts percentage units", async () => {
     vi.mocked(compareImages).mockResolvedValue(comparison(73));
@@ -42,6 +45,8 @@ describe("compareAnimationImages", () => {
     expect(compareImages).toHaveBeenCalledWith({
       designImage: "design-image",
       screenshotImage: "implementation-image",
+      threshold: 0.1,
+      onAlignmentMatchRate: expect.any(Function),
     });
     expect(result.frames[0]?.matchRate).toBe(0.73);
     expect(result.temporal.status).toBe("UNCERTAIN");
@@ -49,6 +54,18 @@ describe("compareAnimationImages", () => {
     expect(result.temporal.maxAbsDriftMs).toBeNull();
     expect(result.frameTimeSource).toBeUndefined();
     expect(result.evidencePaths).toEqual([]);
+  });
+
+  it("changes the frame result when the threshold setting changes", async () => {
+    vi.mocked(compareImages).mockImplementation(async ({ threshold = 0.1 }) =>
+      comparison(threshold >= 0.5 ? 100 : 50),
+    );
+    const input = { designFrames: [frame(0)], implFrames: [frame(0)] };
+
+    useSettingStore.setState({ defaultThreshold: 0.02 });
+    expect((await compareAnimationImages(input)).frames[0]?.matchRate).toBe(0.5);
+    useSettingStore.setState({ defaultThreshold: 0.5 });
+    expect((await compareAnimationImages(input)).frames[0]?.matchRate).toBe(1);
   });
 
   it("uses separate frame identities even when design and implementation timestamps match", async () => {
@@ -61,10 +78,14 @@ describe("compareAnimationImages", () => {
     expect(compareImages).toHaveBeenNthCalledWith(1, {
       designImage: "design-a",
       screenshotImage: "impl-a",
+      threshold: 0.1,
+      onAlignmentMatchRate: expect.any(Function),
     });
     expect(compareImages).toHaveBeenNthCalledWith(2, {
       designImage: "design-b",
       screenshotImage: "impl-b",
+      threshold: 0.1,
+      onAlignmentMatchRate: expect.any(Function),
     });
     expect(result.alignments.map((value) => value.mismatchRate)).toEqual([0, 0]);
     expect(result.driftMeasured).toBe(true);
